@@ -50,7 +50,8 @@ export class StatusDiffs {
 
   /** Clear only one account's diffs. Article ids are "accountId|remoteId". */
   clearAccount(accountId: string): void {
-    const prefix: string = `${accountId}|`;
+    // dbId() joins with '$' (see AccountModels), not '|'.
+    const prefix: string = `${accountId}$`;
     for (const id of Array.from(this.readDiffs.keys())) {
       if (id.startsWith(prefix)) {
         this.readDiffs.delete(id);

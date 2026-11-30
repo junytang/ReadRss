@@ -9,6 +9,7 @@ import { rssRepository } from '../rss/RssRepository';
 import { HtmlBuilder } from '../rss/HtmlBuilder';
 import { goBack } from '../common/NavigationService';
 import { ArticleScope } from '../common/Constants';
+import { neighborIdsFromList } from '../model/AccountSelection';
 import { settingsStore } from '../data/SettingsStore';
 import { Logger } from '../common/Logger';
 import { FontManager } from '../common/FontManager';
@@ -79,6 +80,9 @@ export struct ReadingView {
   @Prop articleId: string = '';
   // Scope of the list this article was opened from; prev/next follow it.
   @Prop scope: ArticleScope = { feedId: '', groupId: '', filter: '', searchText: '' };
+  // Ordered ids of the visible list. Prev/next walks THIS snapshot (Android
+  // parity) so a 2-article unread list does not wander into hidden read rows.
+  @Prop listIds: string[] = [];
   @StorageLink('darkMode') darkMode: boolean = false;
   @StorageProp('fontDataTick') fontDataTick: number = 0;
   @StorageProp('systemFontFamily') systemFontFamily: string = 'sans-serif';
@@ -250,10 +254,17 @@ export struct ReadingView {
         currentArticle.id, false, true, currentArticle.feedId, this.scope.groupId
       );
     }
-    const neighbors: ArticleNeighbors = await rssRepository.neighborIds(
-      currentArticle, this.scope.feedId, this.scope.filter,
-      this.scope.groupId, this.scope.searchText
-    );
+    // Prefer the visible-list snapshot (Android itemSnapshotList parity). Fall
+    // back to the DB query only when no list ids were supplied (e.g. deep link).
+    let neighbors: ArticleNeighbors;
+    if (this.listIds.length > 0) {
+      neighbors = neighborIdsFromList(this.listIds, currentArticle.id);
+    } else {
+      neighbors = await rssRepository.neighborIds(
+        currentArticle, this.scope.feedId, this.scope.filter,
+        this.scope.groupId, this.scope.searchText
+      );
+    }
     if (seq !== this.loadSeq) {
       return;
     }

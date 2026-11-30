@@ -54,6 +54,7 @@ struct Index {
         scope: (param as ReadingParam).scope ?? {
           feedId: '', groupId: '', filter: '', searchText: '',
         } as ArticleScope,
+        listIds: (param as ReadingParam).listIds ?? [],
       });
     } else if (name === ROUTE_SETTINGS) {
       SettingsView();

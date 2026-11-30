@@ -84,6 +84,11 @@ export interface ArticleScope {
 export interface ReadingParam {
   articleId: string;
   scope: ArticleScope;
+  /** Ordered ids of the list the article was opened from. Android's
+   *  prefetchArticleId() walks itemSnapshotList; prev/next must stay inside the
+   *  visible list (e.g. 2 unread articles), not wander into read rows hidden by
+   *  the filter. Empty falls back to the DB neighbour query. */
+  listIds: string[];
 }
 
 /** Parameters passed through Navigation when editing an account (empty id = new). */

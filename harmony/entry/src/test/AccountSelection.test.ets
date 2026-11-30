@@ -1,6 +1,7 @@
 import { describe, it, expect } from '@ohos/hypium';
 import {
-  remapSelectionToAccount, SelectionFeed, SelectionGroup, SelectionResult,
+  remapSelectionToAccount, neighborIdsFromList,
+  SelectionFeed, SelectionGroup, SelectionResult,
 } from '../main/ets/model/AccountSelection';
 
 const url: string = 'https://www.sciencenet.cn/xml/blog.aspx?di=20';
@@ -84,6 +85,30 @@ export default function accountSelectionTest(): void {
       const result: SelectionResult = remapSelectionToAccount('', '', [], [], [], []);
       expect(result.feedId).assertEqual('');
       expect(result.groupId).assertEqual('');
+    });
+  });
+
+  describe('Prev/next stays inside the visible list', () => {
+    it('a 2-article unread list ends at the second article', 0, () => {
+      const first = neighborIdsFromList(['a', 'b'], 'a');
+      expect(first.previous).assertEqual('');
+      expect(first.next).assertEqual('b');
+      const second = neighborIdsFromList(['a', 'b'], 'b');
+      expect(second.previous).assertEqual('a');
+      // No hidden read article may appear as "next".
+      expect(second.next).assertEqual('');
+    });
+
+    it('middle article has both neighbours in order', 0, () => {
+      const result = neighborIdsFromList(['a', 'b', 'c'], 'b');
+      expect(result.previous).assertEqual('a');
+      expect(result.next).assertEqual('c');
+    });
+
+    it('unknown id yields no neighbours', 0, () => {
+      const result = neighborIdsFromList(['a', 'b'], 'missing');
+      expect(result.previous).assertEqual('');
+      expect(result.next).assertEqual('');
     });
   });
 }

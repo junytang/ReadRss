@@ -30,10 +30,11 @@ export function openFlow(feedId: string, feedTitle: string): void {
   navStack.pushPathByName(ROUTE_FLOW, param);
 }
 
-export function openArticle(articleId: string, scope?: ArticleScope): void {
+export function openArticle(articleId: string, scope?: ArticleScope, listIds?: string[]): void {
   const param: ReadingParam = {
     articleId: articleId,
     scope: scope ?? { feedId: '', groupId: '', filter: '', searchText: '' },
+    listIds: listIds ?? [],
   };
   navStack.pushPathByName(ROUTE_READING, param);
 }

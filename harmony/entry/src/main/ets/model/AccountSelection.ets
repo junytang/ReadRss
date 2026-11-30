@@ -1,3 +1,5 @@
+import { ArticleNeighbors } from './Models';
+
 /**
  * Pure helper for carrying a list selection across accounts. Feed/group ids
  * are account-scoped (`dbId(account.id, ...)`) and even differ between a
@@ -118,4 +120,18 @@ function normalizeIdentity(value: string): string {
     out = out.substring(0, out.length - 1);
   }
   return out;
+}
+
+/** Resolve prev/next from the VISIBLE list snapshot (Android parity). The list
+ *  already carries the active filter/feed/group and optimistic gray rows, so
+ *  navigation cannot leak into articles hidden by the filter. */
+export function neighborIdsFromList(listIds: string[], currentId: string): ArticleNeighbors {
+  const result: ArticleNeighbors = { previous: '', next: '' };
+  const index: number = listIds.indexOf(currentId);
+  if (index < 0) {
+    return result;
+  }
+  result.previous = index > 0 ? listIds[index - 1] : '';
+  result.next = index < listIds.length - 1 ? listIds[index + 1] : '';
+  return result;
 }

@@ -882,7 +882,7 @@ export struct ArticleListView {
       groupId: this.currentGroupId,
       filter: this.currentFilter,
       searchText: this.searchText,
-    });
+    }, this.articles.map((item: Article): string => item.id));
   }
 
   /** Mark unread articles as read. `days <= 0` means all; otherwise only
