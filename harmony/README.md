@@ -21,46 +21,48 @@
   </p>
 </div>
 
-> **关于本仓库**：这是 [ReadYou](https://github.com/ReadYouApp/ReadYou) Android RSS 阅读器的 HarmonyOS 原生移植工程。Android 原工程完整保留、不做改动；所有移植代码位于 [`harmony/`](https://github.com/junytang/ReadRss/tree/main/harmony) 目录，可单独用 DevEco Studio 打开。仓库根目录的 `README.md` 是指向本文件的符号链接，也就是 GitHub 首页展示的内容。原项目的多语言介绍见 [README-zh-CN.md](https://github.com/junytang/ReadRss/blob/main/README-zh-CN.md) 等文件。
+> **关于本仓库**：这是 [ReadYou](https://github.com/ReadYouApp/ReadYou) Android RSS 阅读器的 HarmonyOS 原生移植。Android 原工程完整保留、不改动；所有移植代码在 [`harmony/`](https://github.com/junytang/ReadRss/tree/main/harmony)，可单独用 DevEco Studio 打开。仓库根目录的 `README.md` 指向本文件，即 GitHub 首页。原项目多语言介绍见 [README-zh-CN.md](https://github.com/junytang/ReadRss/blob/main/README-zh-CN.md) 等。
 
 ## ✨ 项目亮点
 
-- **真正的原生移植**：ArkTS + ArkUI 重写界面与数据层，而不是套壳或 Web 容器；行为尽可能与 Android 版保持一致。
-- **兼容主流自建服务**：Fever、Google Reader、FreshRSS 走既有协议，Miniflux 提供原生 REST 支持；凭据加密后本地保存，多账号支持。
-- **本地优先的数据层**：RDB 持久化订阅、分组、文章与已读状态，离线可读；同步期间徽标和未读数实时刷新，标记已读/星标即时生效。
-- **为长文阅读打磨**：全文抓取与正文提取、上下篇连续阅读、图片全屏、深色模式等能力已落地。
-- **可验证、可持续维护**：命令行可编译 HAP，根目录 `./run_tests.sh` 覆盖解析、状态机、同步与数据库等关键逻辑；接手约束与同步时序均有文档记录。
+- **原生移植**：ArkTS + ArkUI 重写界面与数据层，不是套壳；行为尽量与 Android 版一致。
+- **多后端**：本地 RSS、Fever、Google Reader / FreshRSS、Miniflux（原生 REST）；凭据加密后本地保存，多账号数据隔离。
+- **本地优先**：RDB 持久化订阅、分组、文章与已读状态；同步期间徽标实时刷新，标记已读/星标即时生效。
+- **为长文阅读打磨**：全文抓取、上下篇连续阅读（手势翻页）、图片全屏、字体与排版细项、深色模式。
+- **可验证**：命令行可编译 HAP，`./run_tests.sh` 覆盖解析、状态机、同步与数据库等关键逻辑，另有 CI 自动构建与发版。
 
 ## 📰 功能一览
 
 | 分类 | 已实现能力 |
 |---|---|
-| 账号与同步 | Fever / Google Reader / FreshRSS / Miniflux 多账号管理与切换；ID 流对账、批量正文抓取、标记状态双向同步；token 持久化与 401 自动重登；离线已读状态批处理。 |
-| 订阅与文章 | 多源与分组浏览、未读/星标筛选、搜索、排序切换、分页加载、下拉同步、批量按时间标记、左右滑动作可配、源图标/缩略图/摘要显示开关。 |
-| 阅读体验 | WebView 全文渲染与内联样式、AVIF 图片代理、上下篇导航、图片全屏查看、系统分享。 |
-| 个性化 | 基础字体与外部字体导入、字号缩放、排版细项（字间距/对齐/粗体/图片圆角等）。 |
-| 数据安全 | 凭据 DES 加密（与 Android `DESUtils` 同密钥）、多账号数据隔离。 |
+| 账号与同步 | 四种后端多账号管理与切换；ID 流对账、批量正文抓取、标记状态双向同步；token 持久化（30 天）与 401 自动重登；离线已读状态批处理与重试。 |
+| 订阅与文章 | 多源与分组浏览、未读/星标筛选、搜索、排序切换、keyset 分页、下拉同步、批量按时间标记、左右滑动作可配、源图标/缩略图/摘要显示开关。 |
+| 阅读体验 | WebView 全文渲染与内联样式、AVIF 图片代理、上/下篇手势翻页（顶/底拉且需越过阈值）、图片全屏缩放与保存、系统分享、点击标题栏回顶。 |
+| 个性化 | 系统字体与外部 TTF 导入、字号缩放、列表/阅读器/系统三处样式设置（字号、行距、字间距、对齐、粗体、图片圆角等），设置页实时预览。 |
+| 数据安全 | 凭据 DES 加密（与 Android `DESUtils` 同密钥）、按账号作用域的数据隔离与清除。 |
 
-> 当前仍在推进的订阅/分组管理 UI、OPML 导入导出与通知能力，见下方 [功能差距与路线图](#功能差距与路线图按优先级)。
+> 仍在推进的订阅/分组管理 UI、OPML 与通知见 [功能差距与路线图](#功能差距与路线图按优先级)。
 
 ## 🔌 后端支持
 
 | 后端 | 支持情况 | 说明 |
 |---|---|---|
-| 本地源（Local） | ✅ | 直接抓取 RSS / Atom，自研轻量 XML 解析器，无需服务端。 |
-| Fever | ✅ | 分组/订阅/图标、分页文章、未读与收藏状态对账、标记读写；按能力矩阵暂为只读管理。 |
-| Google Reader / FreshRSS | ✅ | ClientLogin + Token、订阅与标签、ID 流对账、批量正文抓取、标记读写；后端管理方法已有，部分 UI 待接入。 |
-| Miniflux | ✅ | 原生 REST API（API Token / Basic Auth）、分类订阅、图标、分页文章、状态对账与订阅管理。 |
-| 其他服务 | ➖ | Feedly / Inoreader 等沿用 Android 版的禁用策略，不提供入口。 |
+| 本地源（Local） | ✅ | 直接抓取 RSS / Atom，自研轻量 XML 解析器，无需服务端；可添加订阅。 |
+| Fever | ✅ | 分组/订阅/图标、分页文章、未读与收藏状态对账、标记读写；按能力矩阵暂为只读管理。首装只导入未读/星标，避免一次性入库几千篇。 |
+| Google Reader / FreshRSS | ✅ | ClientLogin + Token、订阅与标签、ID 流对账、批量正文抓取、标记读写；已读 ID 只用于对账、不抓正文。 |
+| Miniflux | ✅ | 原生 REST（API Token / Basic Auth）、分类订阅、图标、分页文章、状态对账与订阅管理；增量走不过滤游标，避免漏掉跨客户端已读正文。 |
+| 其他服务 | ➖ | Feedly / Inoreader 沿用 Android 版禁用策略，不提供入口。 |
+
+四种协议的速度/正确性取舍与首装 vs 增量的差异，见 [`memory.md`](https://github.com/junytang/ReadRss/blob/main/memory.md)。
 
 ## 🚀 快速开始
 
 1. 安装 **DevEco Studio 6.0+** 与 **HarmonyOS SDK API 26**。
-2. 用 DevEco 打开仓库中的 `harmony/` 目录，等待依赖同步（无第三方 ohpm 依赖，仅使用系统 Kit）。
-3. 在 `File > Project Structure > Signing Configs` 登录华为账号并配置调试签名，连接真机或 API 26 模拟器。
-4. 选择 `entry` 模块 → `release` target → 运行。
+2. 用 DevEco 打开仓库中的 `harmony/` 目录并等待同步（无第三方 ohpm 依赖，仅系统 Kit）。
+3. 在 `File > Project Structure > Signing Configs` 配置调试签名，连接真机或 API 26 模拟器。
+4. 选择 `entry` 模块 → `default` target → 运行；首次启动会引导创建账号。
 
-命令行编译（**unsigned 包无法直接安装到真机**，真机部署请先配置签名）：
+命令行编译（**unsigned 包无法直接安装到真机**，真机部署请先配签名）：
 
 ```bash
 /Applications/DevEco-Studio.app/Contents/tools/node/bin/node \
@@ -81,105 +83,75 @@
 
 ### 环境要求
 
-- DevEco Studio **6.0.0+** / HarmonyOS SDK **API 26**（`compatibleSdkVersion` / `targetSdkVersion = "26.0.0"`，`modelVersion = "7.0.0"`；API 26 起不再接受 `"7.0.0(26)"` 旧格式）。
-- HarmonyOS 7 真机或 API 26 模拟器；首次打开工程需在 DevEco 配置调试签名。
-- 无第三方 ohpm 依赖，只用系统 Kit；关键文件索引见 `AGENTS.md`。
-- 本机已验证 `hvigorw assembleHap` / `test`；运行时行为以用户真机日志为准。
+- DevEco Studio **6.0.0+** / SDK **API 26**；`build-profile.json5` 中 `compatibleSdkVersion` / `targetSdkVersion = "26.0.0"`，`oh-package.json5` 中 `modelVersion = "7.0.0"`。
+- HarmonyOS 7 真机或 API 26 模拟器；无第三方 ohpm 依赖。
+- 本地能编译但不能安装 HAP，运行时以真机日志为准。关键约束与文件索引见 [`AGENTS.md`](https://github.com/junytang/ReadRss/blob/main/AGENTS.md)，深入技术细节见 [`memory.md`](https://github.com/junytang/ReadRss/blob/main/memory.md)。
 
 ### 工程结构
 
 ```
 harmony/
-├── AppScope/                 # bundleName、图标、名称
+├── AppScope/                       # bundleName、图标、名称、版本
 ├── entry/src/main/
-│   ├── module.json5          # ability、INTERNET 权限
-│   ├── resources/            # 字符串、颜色、图标
+│   ├── module.json5                # ability、INTERNET 权限
+│   ├── resources/                  # 字符串、颜色、图标
 │   └── ets/
-│       ├── entryability/     # EntryAbility：DB / 偏好初始化
-│       ├── common/ account/ model/ data/   # 常量路由、账号与 DES、模型、RDB + Preferences
-│       ├── rss/              # 解析器、RssRepository、三种同步服务与 API
-│       ├── components/       # FeedListView / ArticleListView / ReadingView / 设置与账号页
-│       └── pages/Index.ets   # Navigation 路由
-├── build-profile.json5
-└── oh-package.json5
+│       ├── entryability/           # EntryAbility：DB/偏好/缓存初始化
+│       ├── common/ account/        # 常量路由、账号与 DES、日志/图标/字体
+│       ├── model/                  # 模型 + 纯函数助手（账号映射、显示规范化等）
+│       ├── data/                   # Database（RDB + SQL）、SettingsStore
+│       ├── rss/                    # 解析器、Repository、四种同步服务与 API
+│       ├── components/             # 列表、阅读、订阅抽屉、设置与账号页
+│       └── pages/Index.ets         # Navigation 路由与首装引导
+├── build-profile.json5 / oh-package.json5 / hvigorfile.ts
 ```
 
 ### 与 Android 版架构对照
 
 | Android | HarmonyOS |
 |---|---|
-| `@HiltAndroidApp` + Hilt 依赖注入 | 模块级单例（`database` / `settingsStore` / `rssRepository` / `accountRepository`） |
-| `RssService.get(type)` 及三大实现 | `SyncServiceFactory.syncServiceFor(account)` + Local / Fever / GoogleReader 三种服务 |
-| `FeverAPI` / `GoogleReaderAPI` | `FeverApi` / `GoogleReaderApi`（`@ohos.net.http`） |
-| `AccountType` + 安全密钥 + DESUtils | `AccountType` 枚举 + `CredentialCodec`（DES64\|ECB\|PKCS7 + MD5） |
-| `MainActivity`（单 Activity） | `EntryAbility`（Stage 模型） |
-| Compose `NavDisplay` + Navigation 3 | ArkUI `Navigation` + `NavPathStack` |
-| ViewModel | 页面内 `@State` + Repository（MVP 简化） |
-| Room + DAO + Paging 3 | RDB + 显式 SQL（无 Paging，列表上限 500 条） |
-| DataStore Preferences（72 个类） | `@ohos.data.preferences`（随功能持续扩充） |
-| WebView + JS 注入 / CSS | `@ohos.web.webview` + `loadData` + 内联 CSS |
-| WorkManager 定期同步 | 启动时同步 + 下拉刷新（无后台任务） |
+| `@HiltAndroidApp` + Hilt | 模块级单例（`database` / `settingsStore` / `rssRepository` / `accountRepository`） |
+| `RssService.get(type)` | `SyncServiceFactory.syncServiceFor(account)`（Local / Fever / GReader / Miniflux） |
+| `AccountType` + DESUtils | `AccountType` 枚举 + `CredentialCodec`（DES64\|ECB\|PKCS7 + MD5） |
+| `MainActivity` | `EntryAbility`（Stage 模型） |
+| Compose Navigation 3 | ArkUI `Navigation` + `NavPathStack` |
+| ViewModel + Paging 3 | 页面内 `@State` + Repository；`ArticlePaging` 游标分页（keyset） |
+| Room + DAO | RDB + 显式 SQL（12 个索引覆盖列表/徽标查询） |
+| DataStore Preferences | `@ohos.data.preferences`（28 项设置写入即发布 AppStorage） |
+| WebView + JS/CSS | `@ohos.web.webview` + `loadData` + 内联 CSS + JS Bridge |
+| WorkManager 定期同步 | 启动时同步（按设置）+ 下拉刷新；无后台定时 |
+| DiffMapHolder | `ReadStatusStore` + `StatusDiffs` + `PendingStatusRegistry` |
+
+### 载入 / 同步逻辑（速览）
+
+- 三个 tick：`syncFirstBatchTick`（首批，仅一次）、`feedDataTick`（每批，节流 800ms）、`syncFinishedTick`（`RssRepository.doSync()` 的 `finally` 统一发，成功失败都有）。
+- `ArticleListView`：首批 tick 停转圈并 `load(false,true)`；批次 tick 只刷计数/徽标不碰列表；结束 tick 最终 reload。同步期间 `loadMore`/外部 `load` 被忽略，避免读到中间状态。
+- 分页用 `(published_at, id)` keyset 游标 + `loadSeq` / `pageLoadSeq` / `orderKey` 三重护栏；列表 key 含读/星状态以保证乐观标记即时可见。
+- 完整不变量与协议差异见 `memory.md`。
 
 ### 功能差距与路线图（按优先级）
 
-> P0 = 基本可用/半成品；P1 = 行为对齐；P2 = 体验增强；P3 = 平台外围。已完成项见上文「功能一览」，此处只列剩余待办与有意裁剪。
+> P0 = 基本可用/半成品；P1 = 行为对齐；P2 = 体验增强；P3 = 平台外围。已完成项见上文「功能一览」。
 
 **P0 — 优先补齐**
-- [ ] 订阅/分组管理：`FeedListView` 中「添加订阅」入口仍被注释；`SubscribeView` 已实现，但配置流程未接通（URL 搜索、重命名、选分组、每源开关、新建分组）。
-- [ ] 源/分组配置抽屉：favicon 重抓、重命名/改 URL/移组、清空文章、取消订阅、批量开关；分组删除等 GReader 后端方法已有，缺 UI。
-- [ ] OPML 导入 / 导出（导出可选是否包含每源附加配置）；落实能力矩阵：Local 全功能 / GReader 可管理但不可导 OPML / Fever 只读（当前 Fever 取消订阅抛异常）。
-- [ ] 通知：申请权限、建渠道、点击直达文章，补 Local 同步通知；去重状态需持久化（现为内存 Map，重启丢失）。
+- [ ] 订阅/分组管理：`FeedListView` 的「添加订阅」入口仍注释；`SubscribeView` 已实现但未接通完整配置流程。
+- [ ] 源/分组配置抽屉：favicon 重抓、重命名/改 URL/移组、清空文章、取消订阅、批量开关；分组删除等后端方法已有，缺 UI。
+- [ ] OPML 导入 / 导出（导出可选是否含附加配置）；落实能力矩阵：Local 全功能 / GReader 可管理不可导 OPML / Fever 只读。
+- [ ] 通知：申请权限、建渠道、点击直达文章，补 Local 同步通知；去重状态需持久化（现为内存 Map）。
 
 **P2 — 剩余**
 - [ ] 自适应双栏（列表 + 详情）+ 分栏拖拽手柄 + 三态导航按钮。
 
 **有意裁剪**
-- Feedly / Inoreader 实际协议（Android 同样禁用入口，回退本地服务）。
-- GReader 同步性能优化（偏离 Android）：已读 ID 只取前 3 页（≤3000）用于对账、不抓正文；正文只抓未读与星标，避免首次同步上万次请求。
+- Feedly / Inoreader 实际协议（Android 同样禁用入口）。
+- GReader / Fever 首装只导入未读+星标，不抓已读正文（性能取舍）；Miniflux 增量仍抓不过滤游标以保跨客户端正文。
 - WebView 图片点击/保存回调与 JS Bridge：改用图片代理与系统分享替代。
-
-### 关键技术决策
-
-- 配置以代码为准：`build-profile.json5` 中 `compatibleSdkVersion` / `targetSdkVersion = "26.0.0"`、`runtimeOS = "HarmonyOS"`；`oh-package.json5` 中 `modelVersion = "7.0.0"`（未显式声明 `compileSdkVersion` / `arkTSVersion`，API 26 工具链可正常编译）。
-- 阅读器「更多」菜单用系统 `bindMenu`；AVIF 走公共代理 + 虚假 HTTPS URL + WebView `onInterceptRequest` 拦截（`ArticleImageConverter.ets` / `ReadingView.ets`）。
-- 分页：`onReachEnd` 用 `(published_at, id)` 游标做 keyset 分页，只取下一片；首批 20–80 行补齐至 `FULL_PAGE_SIZE=100`，之后 `LOAD_MORE_STEP=100`。
-- 分批大小 50 / 100 / 200 / 300 / 500，默认 **100**；GReader ID 页固定 **1000**，`fetchBatchSize` 只控制正文抓取/入库批次。
-- GReader token 持久化 **30 天**，401 清除重登；已读 ID 每次 sync 都对账，无节流。
-- `listArticles` 次级排序 `ORDER BY published_at DESC, a.id DESC`（ASC 同理），防止相同时间戳重查跳序。
-- AppScope 与 entry 重复图标是分层配置，勿删；`.appanalyzer/` 已 gitignore。
-
-### 载入 / 同步逻辑
-
-**三个 tick（AppStorage，定义于 `rss/SyncProgress.ets`）**
-- `syncFirstBatchTick`：首批入库后由 `signalFirstBatch` 发出，全 sync 仅一次（`firstBatchNotified` 挡住兜底调用），无节流。
-- `feedDataTick`：每批入库后由 `notifySyncBatch` 发出，节流 800ms。
-- `syncFinishedTick`：由 `RssRepository.doSync()` 的 `finally` 统一调用 `notifySyncFinal(ok)` 发出，同时设置 `feedDataTick` / `syncFinishedOk`，无节流；成功与失败路径都有。
-- `beginSync()` 每次重置 `lastNotify` / `firstBatchNotified`。三种服务发 `beginSync → notifySyncBatch → notifyContentReady`，`UiReadySignal.fire()` 只发首批 tick；最终 tick 不再由服务发出，避免「首批即完成」导致后续批次不进列表。
-
-**ArticleListView watcher**
-- 首批 tick：下拉刷新时停转圈（`isRefreshing=false`），并立即 `load(false, true)` 显示新文章（修复「转圈停了 UI 不变」的关键，勿删）。
-- 批次 tick：只 `refreshCounts()` + `refreshFeeds()` 实时刷未读/徽标，不碰列表（避免打断阅读）。
-- 结束 tick：`load(false, true)` 补全列表且保留分页深度；非下拉刷新时弹「同步完成」，下拉刷新的 toast 由 `sync()` 自己弹。
-
-**分页与竞态护栏**
-- 分页是 keyset 游标（`(published_at, id)` 严格小于/大于上一页末行），只查询下一片，不重读前缀；`ForEach` 以 article.id 为 key，已有行不重建。
-- `loadSeq` 每次 `load()` 递增并在每个 `await` 后校验；`pageLoadSeq` 被 `load` / `loadMore` 共同递增，丢弃过期追加；`orderKey` 快照 feed/group/filter/search/排序方向，使上下文切换时在途追加失效。
-- `load(resetPaging=true, fromSync=false, snapToTop=true)`：真正切换上下文才回顶；sync 自身刷新传 `fromSync=true` 保留滚动深度。
-- `suppressScrollMark` + `awaitingTopConfirm`：替换行后 List 仍持旧 offset，回顶确认前禁止滚动标记，避免误标未读。
-
-**冲突与时序**
-- 重复下拉：停转圈 + toast「正在同步中，请稍候」，不发起新 sync；sync 期间 `loadMore()` 静默忽略、外部 `load()` 忽略（`isSyncing && !fromSync`），但 `refreshCounts/Feeds` 保留。
-- 首装/启动同步：`isSyncing=false`，结束时由 `onSyncFinished` 弹 toast，无转圈。
-- 页面下拉：`isSyncing=true` → `syncAll()` → 结束 tick 不弹 toast → `sync()` 弹一次并在 `finally` 复位；`sync()` 内不 `await load(...)`。
-- `FeedListView` 是受控抽屉，没有 `sync()`；订阅徽标由父级 `ArticleListView` 通过 `readStatusTick` / `feedDataTick` 驱动刷新。
-- 设置写入即写 AppStorage（唯一响应式源）：外观/字体/字号走 `@StorageProp`；列表行为写键 + bump `listSettingsTick`；`markReadOnScroll` / `markReadOnOpen` / `activeAccountId` 常驻页即时响应。
 
 ### 自动化测试
 
-统一入口：仓库根目录 `./run_tests.sh`。
-- ArkTS 单测（`harmony/entry/src/test/`，Hypium）：解析层、模型助手、状态机、同步节流、网络分页、SettingsStore / TokenStore / ReadStatusStore / Miniflux / Database SQL。单独运行 `cd harmony && hvigorw --mode module -p product=default -p buildMode=debug test`，结果在 `harmony/entry/.test/default/intermediates/test/coverage_data/test_result.txt`。
-- 全文提取 fixture（`testcases/verify.py`）：用真实站点 HTML 验证正文容器选择，与 ArkTS 实现镜像；单独运行 `cd testcases && python3 verify.py`。
-- MockKit 注意：本版本 `ArgumentMatchers.any()` 返回 `undefined`，多参数 stub 用精确值；清理用 `mock.clear(obj)`，勿用 `mock.clearAll()`（会污染后续测试）。
+- 统一入口 `./run_tests.sh`：Hypium 单测（`harmony/entry/src/test/`，27 个文件、254 项）+ 全文提取 fixture（`testcases/verify.py`）。
+- 新增单测必须同时在 `harmony/entry/src/test/List.test.ets` 注册。
+- CI：推送 `harmonyos-*` tag 触发 macOS runner，跑单测+fixture、构建 unsigned HAP，并用上一个 tag 到当前 tag 的提交生成 Release notes。
 
 ### 许可
 
