@@ -3,6 +3,10 @@
 export const DB_NAME: string = 'readyou.db';
 export const PREFS_NAME: string = 'readyou_settings';
 
+/** Maximum characters kept for a generated article summary. Shared by every
+ *  protocol parser so the list rows stay consistent across backends. */
+export const ARTICLE_SUMMARY_MAX_CHARS: number = 280;
+
 export const ROUTE_FLOW: string = 'FlowPage';
 export const ROUTE_READING: string = 'ReadingPage';
 export const ROUTE_SETTINGS: string = 'SettingsPage';

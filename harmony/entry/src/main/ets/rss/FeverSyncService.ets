@@ -3,6 +3,7 @@ import { accountRepository } from '../account/AccountRepository';
 import { database } from '../data/Database';
 import { settingsStore } from '../data/SettingsStore';
 import { Article, Feed, FeedGroup } from '../model/Models';
+import { ARTICLE_SUMMARY_MAX_CHARS } from '../common/Constants';
 import {
   beginSync, notifySyncBatch, notifyContentReady, UiReadySignal,
 } from './SyncProgress';
@@ -35,6 +36,12 @@ export class FeverSyncService implements FeedSyncService {
   // local on purpose: a restart causes one extra harmless rewrite.
   private stateSignatures: Map<string, string> = new Map<string, string>();
 
+  /** Drop the cached signature when an account is removed so a re-created
+   *  account with the same id cannot skip its first state rewrite. */
+  clearAccount(accountId: string): void {
+    this.stateSignatures.delete(accountId);
+  }
+
   private api(account: Account): FeverApi {
     const credentials = accountRepository.credentials(account);
     return new FeverApi(credentials.serverUrl, credentials.username, credentials.password);
@@ -63,10 +70,13 @@ export class FeverSyncService implements FeedSyncService {
     const uiReady: UiReadySignal = new UiReadySignal(preTime);
 
     try {
-      // First-screen fast path (fresh account): one item page with cached feed
-      // titles, committed before group/feed/icon metadata so the list appears
-      // immediately. The main loop below starts from the same cursor and skips
-      // rows already inserted.
+      // First-screen fast path: commit one small window with cached feed titles
+      // BEFORE group/feed/icon metadata, so the list appears immediately.
+      // - Fresh: newest items, restricted to unread/starred when the ID
+      //   endpoints exist (like GReader).
+      // - Incremental: items after the cursor, inserted with INSERT OR IGNORE
+      //   so cached full text and local marks survive. fastIds makes the main
+      //   loop (which restarts from the same cursor) skip these rows.
       let newArticles: number = 0;
       const fastIds: Set<string> = new Set<string>();
       const freshSync: boolean = !account.lastArticleId || account.lastArticleId.length === 0;
@@ -88,55 +98,29 @@ export class FeverSyncService implements FeedSyncService {
           Logger.warn(`Fever state ids unavailable, importing full history: ${(error as Error).message}`);
         }
       }
-      if (freshSync) {
+      {
         const cachedFeeds: Feed[] = await database.listFeeds(account.id);
         const firstTitles: Map<string, string> = new Map<string, string>();
         for (const feed of cachedFeeds) {
           firstTitles.set(feed.id, feed.title);
         }
-        const firstBody = await api.getItemsSince('');
+        const firstSince: string = freshSync ? '' : remoteId(account.lastArticleId ?? '');
+        const firstBody = await api.getItemsSince(firstSince);
         const firstItems: FeverItem[] = (firstBody.items ?? []).slice(0, UI_WINDOW_SIZE);
-        const firstArticles: Article[] = [];
-        for (const item of firstItems) {
-          if (item.id === undefined || item.id === null
-            || item.feed_id === undefined || item.feed_id === null) {
-            continue;
-          }
-          const id: string = String(item.id);
-          // Never REPLACE a row whose mark is still pending locally.
-          if (pendingStatusRegistry.has(dbId(account.id, id))) {
-            continue;
-          }
-          if (limitFresh && !shouldKeepFeverFirstSyncItem(id, freshUnreadIds, freshStarredIds)) {
-            continue;
-          }
-          fastIds.add(id);
-          const feedKey: string = dbId(account.id, item.feed_id.toString());
-          const html: string = item.html ?? '';
-          const published: number = gReaderPublishedAt(item.created_on_time, preTime);
-          firstArticles.push({
-            id: dbId(account.id, String(item.id)),
-            feedId: feedKey,
-            feedTitle: normalizeFeedText(firstTitles.get(feedKey) ?? ''),
-            title: FeverApi.decodeHtml(item.title) || 'Empty',
-            author: item.author ?? '',
-            link: item.url ?? '',
-            summary: this.plainText(html).substring(0, 280),
-            content: html,
-            imageUrl: this.firstImage(html),
-            publishedAt: published,
-            isRead: (item.is_read ?? 0) > 0,
-            isStarred: (item.is_saved ?? 0) > 0,
-            fullContent: '',
-          });
+        const keep: ((id: string) => boolean) | undefined = limitFresh
+          ? (id: string): boolean =>
+            shouldKeepFeverFirstSyncItem(id, freshUnreadIds, freshStarredIds)
+          : undefined;
+        const firstArticles: Article[] = this.articlesFromItems(
+          firstItems, account, firstTitles, preTime, keep
+        );
+        for (const article of firstArticles) {
+          fastIds.add(remoteId(article.id));
         }
-        if (firstArticles.length > 0) {
-          newArticles += await database.insertArticles(firstArticles, account.id);
-          notifySyncBatch();
-        }
+        newArticles += await this.commitFirstWindow(firstArticles, account);
         // Nothing new still means the UI is ready — don't wait for full sync.
         uiReady.fire();
-        Logger.info(`Fever first-screen window: ${firstArticles.length} articles`);
+        Logger.info(`Fever first-screen window (${freshSync ? 'fresh' : 'incremental'}): ${firstArticles.length} articles`);
       }
 
       const groupsBody = await api.getGroups();
@@ -272,7 +256,7 @@ export class FeverSyncService implements FeedSyncService {
             title: FeverApi.decodeHtml(item.title) || 'Empty',
             author: item.author ?? '',
             link: item.url ?? '',
-            summary: this.plainText(html).substring(0, 280),
+            summary: this.plainText(html).substring(0, ARTICLE_SUMMARY_MAX_CHARS),
             content: html,
             imageUrl: this.firstImage(html),
             publishedAt: published,
@@ -517,6 +501,63 @@ export class FeverSyncService implements FeedSyncService {
 
   async deleteFeed(account: Account, feedId: string): Promise<void> {
     throw new Error('Unsupported');
+  }
+
+  /** Commit a first-screen window. Whether the account is a fresh install is
+   *  derived here from lastArticleId, so an incremental account always uses
+   *  INSERT OR IGNORE and cannot lose cached full text or optimistic marks. */
+  private async commitFirstWindow(articles: Article[], account: Account): Promise<number> {
+    if (articles.length === 0) {
+      return 0;
+    }
+    const fresh: boolean = !account.lastArticleId || account.lastArticleId.length === 0;
+    const inserted: number = await database.insertArticles(articles, account.id, !fresh);
+    notifySyncBatch();
+    return inserted;
+  }
+
+  /**
+   * Pure projection of Fever items into list rows, shared by the first-screen
+   * window (fresh and incremental). Extracted so it can be tested with fake
+   * server items without touching the network or the database.
+   */
+  articlesFromItems(
+    items: FeverItem[], account: Account, titles: Map<string, string>, now: number,
+    keep?: (id: string) => boolean
+  ): Article[] {
+    const articles: Article[] = [];
+    for (const item of items) {
+      if (item.id === undefined || item.id === null
+        || item.feed_id === undefined || item.feed_id === null) {
+        continue;
+      }
+      const id: string = String(item.id);
+      // INSERT OR REPLACE must not clobber a locally pending mark.
+      if (pendingStatusRegistry.has(dbId(account.id, id))) {
+        continue;
+      }
+      if (keep !== undefined && !keep(id)) {
+        continue;
+      }
+      const feedKey: string = dbId(account.id, item.feed_id.toString());
+      const html: string = item.html ?? '';
+      articles.push({
+        id: dbId(account.id, id),
+        feedId: feedKey,
+        feedTitle: normalizeFeedText(titles.get(feedKey) ?? ''),
+        title: FeverApi.decodeHtml(item.title) || 'Empty',
+        author: item.author ?? '',
+        link: item.url ?? '',
+        summary: this.plainText(html).substring(0, ARTICLE_SUMMARY_MAX_CHARS),
+        content: html,
+        imageUrl: this.firstImage(html),
+        publishedAt: gReaderPublishedAt(item.created_on_time, now),
+        isRead: (item.is_read ?? 0) > 0,
+        isStarred: (item.is_saved ?? 0) > 0,
+        fullContent: '',
+      });
+    }
+    return articles;
   }
 
   private plainText(html: string): string {

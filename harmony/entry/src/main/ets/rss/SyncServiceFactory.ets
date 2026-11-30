@@ -11,6 +11,12 @@ const googleReader: GoogleReaderSyncService = new GoogleReaderSyncService();
 const miniflux: MinifluxSyncService = new MinifluxSyncService();
 
 /** Mirrors Android's RssService: type → implementation. */
+/** Remove per-account state kept inside the singleton services. Called when an
+ *  account is deleted so protocol caches cannot leak into a re-created account. */
+export function clearSyncCachesForAccount(accountId: string): void {
+  fever.clearAccount(accountId);
+}
+
 export function syncServiceFor(account: Account): FeedSyncService {
   switch (account.type) {
     case AccountType.FEVER:

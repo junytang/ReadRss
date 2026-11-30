@@ -20,10 +20,11 @@ import { FilterBarView } from './FilterBarView';
 import { FontManager } from '../common/FontManager';
 import { FeedIcon } from '../common/FeedIcon';
 import { accountRepository } from '../account/AccountRepository';
-import { accountTypeShortName, AccountType } from '../account/AccountModels';
+import { accountTypeShortName, AccountType, Account } from '../account/AccountModels';
 import { FeedListView } from './FeedListView';
 import { ArticleRowView } from './ArticleRowView';
 import { ToastUtil } from '../common/ToastUtil';
+import { bumpTick } from '../common/AppTicks';
 
 /** Offscreen distance (vp) used by the filter/feed slide transition. */
 const DISTANCE: number = 1000;
@@ -210,7 +211,15 @@ export struct ArticleListView {
   private async refreshCounts(): Promise<void> {
     const seq: number = ++this.countsSeq;
     // Counts = DB aggregate + local diff delta. No dual counters to keep in sync.
-    const scoped: ArticleCounts = await rssRepository.articleCounts(this.currentFeedId, this.currentGroupId);
+    // The scoped and global aggregates have no data dependency on each other:
+    // fetch them together so an optimistic mark does not pay two serial DB
+    // round trips on every render.
+    const pairs: [ArticleCounts, ArticleCounts] = await Promise.all([
+      rssRepository.articleCounts(this.currentFeedId, this.currentGroupId),
+      rssRepository.articleCounts(),
+    ]);
+    const scoped: ArticleCounts = pairs[0];
+    const global: ArticleCounts = pairs[1];
     if (seq !== this.countsSeq) {
       return;
     }
@@ -222,10 +231,6 @@ export struct ArticleListView {
     this.starredCount = scoped.starred + readStatusStore.starredDelta(this.currentFeedId);
     this.allCount = scoped.total;
     // Global totals for the drawer top row, never scoped by feed/group.
-    const global: ArticleCounts = await rssRepository.articleCounts();
-    if (seq !== this.countsSeq) {
-      return;
-    }
     this.globalUnread = Math.max(
       0, global.unread + readStatusStore.unreadDeltaForAccount(this.activeAccountId)
     );
@@ -235,9 +240,7 @@ export struct ArticleListView {
     // drawer's banner row is a ForEach keyed by this value, so it rebuilds
     // even while the drawer stays mounted across an account switch.
     AppStorage.setOrCreate<number>('drawerBannerCount', this.drawerTotalCount());
-    AppStorage.setOrCreate<number>(
-      'drawerBannerTick', (AppStorage.get<number>('drawerBannerTick') ?? 0) + 1
-    );
+    bumpTick('drawerBannerTick');
   }
 
   /** First batch size: roughly two screens of rows, adapted to the device.
@@ -345,15 +348,35 @@ export struct ArticleListView {
    *  stay in sync with the database. */
   private async refreshFeeds(): Promise<void> {
     const seq: number = ++this.feedRefreshSeq;
-    const allFeeds: Feed[] = await rssRepository.listFeeds();
+    // Feeds and groups are independent DB reads; fetch them together so badge
+    // refreshes during a sync do not pay two serial round trips.
+    const lists: [Feed[], FeedGroup[]] = await Promise.all([
+      rssRepository.listFeeds(),
+      rssRepository.listGroups(),
+    ]);
+    const allFeeds: Feed[] = lists[0];
+    const allGroups: FeedGroup[] = lists[1];
     if (seq !== this.feedRefreshSeq) return;
     this.iconFeeds = allFeeds;
     this.rebuildIconMap();
-    const allGroups: FeedGroup[] = await rssRepository.listGroups();
-    if (seq !== this.feedRefreshSeq) return;
     this.allGroups = allGroups;
     this.applyFeedFilter();
     // Global totals drive the drawer's top "全部/未读/星标" row.
+    await this.refreshCounts();
+  }
+
+  /** Lightweight mid-sync refresh: per-source badges come from the feed rows,
+   *  so they must be re-read on every batch. Groups and the filter projection
+   *  are untouched (a sync never renames a feed or changes its group), which
+   *  avoids rebuilding the whole drawer four times a second. */
+  private async refreshFeedBadges(): Promise<void> {
+    const seq: number = ++this.feedRefreshSeq;
+    const feeds: Feed[] = await rssRepository.listFeeds();
+    if (seq !== this.feedRefreshSeq) return;
+    this.iconFeeds = feeds;
+    this.rebuildIconMap();
+    this.feeds = filterFeedsByDrawer(this.iconFeeds, this.currentFilter);
+    // Also refreshes the global banner counts/drawer tick.
     await this.refreshCounts();
   }
 
@@ -408,19 +431,29 @@ export struct ArticleListView {
    *  itself is reloaded once by onSyncFirstBatch and again by onSyncFinished;
    *  reloading on every batch would interrupt reading. */
   onSyncBatch(): void {
-    this.refreshFeeds();
+    // Hard requirement: unread badges/counts refresh live during sync, not only
+    // at the end. Feed rows are the source of per-feed badges, so re-read them;
+    // group/filter state is left alone (a sync never renames feeds or changes
+    // groups) to avoid rebuilding the drawer on every 800ms batch.
+    this.refreshFeedBadges();
   }
 
   async onAccountSwitched(): Promise<void> {
-    await this.loadAccount();
-    // Feed/group ids are account-scoped and differ across protocols on the
-    // same server. Carry the selection over by stable identity (feed URL / group
-    // name) BEFORE loading, so the new account never lands on an id that does
-    // not exist (which rendered as nothing selected).
+    // Account identity, feed lists and group lists are all account-scoped reads
+    // with no dependency between them (remapSelectionToAccount runs after all
+    // four are ready). Fetch them together instead of stacking six serial DB
+    // round trips on every account switch.
     const previousFeeds: Feed[] = this.iconFeeds;
     const previousGroups: FeedGroup[] = this.allGroups;
-    const nextFeeds: Feed[] = await rssRepository.listFeeds();
-    const nextGroups: FeedGroup[] = await rssRepository.listGroups();
+    const accountSwitchLists: [Account | undefined, Feed[], FeedGroup[]] = await Promise.all([
+      accountRepository.active(),
+      rssRepository.listFeeds(),
+      rssRepository.listGroups(),
+    ]);
+    const nextAccount: Account | undefined = accountSwitchLists[0];
+    const nextFeeds: Feed[] = accountSwitchLists[1];
+    const nextGroups: FeedGroup[] = accountSwitchLists[2];
+    await this.loadAccount(nextAccount);
     const selection = remapSelectionToAccount(
       this.currentFeedId, this.currentGroupId,
       previousFeeds, previousGroups, nextFeeds, nextGroups
@@ -444,8 +477,8 @@ export struct ArticleListView {
     this.load();
   }
 
-  private async loadAccount(): Promise<void> {
-    const account = await accountRepository.active();
+  private async loadAccount(prefetched?: Account): Promise<void> {
+    const account = prefetched !== undefined ? prefetched : await accountRepository.active();
     if (account) {
       this.activeAccountId = account.id;
       // Prefer the user-entered display name; fall back to the username when
@@ -649,11 +682,17 @@ export struct ArticleListView {
     if (resetPaging) {
       this.beginContextSwitch();
     }
-    const allFeeds: Feed[] = await rssRepository.listFeeds();
+    // Feeds and groups are independent account-scoped reads; fetch them in one
+    // round so the first paint is not delayed by two serial DB queries.
+    const lists: [Feed[], FeedGroup[]] = await Promise.all([
+      rssRepository.listFeeds(),
+      rssRepository.listGroups(),
+    ]);
+    const allFeeds: Feed[] = lists[0];
+    const allGroups: FeedGroup[] = lists[1];
     if (this.paging.isStale(seq, this.paging.getPageSeq(), this.paging.getOrderKey())) return;
     this.iconFeeds = allFeeds;
     this.rebuildIconMap();
-    const allGroups: FeedGroup[] = await rssRepository.listGroups();
     if (seq !== this.paging.getLoadSeq()) return;
     this.allGroups = allGroups;
     this.applyFeedFilter();

@@ -25,6 +25,11 @@ export class ArticleImageConverter {
   /** Also cap total bytes so a few very large JPEGs cannot dominate memory. */
   private static readonly MAX_CACHED_BYTES: number = 32 * 1024 * 1024;
   private static readonly bytes: Map<string, ArrayBuffer> = new Map();
+  /** Concurrent renders (summary→full text, style change, adjacent articles
+   *  sharing a logo) can miss the cache at the same time. Share the pending
+   *  download so each URL hits the external proxy only once. */
+  private static readonly fetchInFlight: Map<string, Promise<ArrayBuffer | undefined>> =
+    new Map<string, Promise<ArrayBuffer | undefined>>();
   private static cachedBytes: number = 0;
 
   static getBytes(key: string): ArrayBuffer | undefined {
@@ -42,6 +47,12 @@ export class ArticleImageConverter {
   private static putBytes(key: string, bytes: ArrayBuffer): void {
     const map: Map<string, ArrayBuffer> = ArticleImageConverter.bytes;
     if (map.has(key)) {
+      // Subtract the replaced buffer, otherwise cachedBytes only ever grows and
+      // triggers premature LRU eviction on repeated puts for the same key.
+      const previous: ArrayBuffer | undefined = map.get(key);
+      if (previous !== undefined) {
+        ArticleImageConverter.cachedBytes -= previous.byteLength;
+      }
       map.delete(key);
     }
     map.set(key, bytes);
@@ -108,10 +119,18 @@ export class ArticleImageConverter {
     // Reuse already converted bytes: re-rendering the same article (font size /
     // dark mode change) used to hit the proxy again for every AVIF image.
     if (ArticleImageConverter.getBytes(key) === undefined) {
-      try {
+      let pending: Promise<ArrayBuffer | undefined> | undefined =
+        ArticleImageConverter.fetchInFlight.get(key);
+      if (pending === undefined) {
         const proxyUrl: string = ArticleImageConverter.PROXY + encodeURIComponent(url) +
           '&output=jpeg&w=800&q=80';
-        const bytes: ArrayBuffer | undefined = await ArticleImageConverter.fetchBytes(proxyUrl);
+        pending = ArticleImageConverter.fetchBytes(proxyUrl);
+        ArticleImageConverter.fetchInFlight.set(key, pending);
+        const clear = (): void => { ArticleImageConverter.fetchInFlight.delete(key); };
+        pending.then(clear, clear);
+      }
+      try {
+        const bytes: ArrayBuffer | undefined = await pending;
         if (bytes === undefined) {
           return tag;
         }

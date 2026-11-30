@@ -3,12 +3,30 @@ import { fileIo as fs } from '@kit.CoreFileKit';
 import { common } from '@kit.AbilityKit';
 import { CredentialCodec } from '../account/AccountModels';
 import { Logger } from './Logger';
+import { bumpTick } from './AppTicks';
 
 /** Two-level (memory + sandbox file) cache for remote feed icons. */
 class FeedIconCacheImpl {
+  /** Bound the in-memory path map: the sandbox file is the real cache, this map
+   *  only avoids a statSync per row. Unbounded growth under many feeds/accounts
+   *  or repeated add/remove cycles kept dead paths resident forever. */
+  private static readonly MAX_MEMORY_ICONS: number = 200;
   private memory: Map<string, string> = new Map<string, string>();
   private inFlight: Set<string> = new Set<string>();
   private tickTimer: number = -1;
+
+  /** Touch an entry so frequently used icons survive LRU eviction. */
+  private remember(url: string, path: string): void {
+    this.memory.delete(url);
+    this.memory.set(url, path);
+    while (this.memory.size > FeedIconCacheImpl.MAX_MEMORY_ICONS) {
+      const oldest: string | undefined = this.memory.keys().next().value;
+      if (oldest === undefined) {
+        break;
+      }
+      this.memory.delete(oldest);
+    }
+  }
 
   /** Coalesce icon-ready notifications: publishing one tick per icon made the
    *  article list rebuild its whole ForEach once per downloaded favicon. */
@@ -18,7 +36,7 @@ class FeedIconCacheImpl {
     }
     this.tickTimer = setTimeout(() => {
       this.tickTimer = -1;
-      AppStorage.set<number>('feedIconTick', Date.now());
+      bumpTick('feedIconTick');
     }, 300);
   }
 
@@ -32,7 +50,14 @@ class FeedIconCacheImpl {
 
   /** Local path already known in memory (synchronous, safe to call from build()). */
   cachedPath(url: string): string {
-    return this.memory.get(url) ?? '';
+    const path: string | undefined = this.memory.get(url);
+    if (path === undefined) {
+      return '';
+    }
+    // Touch to keep this entry near the end (LRU).
+    this.memory.delete(url);
+    this.memory.set(url, path);
+    return path;
   }
 
   /** Ensure the icon is downloaded once; subsequent calls return the cached path. */
@@ -58,7 +83,7 @@ class FeedIconCacheImpl {
       const path: string = `${dir}/${this.fileName(url)}`;
       try {
         if (fs.statSync(path).size > 0) {
-          this.memory.set(url, path);
+          this.remember(url, path);
           return path;
         }
       } catch (error) {
@@ -88,7 +113,7 @@ class FeedIconCacheImpl {
         } finally {
           fs.closeSync(file);
         }
-        this.memory.set(url, path);
+        this.remember(url, path);
         this.publishTick();
         return path;
       } finally {

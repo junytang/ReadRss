@@ -24,6 +24,8 @@ import accountSelectionTest from './AccountSelection.test';
 import feedDisplayTest from './FeedDisplay.test';
 import designInvariantsTest from './DesignInvariants.test';
 import feverFirstSyncTest from './FeverFirstSync.test';
+import reviewFixesTest from './ReviewFixes.test';
+import firstScreenTest from './FirstScreen.test';
 
 export default function testsuite(): void {
   parserTest();
@@ -52,4 +54,6 @@ export default function testsuite(): void {
   feedDisplayTest();
   designInvariantsTest();
   feverFirstSyncTest();
+  reviewFixesTest();
+  firstScreenTest();
 }

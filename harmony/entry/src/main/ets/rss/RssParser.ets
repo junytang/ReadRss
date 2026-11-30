@@ -1,6 +1,7 @@
 import { XmlNode, XmlParser } from './XmlParser';
 import { Article } from '../model/Models';
 import { normalizeFeedText } from '../model/FeedDisplay';
+import { ARTICLE_SUMMARY_MAX_CHARS } from '../common/Constants';
 
 export interface ParsedFeed {
   title: string;
@@ -57,7 +58,7 @@ export class RssParser {
           XmlParser.text(XmlParser.child(item, 'author')),
         ]),
         link: link,
-        summary: this.plainText(summary).substring(0, 280),
+        summary: this.plainText(summary).substring(0, ARTICLE_SUMMARY_MAX_CHARS),
         content: content,
         imageUrl: this.findImage(item, content),
         publishedAt: Math.min(
@@ -101,7 +102,7 @@ export class RssParser {
         title: titleText,
         author: XmlParser.text(XmlParser.child(entry, 'name')),
         link: link,
-        summary: this.plainText(XmlParser.text(XmlParser.child(entry, 'summary'))).substring(0, 280),
+        summary: this.plainText(XmlParser.text(XmlParser.child(entry, 'summary'))).substring(0, ARTICLE_SUMMARY_MAX_CHARS),
         content: content,
         imageUrl: this.findImage(entry, content),
         publishedAt: Math.min(

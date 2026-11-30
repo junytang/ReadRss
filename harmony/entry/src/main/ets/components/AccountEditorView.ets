@@ -12,6 +12,7 @@ import { database } from '../data/Database';
 import { settingsStore } from '../data/SettingsStore';
 import { rssRepository } from '../rss/RssRepository';
 import { syncServiceFor } from '../rss/SyncServiceFactory';
+import { bumpTick } from '../common/AppTicks';
 import { goBack } from '../common/NavigationService';
 import { Logger } from '../common/Logger';
 import { FontManager } from '../common/FontManager';
@@ -191,7 +192,7 @@ export struct AccountEditorView {
       }
       if (!this.isNew()) {
         // add() already publishes accountSwitchTick via setActiveAccountId().
-        AppStorage.setOrCreate<number>('accountSwitchTick', Date.now());
+        bumpTick('accountSwitchTick');
       }
       ToastUtil.show(this.getUIContext(), '账号已保存');
       goBack();

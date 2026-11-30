@@ -174,7 +174,10 @@ export struct ReadingView {
   // would push the same HTML. Guard on attach state + last-pushed HTML so the
   // same document is loaded exactly once (a new article/style changes `html`).
   private controllerAttached: boolean = false;
-  private lastPushedHtml: string = '';
+  // Only a short signature is kept for the duplicate-push guard. Retaining a
+  // second full HTML string (with full article text) doubled the reader's live
+  // memory for every open article.
+  private lastPushedSignature: string = '';
 
   private controller: webview.WebviewController = new webview.WebviewController();
   // buildHtml is async (AVIF conversion). Guard so a stale render (e.g. an
@@ -190,6 +193,11 @@ export struct ReadingView {
 
   aboutToDisappear(): void {
     this.loadSeq++;
+    // Invalidate in-flight renders too: a background AVIF conversion can take
+    // up to 15s, and must not re-allocate the released HTML or loadData into a
+    // WebView that is being destroyed.
+    this.htmlSeq++;
+    this.controllerAttached = false;
     if (this.styleTimer >= 0) {
       clearTimeout(this.styleTimer);
       this.styleTimer = -1;
@@ -207,7 +215,7 @@ export struct ReadingView {
     this.pageRenderedResolve = undefined;
     // Release the several MB of rendered HTML when leaving the reader.
     this.html = '';
-    this.lastPushedHtml = '';
+    this.lastPushedSignature = '';
     this.article = undefined;
   }
 
@@ -221,13 +229,17 @@ export struct ReadingView {
     // Render immediately from whatever body is cached; full content arrives in background.
     this.article = article;
     this.isStarred = article.isStarred;
-    // One row lookup instead of listing every feed to find this article's icon.
+    if (seq !== this.loadSeq) {
+      return;
+    }
+    // Render the cached body first; the icon row lookup is unrelated to the
+    // document and must not sit on the first-frame critical path.
+    await this.renderHtml(article);
+    Logger.info(`Open article: cachedFull=${article.fullContent.length} cachedBody=${article.content.length}`);
     this.feedIconUrl = FeedIcon.src(await rssRepository.feedIconUrl(article.feedId));
     if (seq !== this.loadSeq) {
       return;
     }
-    await this.renderHtml(article);
-    Logger.info(`Open article: cachedFull=${article.fullContent.length} cachedBody=${article.content.length}`);
 
     if (!rssRepository.hasCurrentFullContent(article) && article.link.length > 0) {
       // Pass the loaded article through: re-reading it by id would marshal the
@@ -519,15 +531,46 @@ export struct ReadingView {
     }, 150);
   }
 
-  /** Build HTML async and apply it only if no newer render superseded it. */
+  /** Build HTML synchronously from the cached body so the reader can paint the
+   *  first frame immediately. AVIF proxy conversion is a progressive enhancement
+   *  applied afterwards in renderHtml — it must never block the white screen. */
+  private buildHtml(article: Article): string {
+    return HtmlBuilder.build(
+      article,
+      this.darkMode,
+      this.readerBodyFontSize,
+      this.readerPageMargin,
+      this.readerLineSpacing,
+      FontManager.familyFor(this.readerFontFamily),
+      this.letterSpacing,
+      this.textAlign,
+      this.customFontCss()
+    );
+  }
+
+  /** Publish the raw document first, then upgrade it with AVIF conversion behind
+   *  the same htmlSeq guard. Stale upgrades are discarded, so fast article
+   *  switching and style changes cannot resurrect an older document. */
   private async renderHtml(article: Article): Promise<void> {
     const seq: number = ++this.htmlSeq;
-    const html: string = await this.buildHtml(article);
+    const raw: string = this.buildHtml(article);
     if (seq !== this.htmlSeq) {
       return; // a newer style/content render won; discard this stale result
     }
-    this.html = html;
+    this.html = raw;
     this.pushHtml();
+    // AVIF conversion goes through an external proxy (up to 15s per image).
+    // Render the cached body now; swap in the converted document only when this
+    // render is still the latest one.
+    ArticleImageConverter.convertAvif(raw).then((converted: string) => {
+      if (seq !== this.htmlSeq || this.html.length === 0 || converted === raw) {
+        return;
+      }
+      this.html = converted;
+      this.pushHtml();
+    }).catch((error: Error) => {
+      Logger.warn(`AVIF conversion skipped: ${(error as Error).message}`);
+    });
   }
 
   /** ArkUI's getFont().registerFont only affects native Text, not ArkWeb, and
@@ -539,29 +582,27 @@ export struct ReadingView {
     return ReaderWebSupport.fontCss(this.readerFontFamily, settingsStore.get().customFontPath);
   }
 
-  private async buildHtml(article: Article): Promise<string> {
-    const built: string = HtmlBuilder.build(
-      article,
-      this.darkMode,
-      this.readerBodyFontSize,
-      this.readerPageMargin,
-      this.readerLineSpacing,
-      FontManager.familyFor(this.readerFontFamily),
-      this.letterSpacing,
-      this.textAlign,
-      this.customFontCss()
-    );
-    return await ArticleImageConverter.convertAvif(built);
+  /** Full-string FNV-1a fingerprint. No second copy of the HTML is retained,
+   *  and unlike a few sampled characters it cannot collide on an AVIF upgrade
+   *  that changes only a URL in the middle of the document. */
+  private htmlSignature(html: string): string {
+    let hash: number = 2166136261;
+    for (let i: number = 0; i < html.length; i++) {
+      hash ^= html.charCodeAt(i);
+      hash = Math.imul(hash, 16777619) >>> 0;
+    }
+    return `${html.length}|${hash}`;
   }
 
   private pushHtml(): void {
     // Skip before the controller is attached (loadData would be discarded) and
     // skip when the HTML is unchanged (onAppear / onControllerAttached both call
     // this for the same document). A new article or style change alters `html`.
-    if (!this.controllerAttached || this.html.length === 0 || this.html === this.lastPushedHtml) {
+    const signature: string = this.htmlSignature(this.html);
+    if (!this.controllerAttached || this.html.length === 0 || signature === this.lastPushedSignature) {
       return;
     }
-    this.lastPushedHtml = this.html;
+    this.lastPushedSignature = signature;
     try {
       Logger.info(`Reader html length=${this.html.length}`);
       const baseUrl: string = this.article?.link ?? '';

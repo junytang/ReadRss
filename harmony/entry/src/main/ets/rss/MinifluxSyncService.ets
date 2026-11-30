@@ -3,6 +3,7 @@ import { accountRepository } from '../account/AccountRepository';
 import { database } from '../data/Database';
 import { settingsStore } from '../data/SettingsStore';
 import { Article, Feed, FeedGroup } from '../model/Models';
+import { ARTICLE_SUMMARY_MAX_CHARS } from '../common/Constants';
 import {
   beginSync, notifySyncBatch, notifyContentReady, UiReadySignal,
 } from './SyncProgress';
@@ -209,12 +210,14 @@ export class MinifluxSyncService implements FeedSyncService {
    *  Set instead of an array + Set copy halves peak memory on large accounts.
    *  Returns the highest id seen for the sync cursor. */
   private async collectEntryIds(
-    api: MinifluxApi, into: Set<string>, status?: string, starred?: boolean
+    api: MinifluxApi, into: Set<string>, status?: string, starred?: boolean,
+    afterEntryId?: number
   ): Promise<number> {
     let max: number = 0;
     for (let offset: number = 0; ; offset += ID_LIST_PAGE_SIZE) {
       const page: number[] = await api.getEntryIds({
         status: status, starred: starred, offset: offset, limit: ID_LIST_PAGE_SIZE,
+        afterEntryId: afterEntryId,
       });
       for (const id of page) {
         into.add(String(id));
@@ -270,10 +273,10 @@ export class MinifluxSyncService implements FeedSyncService {
             firstArticles.push(article);
           }
         }
-        if (firstArticles.length > 0) {
-          result.newArticles += await database.insertArticles(firstArticles, account.id);
-          notifySyncBatch();
-        }
+        // Incremental windows can overlap rows already stored (a cursor lag
+        // or a re-run). IGNORE keeps their cached full text and local marks;
+        // fresh syncs use REPLACE as before.
+        result.newArticles += await this.commitFirstWindow(firstArticles, account);
         // Fire even when there is nothing new: the existing list is already
         // readable, so the UI must not wait for the full sync to stop spinning.
         uiReady.fire();
@@ -412,9 +415,23 @@ export class MinifluxSyncService implements FeedSyncService {
       // is ready. Fresh syncs already collected state from the body streams.
       if (lastMaxId > 0) {
         try {
+          // Every locally stored id is >= minStoredId. Asking the server only
+          // for ids above minStoredId-1 keeps the authoritative set complete
+          // for reconciliation while avoiding a full-history download on every
+          // incremental sync. Servers without after_entry_id support return an
+          // error and fall back to the full streams below.
+          let minStoredId: number = Number.MAX_SAFE_INTEGER;
+          for (const id of knownIds) {
+            const numeric: number = Number(id);
+            if (Number.isInteger(numeric) && numeric > 0 && numeric < minStoredId) {
+              minStoredId = numeric;
+            }
+          }
+          const afterEntryId: number | undefined =
+            minStoredId !== Number.MAX_SAFE_INTEGER ? minStoredId - 1 : undefined;
           const maxima: [number, number] = await Promise.all([
-            this.collectEntryIds(api, unreadIds, 'unread', undefined),
-            this.collectEntryIds(api, starredIds, undefined, true),
+            this.collectEntryIds(api, unreadIds, 'unread', undefined, afterEntryId),
+            this.collectEntryIds(api, starredIds, undefined, true, afterEntryId),
           ]);
           if (maxima[0] > maxEntryId) maxEntryId = maxima[0];
           if (maxima[1] > maxEntryId) maxEntryId = maxima[1];
@@ -716,6 +733,19 @@ export class MinifluxSyncService implements FeedSyncService {
     return entry.content ?? '';
   }
 
+  /** Commit a first-screen window. Freshness is derived from the persisted
+   *  high-water cursor here, so incremental windows always use INSERT OR
+   *  IGNORE and cannot wipe cached full text or optimistic marks. */
+  private async commitFirstWindow(articles: Article[], account: Account): Promise<number> {
+    if (articles.length === 0) {
+      return 0;
+    }
+    const fresh: boolean = this.lastMaxEntryId(account) === 0;
+    const inserted: number = await database.insertArticles(articles, account.id, !fresh);
+    notifySyncBatch();
+    return inserted;
+  }
+
   /** Map one API entry to a local Article. The API already returns the full
    *  HTML body, so it is stored in `content` (and no extra body request is
    *  needed); `fullContent` is left for the optional original-page extractor. */
@@ -741,7 +771,7 @@ export class MinifluxSyncService implements FeedSyncService {
       title: XmlParser.decode(entry.title) || 'Empty',
       author: XmlParser.decode(entry.author) || '',
       link: entry.url ?? '',
-      summary: this.plainText(html).substring(0, 280),
+      summary: this.plainText(html).substring(0, ARTICLE_SUMMARY_MAX_CHARS),
       content: html,
       imageUrl: this.firstImage(html),
       publishedAt: published,

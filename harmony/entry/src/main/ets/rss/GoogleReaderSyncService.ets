@@ -14,10 +14,11 @@ import { accountRepository, DEFAULT_GROUP_SUFFIX } from '../account/AccountRepos
 import { database, ArticleState } from '../data/Database';
 import { settingsStore } from '../data/SettingsStore';
 import { Article, Feed, FeedGroup } from '../model/Models';
+import { ARTICLE_SUMMARY_MAX_CHARS } from '../common/Constants';
 import {
   beginSync, notifySyncBatch, notifyContentReady, UiReadySignal,
 } from './SyncProgress';
-import { forEachLimited, SYNC_CONCURRENCY, UI_WINDOW_SIZE } from './SyncRuntime';
+import { forEachLimited, SYNC_CONCURRENCY, UI_WINDOW_SIZE, chunk } from './SyncRuntime';
 import {
   ApiParams,
   GReaderSubscription,
@@ -197,12 +198,10 @@ export class GoogleReaderSyncService implements FeedSyncService {
     return { ids: ids, truncated: false };
   }
 
+  /** Kept as a thin wrapper so existing private-API tests can still exercise
+   *  batching through the service; the implementation lives in SyncRuntime. */
   private async chunks<T>(items: T[], size: number): Promise<T[][]> {
-    const result: T[][] = [];
-    for (let i = 0; i < items.length; i += size) {
-      result.push(items.slice(i, i + size));
-    }
-    return result;
+    return chunk(items, size);
   }
 
   // --------------------------------- sync ---------------------------------
@@ -223,58 +222,13 @@ export class GoogleReaderSyncService implements FeedSyncService {
       // by FreshRSS. Credential validity is checked when the account is added.
       await api.ensureAuthIfNeeded();
 
-      // First-screen fast path (fresh account): one unread ID page + one
-      // contents request, committed before the full ID/metadata work so the
-      // list appears in ~1s. The main pass reads article states from the DB
-      // and will not re-fetch these ids.
-      if (account.updateAt === 0) {
-        const firstIds: string[] = (await this.allItemIds(
-          api, { s: READING_LIST_STREAM, xt: READ_TAG, n: String(UI_WINDOW_SIZE) }, 1
-        )).ids;
-        if (firstIds.length > 0) {
-          const contents: ItemsContentsResult = await api.getItemsContents(firstIds);
-          const firstArticles: Article[] = [];
-          for (const item of contents.items) {
-            if (!isValidItemId(item.id)) {
-              continue;
-            }
-            const streamId: string | undefined = item.origin?.streamId;
-            if (!streamId) {
-              continue;
-            }
-            const id: string = shortItemId(item.id);
-            const localId: string = dbId(account.id, id);
-            // insertArticles uses INSERT OR REPLACE: never overwrite a row whose
-            // mark is still pending locally, or the DB copy would diverge.
-            if (pendingStatusRegistry.has(localId)) {
-              continue;
-            }
-            const published: number = gReaderPublishedAt(item.published, now);
-            firstArticles.push({
-              id: localId,
-              feedId: dbId(account.id, feedIdFromStreamId(streamId)),
-              feedTitle: normalizeFeedText(XmlParser.decode(item.origin?.title)),
-              title: XmlParser.decode(item.title),
-              author: item.author ?? '',
-              link: item.canonical?.[0]?.href ?? item.alternate?.[0]?.href ?? item.origin?.htmlUrl ?? '',
-              summary: this.plainText(item.summary?.content ?? '').substring(0, 280),
-              content: item.summary?.content ?? '',
-              imageUrl: this.firstImage(item.summary?.content ?? ''),
-              publishedAt: published,
-              isRead: false,
-              isStarred: false,
-              fullContent: '',
-            });
-          }
-          if (firstArticles.length > 0) {
-            result.newArticles += await database.insertArticles(firstArticles, account.id);
-            notifySyncBatch();
-          }
-          // No new articles is still "UI ready": the existing list is readable.
-          uiReady.fire();
-          Logger.info(`GReader first-screen window: ${firstArticles.length} articles`);
-        }
-      }
+      // First-screen fast path: one unread ID page + one contents request,
+      // committed before the full ID/metadata work so the list appears in ~1s.
+      // Both fresh accounts and incremental refreshes use it. Incremental rows
+      // are inserted with INSERT OR IGNORE so an existing full text or a local
+      // pending mark is never overwritten; the main pass later reconciles state
+      // from the authoritative ID sets and skips these already-stored ids.
+      result.newArticles += await this.runFirstScreenWindow(api, account, now, uiReady);
 
       const isFreshRss: boolean = account.type === AccountType.FRESH_RSS;
       const batchSize: number = settingsStore.get().fetchBatchSize;
@@ -488,7 +442,7 @@ export class GoogleReaderSyncService implements FeedSyncService {
             title: XmlParser.decode(item.title),
             author: item.author ?? '',
             link: item.canonical?.[0]?.href ?? item.alternate?.[0]?.href ?? item.origin?.htmlUrl ?? '',
-            summary: this.plainText(item.summary?.content ?? '').substring(0, 280),
+            summary: this.plainText(item.summary?.content ?? '').substring(0, ARTICLE_SUMMARY_MAX_CHARS),
             content: item.summary?.content ?? '',
             imageUrl: this.firstImage(item.summary?.content ?? ''),
             publishedAt: published,
@@ -557,7 +511,7 @@ export class GoogleReaderSyncService implements FeedSyncService {
     }
     const api: GoogleReaderApi = this.api(account);
     const done: string[] = [];
-    for (const batch of await this.chunks(articleIds, 500)) {
+    for (const batch of chunk(articleIds, 500)) {
       // One batched UPDATE for the whole chunk instead of one write per id.
       await database.setStates(batch, read, undefined);
       try {
@@ -630,21 +584,26 @@ export class GoogleReaderSyncService implements FeedSyncService {
     if (articleIds.length === 0) {
       return [];
     }
-    // One batched DB UPDATE and one batched tag edit (GReader accepts many ids).
-    await database.setStates(articleIds, undefined, starred);
+    // Same 500-id ceiling as markRead: a single huge editTag body can be
+    // rejected by the server and then retried unchanged several times. Only
+    // ids whose batch succeeded are reported as confirmed.
     const api: GoogleReaderApi = this.api(account);
-    const remote: string[] = articleIds.map((id: string): string => remoteId(id));
-    try {
-      if (starred) {
-        await api.editTag(remote, STARRED_TAG, undefined);
-      } else {
-        await api.editTag(remote, undefined, STARRED_TAG);
+    const done: string[] = [];
+    for (const batch of chunk(articleIds, 500)) {
+      await database.setStates(batch, undefined, starred);
+      const remote: string[] = batch.map((id: string): string => remoteId(id));
+      try {
+        if (starred) {
+          await api.editTag(remote, STARRED_TAG, undefined);
+        } else {
+          await api.editTag(remote, undefined, STARRED_TAG);
+        }
+        done.push(...batch);
+      } catch (error) {
+        Logger.error(`GReader batch star failed: ${(error as Error).message}`);
       }
-      return articleIds;
-    } catch (error) {
-      Logger.error(`GReader batch star failed: ${(error as Error).message}`);
-      return [];
     }
+    return done;
   }
 
   async fetchContent(account: Account, article: Article): Promise<string> {
@@ -665,6 +624,87 @@ export class GoogleReaderSyncService implements FeedSyncService {
   }
 
   // -------------------------------- helpers --------------------------------
+
+  /** First-screen window shared by fresh and incremental sync. The account's
+   *  updateAt decides IGNORE vs REPLACE here (not at the call site), so a test
+   *  that passes an incremental account exercises the real branch. */
+  private async runFirstScreenWindow(
+    api: GoogleReaderApi, account: Account, now: number, uiReady: UiReadySignal
+  ): Promise<number> {
+    const incremental: boolean = account.updateAt !== 0;
+    const firstParams: ApiParams = {
+      s: READING_LIST_STREAM, xt: READ_TAG, n: String(UI_WINDOW_SIZE),
+    };
+    const firstIds: string[] = (await this.allItemIds(api, firstParams, 1)).ids;
+    if (firstIds.length === 0) {
+      return 0;
+    }
+    const contents: ItemsContentsResult = await api.getItemsContents(firstIds);
+    const firstArticles: Article[] = this.articlesFromContents(contents, account, now);
+    const inserted: number = await this.commitFirstWindow(firstArticles, account);
+    // No new articles is still "UI ready": the existing list is readable.
+    uiReady.fire();
+    Logger.info(`GReader first-screen window (${incremental ? 'incremental' : 'fresh'}): ${firstArticles.length} articles`);
+    return inserted;
+  }
+
+  /** Commit a first-screen window. Freshness is derived from updateAt here so
+   *  an incremental account always uses INSERT OR IGNORE, never REPLACE. */
+  private async commitFirstWindow(articles: Article[], account: Account): Promise<number> {
+    if (articles.length === 0) {
+      return 0;
+    }
+    const incremental: boolean = account.updateAt !== 0;
+    const inserted: number = await database.insertArticles(articles, account.id, incremental);
+    notifySyncBatch();
+    return inserted;
+  }
+
+  /**
+   * Pure projection of a contents response into list rows, shared by the
+   * first-screen window (fresh and incremental). Extracted so it can be tested
+   * with fake API data without touching the network or the database.
+   */
+  articlesFromContents(
+    contents: ItemsContentsResult, account: Account, now: number
+  ): Article[] {
+    const articles: Article[] = [];
+    for (const item of contents.items) {
+      if (!isValidItemId(item.id)) {
+        continue;
+      }
+      const streamId: string | undefined = item.origin?.streamId;
+      if (!streamId) {
+        continue;
+      }
+      const id: string = shortItemId(item.id);
+      const localId: string = dbId(account.id, id);
+      // INSERT OR REPLACE must not clobber a locally pending mark.
+      if (pendingStatusRegistry.has(localId)) {
+        continue;
+      }
+      const published: number = gReaderPublishedAt(item.published, now);
+      const html: string = item.summary?.content ?? '';
+      articles.push({
+        id: localId,
+        feedId: dbId(account.id, feedIdFromStreamId(streamId)),
+        feedTitle: normalizeFeedText(XmlParser.decode(item.origin?.title)),
+        title: XmlParser.decode(item.title),
+        author: item.author ?? '',
+        link: item.canonical?.[0]?.href ?? item.alternate?.[0]?.href ?? item.origin?.htmlUrl ?? '',
+        summary: this.plainText(html).substring(0, ARTICLE_SUMMARY_MAX_CHARS),
+        content: html,
+        imageUrl: this.firstImage(html),
+        publishedAt: published,
+        // The unread stream contains only unread items; star state is corrected
+        // by the later authoritative reconciliation.
+        isRead: false,
+        isStarred: false,
+        fullContent: '',
+      });
+    }
+    return articles;
+  }
 
   private plainText(html: string): string {
     const cleaned: string = html.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ');

@@ -6,6 +6,7 @@ import { pendingStatusRegistry } from './PendingStatusRegistry';
 import { StatusDiffs, ReadDiff, StarDiff, ReadIdPartition, StarIdPartition, PendingFilterIds } from './StatusDiffs';
 import { Article } from '../model/Models';
 import { Logger } from '../common/Logger';
+import { bumpTick } from '../common/AppTicks';
 
 /**
  * Local-first read/star status holder (ArkTS port of Android's DiffMapHolder).
@@ -284,10 +285,9 @@ class ReadStatusStore {
   private publish(silent: boolean = false): void {
     this.markCacheDirty();
     if (!silent) {
-      // Monotonic counter: Date.now() can repeat within a millisecond, and
-      // AppStorage/@Watch ignores equal values, dropping the refresh.
-      const tick: number = (AppStorage.get<number>('readStatusTick') ?? 0) + 1;
-      AppStorage.setOrCreate<number>('readStatusTick', tick);
+      // Monotonic counter via the shared publisher: Date.now() can repeat
+      // within a millisecond, and AppStorage/@Watch ignores equal values.
+      bumpTick('readStatusTick');
     }
   }
 
@@ -333,35 +333,62 @@ class ReadStatusStore {
       // must go even for a remote failure — otherwise unreadDelta would subtract
       // the same change twice (DB already updated) and the unread count would
       // collapse to 0 while genuinely unread rows still show unread.
+      // The four partitions are independent (read/unread and star/unstar are
+      // disjoint operations). Submit them concurrently, but commit each result
+      // inside its own task: a failing task keeps only its own diffs for retry
+      // and cannot roll back work that another task already committed.
+      const tasks: Promise<void>[] = [];
+      let flushError: string | undefined = undefined;
+      const addTask = (work: Promise<void>): void => {
+        // Wait for ALL partitions before handling a failure. Otherwise a fast
+        // failure would run the retry handler while other partitions are still
+        // committing, incrementing attempts for diffs that actually succeeded.
+        tasks.push(work.catch((error: Error) => {
+          if (flushError === undefined) {
+            flushError = error.message;
+          }
+        }));
+      };
       if (read.readIds.length > 0) {
-        const done: string[] = await rssRepository.markReadBatch(read.readIds, true);
-        this.commitRead(read.readIds, done);
+        const ids: string[] = read.readIds;
+        addTask(rssRepository.markReadBatch(ids, true).then((done: string[]) => {
+          this.commitRead(ids, done);
+        }));
       }
       if (read.unreadIds.length > 0) {
-        const done: string[] = await rssRepository.markReadBatch(read.unreadIds, false);
-        this.commitRead(read.unreadIds, done);
+        const ids: string[] = read.unreadIds;
+        addTask(rssRepository.markReadBatch(ids, false).then((done: string[]) => {
+          this.commitRead(ids, done);
+        }));
       }
       if (star.starredIds.length > 0) {
-        const done: string[] = await rssRepository.markStarredBatch(star.starredIds, true);
-        this.commitStar(star.starredIds, done);
+        const ids: string[] = star.starredIds;
+        addTask(rssRepository.markStarredBatch(ids, true).then((done: string[]) => {
+          this.commitStar(ids, done);
+        }));
       }
       if (star.unstarredIds.length > 0) {
-        const done: string[] = await rssRepository.markStarredBatch(star.unstarredIds, false);
-        this.commitStar(star.unstarredIds, done);
+        const ids: string[] = star.unstarredIds;
+        addTask(rssRepository.markStarredBatch(ids, false).then((done: string[]) => {
+          this.commitStar(ids, done);
+        }));
       }
+      await Promise.all(tasks);
+      if (flushError !== undefined) {
+        throw new Error(flushError);
+      }
+
       // Commit only broadcasts the authoritative refresh (not readStatusTick):
       // local diffs are cleared (delta=0) while views still hold old DB baselines.
       this.markCacheDirty();
-      // Monotonic counter, not Date.now(): two flushes in the same
-      // millisecond produce equal values, which AppStorage/@Watch drops and
-      // the drawer badges stay stale.
-      const flushed: number = (AppStorage.get<number>('readStatusFlushedTick') ?? 0) + 1;
-      AppStorage.setOrCreate<number>('readStatusFlushedTick', flushed);
+      // Monotonic counter via the shared publisher: two flushes in the same
+      // millisecond would otherwise produce equal values and stale badges.
+      bumpTick('readStatusFlushedTick');
       this.scheduleRemoteIfPending();
     } catch (error) {
       // The DB write itself failed: keep the local diffs and retry them (they
       // are still the only representation of the change).
-      Logger.error(`Read status flush failed: ${(error as Error).message}`);
+      Logger.error(`Read status flush failed: ${String(error)}`);
       let highest: number = 0;
       for (const id of this.diffs.allIds()) {
         const attempt: number = this.fail(id);
@@ -372,6 +399,9 @@ class ReadStatusStore {
       if (highest > 0) {
         this.schedule(this.backoffFor(highest));
       }
+      // A sibling partition may have committed a DB change whose remote push
+      // failed; make sure that retry is scheduled even on this error path.
+      this.scheduleRemoteIfPending();
     } finally {
       this.flushing = false;
       finishFlush();

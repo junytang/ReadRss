@@ -84,26 +84,52 @@ export class LocalSyncService implements FeedSyncService {
     const result: SyncResult = { succeeded: 0, failed: 0, newArticles: 0 };
     const batchSize: number = settingsStore.get().fetchBatchSize;
     beginSync();
+    // Two subscription rows can point at the same URL (duplicate add, or URLs
+    // that normalise to the same form). Download each distinct URL once, then
+    // parse per feed so each row keeps its own feedId and display title.
+    const feedsByUrl: Map<string, Feed[]> = new Map<string, Feed[]>();
+    const representatives: Feed[] = [];
+    for (const feed of feeds) {
+      const key: string = normalizeFeedText(feed.url);
+      let members: Feed[] | undefined = feedsByUrl.get(key);
+      if (members === undefined) {
+        members = [];
+        feedsByUrl.set(key, members);
+        representatives.push(feed);
+      }
+      members.push(feed);
+    }
     // Bounded concurrency: one slow feed must not block every other source.
     // Inserts remain serialized by Database.withTransaction.
-    await forEachLimited(feeds, async (feed: Feed): Promise<void> => {
+    await forEachLimited(representatives, async (representative: Feed): Promise<void> => {
+      const members: Feed[] = feedsByUrl.get(normalizeFeedText(representative.url)) ?? [representative];
+      let raw: string;
       try {
-        const parsed: ParsedFeed = this.parser.parse(await this.fetch(feed.url), feed.id, feed.title);
-        if (parsed.title.length > 0 && parsed.title !== feed.title) {
-          feed.title = parsed.title;
-          await database.upsertFeed(feed, account.id);
-        }
-        for (let start: number = 0; start < parsed.articles.length; start += batchSize) {
-          const chunk: Article[] = parsed.articles.slice(start, start + batchSize);
-          // Ignore existing rows: a re-sync must not reset read/starred state or
-          // wipe cached full text (matches Android's insertListIfNotExist).
-          result.newArticles += await database.insertArticles(chunk, account.id, true);
-          notifySyncBatch();
-        }
-        result.succeeded += 1;
+        raw = await this.fetch(representative.url);
       } catch (error) {
-        result.failed += 1;
-        Logger.error(`Local sync failed for ${feed.url}: ${(error as Error).message}`);
+        result.failed += members.length;
+        Logger.error(`Local sync failed for ${representative.url}: ${(error as Error).message}`);
+        return;
+      }
+      for (const feed of members) {
+        try {
+          const parsed: ParsedFeed = this.parser.parse(raw, feed.id, feed.title);
+          if (parsed.title.length > 0 && parsed.title !== feed.title) {
+            feed.title = parsed.title;
+            await database.upsertFeed(feed, account.id);
+          }
+          for (let start: number = 0; start < parsed.articles.length; start += batchSize) {
+            const chunk: Article[] = parsed.articles.slice(start, start + batchSize);
+            // Ignore existing rows: a re-sync must not reset read/starred state or
+            // wipe cached full text (matches Android's insertListIfNotExist).
+            result.newArticles += await database.insertArticles(chunk, account.id, true);
+            notifySyncBatch();
+          }
+          result.succeeded += 1;
+        } catch (error) {
+          result.failed += 1;
+          Logger.error(`Local sync failed for ${feed.url}: ${(error as Error).message}`);
+        }
       }
     }, SYNC_CONCURRENCY);
     // All feed content is committed; stop the spinner here. The repository

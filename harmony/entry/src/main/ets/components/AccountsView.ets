@@ -3,6 +3,8 @@ import { accountRepository } from '../account/AccountRepository';
 import { goBack, openAccountEditor } from '../common/NavigationService';
 import { FontManager } from '../common/FontManager';
 import { ToastUtil } from '../common/ToastUtil';
+import { bumpTick } from '../common/AppTicks';
+import { clearSyncCachesForAccount } from '../rss/SyncServiceFactory';
 
 /** Account list: switch, edit, add and remove accounts. */
 @Component
@@ -47,7 +49,7 @@ export struct AccountsView {
   private async switchTo(account: Account): Promise<void> {
     await accountRepository.switchTo(account.id);
     this.activeAccountId = account.id;
-    AppStorage.setOrCreate<number>('accountSwitchTick', Date.now());
+    bumpTick('accountSwitchTick');
     ToastUtil.show(this.getUIContext(), `已切换到 ${account.name}`);
     goBack();
   }
@@ -64,6 +66,9 @@ export struct AccountsView {
     }
     try {
       await accountRepository.remove(account.id);
+      // Drop protocol-level caches kept by singleton sync services so a
+      // re-created account cannot inherit another account's state signature.
+      clearSyncCachesForAccount(account.id);
       await this.load();
     } catch (error) {
       ToastUtil.show(this.getUIContext(), (error as Error).message);

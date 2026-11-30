@@ -1,4 +1,5 @@
 import { Logger } from '../common/Logger';
+import { bumpTick } from '../common/AppTicks';
 
 /** Minimum interval between UI progress notifications, in milliseconds.
  *  Prevents a storm of full list reloads when many small batches are inserted. */
@@ -7,7 +8,8 @@ let lastNotify: number = 0;
 let firstBatchNotified: boolean = false;
 
 /** Reset progress state at the start of a sync so its first batch always
- *  notifies the UI immediately, even if a previous sync just finished. */
+ *  notifies the UI immediately, even if a previous sync just finished.
+ *  The monotonic tick sequence itself is intentionally NOT reset here. */
 export function beginSync(): void {
   lastNotify = 0;
   firstBatchNotified = false;
@@ -15,10 +17,10 @@ export function beginSync(): void {
 
 /** Signal that the first content batch is committed: the pull-to-refresh
  *  spinner can stop here so the user is not kept waiting for background work. */
-function signalFirstBatch(now: number): void {
+function signalFirstBatch(): void {
   if (!firstBatchNotified) {
     firstBatchNotified = true;
-    AppStorage.setOrCreate<number>('syncFirstBatchTick', now);
+    bumpTick('syncFirstBatchTick');
   }
 }
 
@@ -28,10 +30,10 @@ function signalFirstBatch(now: number): void {
  */
 export function notifySyncBatch(): void {
   const now: number = Date.now();
-  signalFirstBatch(now);
+  signalFirstBatch();
   if (now - lastNotify >= NOTIFY_INTERVAL_MS) {
     lastNotify = now;
-    AppStorage.setOrCreate<number>('feedDataTick', now);
+    bumpTick('feedDataTick');
   }
 }
 
@@ -39,7 +41,7 @@ export function notifySyncBatch(): void {
  *  any new article was committed. The readable content is ready at this point, so
  *  the spinner can stop without waiting for the slower reconciliation phase. */
 export function notifyContentReady(): void {
-  signalFirstBatch(Date.now());
+  signalFirstBatch();
 }
 
 /** Called once when the whole sync finishes (success or failure), by
@@ -47,13 +49,12 @@ export function notifyContentReady(): void {
  *  the list gets a final reload with every committed batch, even when no new
  *  article was committed or the sync failed before the first batch. */
 export function notifySyncFinal(succeeded: boolean = true, failedCount: number = 0): void {
-  const now: number = Date.now();
-  signalFirstBatch(now);
-  lastNotify = now;
-  AppStorage.setOrCreate<number>('feedDataTick', now);
+  signalFirstBatch();
+  lastNotify = Date.now();
+  bumpTick('feedDataTick');
   AppStorage.setOrCreate<boolean>('syncFinishedOk', succeeded);
   AppStorage.setOrCreate<number>('syncFailedCount', failedCount);
-  AppStorage.setOrCreate<number>('syncFinishedTick', now);
+  bumpTick('syncFinishedTick');
 }
 
 /**
@@ -80,6 +81,6 @@ export class UiReadySignal {
     // and reconciliation continue silently; the final reload is driven by
     // notifySyncFinal() at the real end of sync.
     Logger.info(`UI ready after ${Date.now() - this.start}ms`);
-    signalFirstBatch(Date.now());
+    signalFirstBatch();
   }
 }

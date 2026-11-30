@@ -2,6 +2,7 @@ import { common } from '@kit.AbilityKit';
 import { FontManager } from '../common/FontManager';
 import { goBack } from '../common/NavigationService';
 import { settingsStore } from '../data/SettingsStore';
+import { bumpTick } from '../common/AppTicks';
 
 interface SystemFontOption {
   key: string;
@@ -53,7 +54,7 @@ export struct FontPickerView {
     } else if (this.target === 'system') {
       settingsStore.setSystemFontFamily(key);
       FontManager.setSystemFamily(key);
-      AppStorage.setOrCreate<number>('fontDataTick', Date.now());
+      bumpTick('fontDataTick');
     } else {
       settingsStore.setArticleFontFamily(key);
     }
@@ -71,7 +72,8 @@ export struct FontPickerView {
     }
     await settingsStore.setCustomFontPath(path, FontManager.fontName());
     FontManager.register(this.getUIContext(), path);
-    AppStorage.setOrCreate<number>('fontDataTick', Date.now());
+    // setCustomFontPath already bumps fontDataTick; a second bump here would
+    // fire every font watcher twice now that ticks are strictly monotonic.
     this.customInstalled = true;
     this.customName = FontManager.fontName();
     this.select('custom');
@@ -83,7 +85,7 @@ export struct FontPickerView {
       FontManager.remove(hostContext as common.Context);
     }
     await settingsStore.setCustomFontPath('');
-    AppStorage.setOrCreate<number>('fontDataTick', Date.now());
+    // setCustomFontPath already published fontDataTick.
     this.customInstalled = false;
     this.customName = '';
     if (this.selected() === 'custom') {

@@ -9,6 +9,7 @@ import { gReaderTokenStore } from '../rss/GReaderTokenStore';
 import { FILTER_UNREAD } from '../common/Constants';
 import { Logger } from '../common/Logger';
 import { WindowInsets } from '../common/WindowInsets';
+import { bumpTick } from '../common/AppTicks';
 
 export default class EntryAbility extends UIAbility {
   private mainWindow?: window.Window;
@@ -123,7 +124,7 @@ export default class EntryAbility extends UIAbility {
         AppStorage.setOrCreate<boolean>('darkMode', settingsStore.get().darkMode);
         AppStorage.setOrCreate<string>('activeAccountId', settingsStore.get().activeAccountId);
         AppStorage.setOrCreate<number>(
-          'firstRunTick', accountRepository.isFirstRun() ? Date.now() : 0
+          'firstRunTick', accountRepository.isFirstRun() ? bumpTick('firstRunTick') : 0
         );
         AppStorage.set<string>('currentFilter', FILTER_UNREAD);
       });

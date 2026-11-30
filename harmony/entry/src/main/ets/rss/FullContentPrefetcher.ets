@@ -164,6 +164,11 @@ class ReadYouFullContentPrefetcher {
       }
     } catch (error) {
       Logger.error(`Prefetch full content failed for ${id}: ${(error as Error).message}`);
+      // Without this, lastSeen keeps an entry that trimTracking never visits
+      // (it only evicts ids present in done/failed), so a permanently failing
+      // origin slowly grows the tracking map.
+      this.failed.add(id);
+      this.lastSeen.delete(id);
     } finally {
       this.inFlight.delete(id);
     }

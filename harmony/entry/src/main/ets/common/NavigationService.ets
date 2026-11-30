@@ -16,6 +16,7 @@ import {
   ROUTE_SETTINGS,
   ROUTE_SUBSCRIBE,
 } from './Constants';
+import { bumpTick } from './AppTicks';
 
 /** App-wide navigation stack so nested views can navigate without prop drilling. */
 export const navStack: NavPathStack = new NavPathStack();
@@ -75,6 +76,6 @@ export function openAccountEditor(accountId: string): void {
 }
 
 export function goBack(): void {
-  AppStorage.setOrCreate<number>('navBackTick', Date.now());
+  bumpTick('navBackTick');
   navStack.pop();
 }

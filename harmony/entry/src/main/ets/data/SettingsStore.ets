@@ -3,6 +3,7 @@ import { common } from '@kit.AbilityKit';
 import { AppSettings, defaultSettings } from '../model/Models';
 import { PREFS_NAME } from '../common/Constants';
 import { Logger } from '../common/Logger';
+import { bumpTick } from '../common/AppTicks';
 
 /** Small preferences wrapper, equivalent to the Android DataStore preference classes. */
 class ReadYouSettingsStore {
@@ -151,7 +152,7 @@ class ReadYouSettingsStore {
   async setActiveAccountId(value: string): Promise<void> {
     this.cache.activeAccountId = value;
     AppStorage.setOrCreate<string>('activeAccountId', value);
-    AppStorage.setOrCreate<number>('accountSwitchTick', Date.now());
+    bumpTick('accountSwitchTick');
     await this.writeString('activeAccountId', value);
   }
 
@@ -198,7 +199,7 @@ class ReadYouSettingsStore {
     this.cache.customFontPath = value;
     this.cache.customFontName = name;
     AppStorage.setOrCreate<string>('customFontName', name);
-    AppStorage.setOrCreate<number>('fontDataTick', Date.now());
+    bumpTick('fontDataTick');
     await this.writeString('customFontPath', value);
     await this.writeString('customFontName', name);
   }
@@ -269,7 +270,7 @@ class ReadYouSettingsStore {
 
   /** Bump a tick so the visible article list reloads after a behavior change. */
   private bumpListSettings(): void {
-    AppStorage.setOrCreate<number>('listSettingsTick', Date.now());
+    bumpTick('listSettingsTick');
   }
 
   async setSortUnreadEarliest(value: boolean): Promise<void> {

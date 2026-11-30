@@ -9,6 +9,7 @@ import { FullContentFetcher, FULL_CONTENT_VERSION_MARKER } from './FullContentFe
 import { readStatusStore } from './ReadStatusStore';
 import { articleBodyInFlight, fullContentInFlight } from './SyncRuntime';
 import { notifySyncFinal } from './SyncProgress';
+import { bumpTick } from '../common/AppTicks';
 
 /** Facade used by the UI; always operates on the active account. */
 class FeedRepository {
@@ -168,7 +169,7 @@ class FeedRepository {
     }
     if (removed > 0) {
       Logger.info(`Cleaned ${removed} expired articles (older than ${keepDays} days)`);
-      AppStorage.set<number>('feedDataTick', now);
+      bumpTick('feedDataTick');
     }
     return removed;
   }
@@ -184,8 +185,8 @@ class FeedRepository {
     const account: Account = await this.activeAccount();
     const count: number = await database.debugClearAllArticles(account.id);
     readStatusStore.resetForDebugAccount(account.id);
-    AppStorage.setOrCreate<number>('feedDataTick', Date.now());
-    AppStorage.setOrCreate<number>('articleListClearTick', Date.now());
+    bumpTick('feedDataTick');
+    bumpTick('articleListClearTick');
     return count;
   }
 

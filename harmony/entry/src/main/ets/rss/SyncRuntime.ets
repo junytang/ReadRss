@@ -39,6 +39,16 @@ export async function forEachLimited<T>(
   await Promise.all(workers);
 }
 
+/** Split `items` into fixed-size batches. Shared by every protocol's bulk
+ *  write path (GReader/Miniflux use 500 ids per request, Fever stays per-id). */
+export function chunk<T>(items: T[], size: number): T[][] {
+  const result: T[][] = [];
+  for (let i: number = 0; i < items.length; i += size) {
+    result.push(items.slice(i, i + size));
+  }
+  return result;
+}
+
 /** De-duplicates identical content requests that are still in flight. */
 export class ContentInFlight {
   private tasks: Map<string, Promise<string>> = new Map<string, Promise<string>>();
