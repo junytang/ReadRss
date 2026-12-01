@@ -1,5 +1,6 @@
 import { HdsTabs, hdsMaterial } from '@kit.UIDesignKit';
 import { FILTER_ALL, FILTER_STARRED, FILTER_UNREAD } from '../common/Constants';
+import { themePrimary } from '../common/ThemePalette';
 
 interface FilterTab {
   key: string;
@@ -18,24 +19,38 @@ const FILTER_TABS: FilterTab[] = [
 @Component
 export struct FilterBarView {
   @StorageProp('bottomInset') bottomInset: number = 0;
+  @StorageLink('darkMode') darkMode: boolean = false;
+  @StorageProp('themeIndex') themeIndex: number = 0;
   onFilterChange: (filter: string) => void = () => {};
+
+  private accentColor(): string {
+    return themePrimary(this.themeIndex, this.darkMode);
+  }
+
+  private tabBar(tab: FilterTab): BottomTabBarStyle {
+    // Same rule as the navigation-bar icons: the highlight (selected) color
+    // follows the theme palette; unselected stays at the system neutral gray.
+    return new BottomTabBarStyle(tab.icon, tab.label)
+      .iconStyle({ selectedColor: this.accentColor() })
+      .labelStyle({ selectedColor: this.accentColor() });
+  }
 
   build() {
     HdsTabs() {
       TabContent() {
         Column().width('100%').height(1)
       }
-      .tabBar(new BottomTabBarStyle(FILTER_TABS[0].icon, FILTER_TABS[0].label))
+      .tabBar(this.tabBar(FILTER_TABS[0]))
 
       TabContent() {
         Column().width('100%').height(1)
       }
-      .tabBar(new BottomTabBarStyle(FILTER_TABS[1].icon, FILTER_TABS[1].label))
+      .tabBar(this.tabBar(FILTER_TABS[1]))
 
       TabContent() {
         Column().width('100%').height(1)
       }
-      .tabBar(new BottomTabBarStyle(FILTER_TABS[2].icon, FILTER_TABS[2].label))
+      .tabBar(this.tabBar(FILTER_TABS[2]))
     }
     .barOverlap(true)
     .barPosition(BarPosition.End)

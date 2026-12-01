@@ -10,6 +10,7 @@ import { WebViewHtml } from '../main/ets/rss/WebViewHtml';
 import { XmlParser } from '../main/ets/rss/XmlParser';
 import { md5Hex } from '../main/ets/common/Md5';
 import { WebViewStyle } from '../main/ets/rss/WebViewStyle';
+import { themeDivider } from '../main/ets/common/ThemePalette';
 import { fitImageSize } from '../main/ets/common/ImageFit';
 import { ContentInFlight, forEachLimited, SYNC_CONCURRENCY } from '../main/ets/rss/SyncRuntime';
 import {
@@ -261,7 +262,9 @@ export default function utilityTest(): void {
       expect(vars.get('--letter-spacing') ?? '').assertEqual('1.3px');
       expect(vars.get('--text-align') ?? '').assertEqual('end');
       expect(vars.get('--line-height') ?? '').assertEqual('2');
-      expect(vars.get('--table-row-even-bg') ?? '').assertEqual('#F8F9FA');
+      // Even table rows use the theme's divider color (default palette).
+      expect(vars.get('--table-row-even-bg') ?? '')
+        .assertEqual(themeDivider(0, false));
     });
 
     it('applyVariables rewrites styles in place without reloading the document', 0, () => {

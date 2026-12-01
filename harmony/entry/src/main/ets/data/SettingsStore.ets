@@ -21,6 +21,7 @@ class ReadYouSettingsStore {
     this.cache = {
       activeAccountId: await this.readString('activeAccountId', this.cache.activeAccountId),
       darkMode: await this.readBool('darkMode', this.cache.darkMode),
+      themeIndex: await this.readInt('themeIndex', this.cache.themeIndex),
       syncOnLaunch: await this.readBool('syncOnLaunch', this.cache.syncOnLaunch),
       markReadOnOpen: await this.readBool('markReadOnOpen', this.cache.markReadOnOpen),
       markReadOnScroll: await this.readBool('markReadOnScroll', this.cache.markReadOnScroll),
@@ -122,6 +123,7 @@ class ReadYouSettingsStore {
     // Publish every setting that any page binds to, so AppStorage is always the
     // single source of truth and a change in one page updates all listeners.
     AppStorage.setOrCreate<boolean>('darkMode', this.cache.darkMode);
+    AppStorage.setOrCreate<number>('themeIndex', this.cache.themeIndex);
     AppStorage.setOrCreate<string>('activeAccountId', this.cache.activeAccountId);
     AppStorage.setOrCreate<boolean>('syncOnLaunch', this.cache.syncOnLaunch);
     AppStorage.setOrCreate<boolean>('markReadOnOpen', this.cache.markReadOnOpen);
@@ -160,6 +162,14 @@ class ReadYouSettingsStore {
     this.cache.darkMode = value;
     AppStorage.setOrCreate<boolean>('darkMode', value);
     await this.write('darkMode', value);
+  }
+
+  /** Change the app-wide color palette. Every themed view binds directly to
+   *  the `themeIndex` AppStorage key, so the repaint is immediate. */
+  async setThemeIndex(value: number): Promise<void> {
+    this.cache.themeIndex = value;
+    AppStorage.setOrCreate<number>('themeIndex', value);
+    await this.write('themeIndex', value);
   }
 
   async setSyncOnLaunch(value: boolean): Promise<void> {

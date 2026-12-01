@@ -12,13 +12,14 @@ import {
   MinifluxApi, MinifluxCategory, MinifluxEntry, MinifluxEntryParams, MinifluxFeed, MinifluxFeedIcon,
   iconDataUrl, isUnsupportedStarFieldError, isNotFoundError, errorText,
 } from './MinifluxApi';
-import { FeedNotify, FeedSyncService, SyncResult } from './SyncService';
+import { FeedNotify, FeedSyncService, SyncResult, addFeedNotify } from './SyncService';
 import { Logger } from '../common/Logger';
 import { NotificationHelper } from '../common/NotificationHelper';
 import { pendingStatusRegistry } from './PendingStatusRegistry';
 import { XmlParser } from './XmlParser';
 import { parseEntryPublishedAt } from './EntryPublishedTime';
 import { normalizeFeedText } from '../model/FeedDisplay';
+import { HtmlText } from './HtmlText';
 
 const DEFAULT_GROUP_TITLE: string = 'Defaults';
 /** Miniflux caps /v1/entries at 1000; 100 keeps responses small and is stable
@@ -334,16 +335,7 @@ export class MinifluxSyncService implements FeedSyncService {
         }
         pendingArticles.push(article);
         knownIds.add(id);
-        if (!article.isRead) {
-          const existing: FeedNotify | undefined = notifyByFeed.get(article.feedId);
-          if (existing === undefined) {
-            notifyByFeed.set(article.feedId, {
-              feedTitle: article.feedTitle, firstTitle: article.title, count: 1,
-            });
-          } else {
-            existing.count += 1;
-          }
-        }
+        addFeedNotify(notifyByFeed, article);
       };
 
       // State-ID streams are deliberately NOT in the first-screen path. On a
@@ -586,10 +578,7 @@ export class MinifluxSyncService implements FeedSyncService {
             toUnstar.push(localId);
           }
         }
-        await database.setStates(toRead, true, undefined);
-        await database.setStates(toUnread, false, undefined);
-        await database.setStates(toStar, undefined, true);
-        await database.setStates(toUnstar, undefined, false);
+        await database.applyStateGroups(toRead, toUnread, toStar, toUnstar);
       }
 
       // Prune one by one with deleteFeedPreservingStarred; deleteFeedsExcept
@@ -771,27 +760,13 @@ export class MinifluxSyncService implements FeedSyncService {
       title: XmlParser.decode(entry.title) || 'Empty',
       author: XmlParser.decode(entry.author) || '',
       link: entry.url ?? '',
-      summary: this.plainText(html).substring(0, ARTICLE_SUMMARY_MAX_CHARS),
+      summary: HtmlText.plainTextRaw(html).substring(0, ARTICLE_SUMMARY_MAX_CHARS),
       content: html,
-      imageUrl: this.firstImage(html),
+      imageUrl: HtmlText.firstImage(html),
       publishedAt: published,
       isRead: entry.status !== 'unread',
       isStarred: entry.starred === true,
       fullContent: '',
     };
-  }
-
-  private plainText(html: string): string {
-    return html
-      .replace(/<script[\s\S]*?<\/script>/gi, ' ')
-      .replace(/<style[\s\S]*?<\/style>/gi, ' ')
-      .replace(/<[^>]+>/g, ' ')
-      .replace(/\s+/g, ' ')
-      .trim();
-  }
-
-  private firstImage(html: string): string {
-    const match: Array<string> | null = html.match(/<img\b[^>]*\bsrc\s*=\s*(["'])([^"']+)\1/i);
-    return match !== null && match.length > 2 ? match[2] : '';
   }
 }

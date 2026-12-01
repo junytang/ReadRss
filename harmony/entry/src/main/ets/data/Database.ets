@@ -558,6 +558,25 @@ class ReadYouDatabase {
       : ` OR a.id IN (${marks.join(',')})`);
   }
 
+  /** Feed/group scope fragments shared by every scoped article query (six
+   *  call sites used to hand-splice these). Appends to `sql`, pushes bindings
+   *  onto `args` and returns the extended SQL. `prefix` is the table alias
+   *  ('a.' for aliased queries). */
+  private appendFeedGroupScope(
+    sql: string, args: Array<string | number>,
+    feedId: string, groupId: string, prefix: string = ''
+  ): string {
+    if (feedId.length > 0) {
+      sql += ` AND ${prefix}feed_id = ?`;
+      args.push(feedId);
+    }
+    if (groupId.length > 0) {
+      sql += ` AND ${prefix}feed_id IN (SELECT id FROM feed WHERE group_id = ?)`;
+      args.push(groupId);
+    }
+    return sql;
+  }
+
   /** Android pullArticles: scope × filter, with optional ascending sort and search.
    *  A cursor turns paging into a keyset query instead of re-reading the whole
    *  prefix with an ever-growing LIMIT. */
@@ -578,10 +597,7 @@ class ReadYouDatabase {
               a.summary, a.content, a.full_content, a.image_url, a.published_at, a.is_read, a.is_starred`;
     let sql: string = `SELECT ${columns} FROM article a WHERE a.account_id = ?`;
     const args: Array<string | number> = [accountId];
-    if (feedId.length > 0) {
-      sql += ' AND a.feed_id = ?';
-      args.push(feedId);
-    }
+    sql = this.appendFeedGroupScope(sql, args, feedId, groupId ?? '', 'a.');
     if (filter === 'unread') {
       // Pending local changes must be visible before their delayed DB commit,
       // otherwise the count (DB + delta) and the filtered list disagree.
@@ -602,10 +618,6 @@ class ReadYouDatabase {
       if (pending) {
         sql = this.appendPendingIds(sql, args, pending.unstarredIds, true);
       }
-    }
-    if (groupId && groupId.length > 0) {
-      sql += ' AND a.feed_id IN (SELECT id FROM feed WHERE group_id = ?)';
-      args.push(groupId);
     }
     if (searchContent && searchContent.length > 0) {
       sql += ' AND (a.title LIKE ? OR a.summary LIKE ? OR a.content LIKE ?)';
@@ -790,6 +802,29 @@ class ReadYouDatabase {
     return inserted;
   }
 
+  /** Ids among `ids` whose server body is missing. One filtered IN query, so
+   *  bodies that are already cached are never marshalled out of the DB (the
+   *  prefetcher used to do a full-row getArticle per id). Chunked to stay
+   *  under SQLite's bound-parameter limit. */
+  async listIdsMissingContent(ids: string[]): Promise<string[]> {
+    const result: string[] = [];
+    const CHUNK: number = 400;
+    for (let start: number = 0; start < ids.length; start += CHUNK) {
+      const slice: string[] = ids.slice(start, start + CHUNK);
+      const marks: string = slice.map((): string => '?').join(',');
+      const rs = await this.query(
+        `SELECT id FROM article WHERE id IN (${marks}) AND content = ''`, slice);
+      try {
+        while (this.nextRow(rs)) {
+          result.push(this.str(rs, 0));
+        }
+      } finally {
+        this.closeRs(rs);
+      }
+    }
+    return result;
+  }
+
   async updateArticleContent(id: string, content: string): Promise<void> {
     await this.exec('UPDATE article SET content = ? WHERE id = ?', [content, id]);
   }
@@ -914,6 +949,18 @@ class ReadYouDatabase {
     }
   }
 
+  /** Apply the four remote-reconciliation groups (read/unread/star/unstar)
+   *  from a state diff in one call. Converges the three sync services'
+   *  identical setStates tails; empty groups are no-ops inside setStates. */
+  async applyStateGroups(
+    toRead: string[], toUnread: string[], toStar: string[], toUnstar: string[]
+  ): Promise<void> {
+    await this.setStates(toRead, true, undefined);
+    await this.setStates(toUnread, false, undefined);
+    await this.setStates(toStar, undefined, true);
+    await this.setStates(toUnstar, undefined, false);
+  }
+
   async setStatesByFeed(
     accountId: string, feedId: string, read: boolean, before?: number
   ): Promise<void> {
@@ -989,14 +1036,7 @@ class ReadYouDatabase {
     } else if (filter === 'starred') {
       sql += ' AND is_starred = 1';
     }
-    if (feedId && feedId.length > 0) {
-      sql += ' AND feed_id = ?';
-      args.push(feedId);
-    }
-    if (groupId && groupId.length > 0) {
-      sql += ' AND feed_id IN (SELECT id FROM feed WHERE group_id = ?)';
-      args.push(groupId);
-    }
+    sql = this.appendFeedGroupScope(sql, args, feedId ?? '', groupId ?? '');
     const rs = await this.query(sql, args);
     try {
       if (this.nextRow(rs)) return this.lng(rs, this.colIndex(rs, 'n'));
@@ -1009,14 +1049,7 @@ class ReadYouDatabase {
   async countUnread(accountId: string, feedId?: string, groupId?: string): Promise<number> {
     let sql: string = 'SELECT COUNT(*) AS n FROM article WHERE account_id = ? AND is_read = 0';
     const args: Array<string | number> = [accountId];
-    if (feedId && feedId.length > 0) {
-      sql += ' AND feed_id = ?';
-      args.push(feedId);
-    }
-    if (groupId && groupId.length > 0) {
-      sql += ' AND feed_id IN (SELECT id FROM feed WHERE group_id = ?)';
-      args.push(groupId);
-    }
+    sql = this.appendFeedGroupScope(sql, args, feedId ?? '', groupId ?? '');
     const rs = await this.query(sql, args);
     try {
       if (this.nextRow(rs)) {
@@ -1040,14 +1073,7 @@ class ReadYouDatabase {
               COUNT(*) AS total
        FROM article WHERE account_id = ?`;
     const args: Array<string | number> = [accountId];
-    if (feedId && feedId.length > 0) {
-      sql += ' AND feed_id = ?';
-      args.push(feedId);
-    }
-    if (groupId && groupId.length > 0) {
-      sql += ' AND feed_id IN (SELECT id FROM feed WHERE group_id = ?)';
-      args.push(groupId);
-    }
+    sql = this.appendFeedGroupScope(sql, args, feedId ?? '', groupId ?? '');
     const rs = await this.query(sql, args);
     try {
       if (this.nextRow(rs)) {
@@ -1077,14 +1103,7 @@ class ReadYouDatabase {
     } else if (filter === 'starred') {
       sql += ' AND is_starred = 1';
     }
-    if (feedId && feedId.length > 0) {
-      sql += ' AND feed_id = ?';
-      args.push(feedId);
-    }
-    if (groupId && groupId.length > 0) {
-      sql += ' AND feed_id IN (SELECT id FROM feed WHERE group_id = ?)';
-      args.push(groupId);
-    }
+    sql = this.appendFeedGroupScope(sql, args, feedId ?? '', groupId ?? '');
     // Only articles published before `before` (for "mark older than N days").
     if (before !== undefined && before > 0) {
       sql += ' AND published_at < ?';
@@ -1140,10 +1159,7 @@ class ReadYouDatabase {
     const result: ArticleNeighbors = { previous: '', next: '' };
     let where: string = 'account_id = ?';
     const scopeArgs: Array<string | number> = [accountId];
-    if (feedId.length > 0) {
-      where += ' AND feed_id = ?';
-      scopeArgs.push(feedId);
-    }
+    where = this.appendFeedGroupScope(where, scopeArgs, feedId, groupId);
     // Unread tab: do NOT filter by is_read. Opening the current article marks it
     // read, and scrolling marks newer rows read; the list keeps those rows in
     // place (grayed out). An is_read=0 filter would exclude them from "previous",
@@ -1152,10 +1168,6 @@ class ReadYouDatabase {
     // starred list the user is actually viewing (matches Android's list snapshot).
     if (filter === 'starred') {
       where += ' AND is_starred = 1';
-    }
-    if (groupId.length > 0) {
-      where += ' AND feed_id IN (SELECT id FROM feed WHERE group_id = ?)';
-      scopeArgs.push(groupId);
     }
     if (searchText.length > 0) {
       where += ' AND (title LIKE ? OR summary LIKE ? OR content LIKE ?)';

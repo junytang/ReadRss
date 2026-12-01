@@ -11,8 +11,12 @@ export const FULL_CONTENT_VERSION_MARKER: string = '<!--ry-extract-v16-->';
  * Removes page chrome before returning the article body HTML.
  */
 export class FullContentFetcher {
-  /** Cap a single article page at 4 MB before decode/parse. */
-  private static readonly MAX_HTML_BYTES: number = 4 * 1024 * 1024;
+  /** Cap a single article page at 2 MB before decode/parse. Decode + comment
+   *  strip + script mask + DOM tree each hold a copy of the page on the shared
+   *  JS heap, so one 4 MB page peaked at tens of MB; 2 MB keeps virtually all
+   *  real articles (bodies are typically 100-500 KB) while halving the worst
+   *  case that caused the shared-heap OOM during scroll prefetch. */
+  private static readonly MAX_HTML_BYTES: number = 2 * 1024 * 1024;
   static async fetch(url: string, title: string): Promise<string> {
     if (!url.startsWith('http://') && !url.startsWith('https://')) {
       return '';

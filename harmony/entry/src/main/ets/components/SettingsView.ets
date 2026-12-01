@@ -7,6 +7,10 @@ import { FontManager } from '../common/FontManager';
 import { bundleManager } from '@kit.AbilityKit';
 import { Logger } from '../common/Logger';
 import { ToastUtil } from '../common/ToastUtil';
+import {
+  themePrimary, themeBackground, themeSurface, themeText, themeSecondary,
+  themeDivider, DANGER_COLOR,
+} from '../common/ThemePalette';
 
 /** Minimal settings screen covering the preferences that affect the MVP. */
 @Component
@@ -16,6 +20,7 @@ export struct SettingsView {
   private fs(size: number): number { return size * this.uiFontScale; }
 
   @StorageLink('darkMode') darkMode: boolean = false;
+  @StorageProp('themeIndex') themeIndex: number = 0;
   @StorageProp('fontDataTick') fontDataTick: number = 0;
   @StorageProp('systemFontFamily') systemFontFamily: string = 'sans-serif';
   @StorageProp('topInset') topInset: number = 0;
@@ -28,15 +33,19 @@ export struct SettingsView {
   @State versionLabel: string = 'v1.0.0';
 
   private surfaceColor(): string {
-    return this.darkMode ? '#1F2226' : '#FFFFFF';
+    return themeSurface(this.themeIndex, this.darkMode);
   }
 
   private textColor(): string {
-    return this.darkMode ? '#E8EAED' : '#1A1C1E';
+    return themeText(this.themeIndex, this.darkMode);
   }
 
   private secondaryColor(): string {
-    return this.darkMode ? '#9AA0A6' : '#5E636A';
+    return themeSecondary(this.themeIndex, this.darkMode);
+  }
+
+  private controlColor(): string {
+    return themePrimary(this.themeIndex, this.darkMode);
   }
 
   aboutToAppear(): void {
@@ -108,6 +117,8 @@ export struct SettingsView {
           message: '清除当前账号的本地文章并重置其同步游标？下次下拉刷新将重新下载该账号的内容。',
           confirm: {
             value: '清除',
+            // Destructive action: tint the confirm button like the danger rows.
+            fontColor: DANGER_COLOR,
             action: async () => {
               const count: number = await rssRepository.debugClearAllArticles();
               ToastUtil.show(this.getUIContext(), `已清除本账号 ${count} 篇文章`);
@@ -141,7 +152,7 @@ export struct SettingsView {
       Row()
         .width('100%')
         .height(1)
-        .backgroundColor(this.darkMode ? '#2A2D31' : '#ECEFF2')
+        .backgroundColor(themeDivider(this.themeIndex, this.darkMode))
     }
     .width('100%')
     .padding({ left: 16 })
@@ -155,12 +166,12 @@ export struct SettingsView {
             Image($r('app.media.ic_back'))
               .width(19)
               .height(19)
-              .fillColor('#1A1C1E')
+              .fillColor(this.controlColor())
           }
           .type(ButtonType.Circle)
           .width(38)
           .height(38)
-          .backgroundColor(Color.White)
+          .backgroundColor(this.surfaceColor())
           .margin({ right: 8 })
           .onClick(() => goBack())
           Text('设置').fontFamily(this.appFont())
@@ -266,6 +277,7 @@ export struct SettingsView {
                 .layoutWeight(1)
                 .alignItems(HorizontalAlign.Start)
                 Toggle({ isOn: this.syncOnLaunch, type: ToggleType.Switch })
+                  .selectedColor(this.controlColor()).switchPointColor('#FFFFFF')
                   .onChange((value: boolean) => {
                     this.syncOnLaunch = value;
                     settingsStore.setSyncOnLaunch(value);
@@ -284,6 +296,7 @@ export struct SettingsView {
                 .layoutWeight(1)
                 .alignItems(HorizontalAlign.Start)
                 Toggle({ isOn: this.markReadOnOpen, type: ToggleType.Switch })
+                  .selectedColor(this.controlColor()).switchPointColor('#FFFFFF')
                   .onChange((value: boolean) => {
                     this.markReadOnOpen = value;
                     settingsStore.setMarkReadOnOpen(value);
@@ -303,6 +316,7 @@ export struct SettingsView {
                 .layoutWeight(1)
                 .alignItems(HorizontalAlign.Start)
                 Toggle({ isOn: this.markReadOnScroll, type: ToggleType.Switch })
+                  .selectedColor(this.controlColor()).switchPointColor('#FFFFFF')
                   .onChange((value: boolean) => {
                     this.markReadOnScroll = value;
                     settingsStore.setMarkReadOnScroll(value);
@@ -414,7 +428,7 @@ export struct SettingsView {
       }
       .width('100%')
       .height('100%')
-      .backgroundColor(this.darkMode ? '#15171A' : '#F7F8FA')
+      .backgroundColor(themeBackground(this.themeIndex, this.darkMode))
     }
     .hideTitleBar(true)
     .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])

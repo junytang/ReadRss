@@ -53,7 +53,7 @@ export interface FeverItem {
   is_read?: number;
   created_on_time?: number;
 }
-interface ItemsBody extends FeverCommon {
+export interface ItemsBody extends FeverCommon {
   total_items?: number;
   items?: FeverItem[];
 }

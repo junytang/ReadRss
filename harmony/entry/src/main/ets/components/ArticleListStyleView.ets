@@ -7,11 +7,16 @@ import {
   DESC_LONG, DESC_NONE, DESC_SHORT,
   SWIPE_NONE, SWIPE_TOGGLE_READ, SWIPE_TOGGLE_STARRED,
 } from '../common/Constants';
+import {
+  themePrimary, themeSelectedBg, themeBackground, themeSurface, themeText,
+  themeSecondary, themeDivider,
+} from '../common/ThemePalette';
 
 /** Appearance settings for article list rows, with a live preview on top. */
 @Component
 export struct ArticleListStyleView {
   @StorageLink('darkMode') darkMode: boolean = false;
+  @StorageProp('themeIndex') themeIndex: number = 0;
   @StorageProp('topInset') topInset: number = 0;
   @StorageProp('bottomInset') bottomInset: number = 0;
   @StorageProp('fontDataTick') fontDataTick: number = 0;
@@ -95,7 +100,7 @@ export struct ArticleListStyleView {
       Row()
         .width('100%')
         .height(1)
-        .backgroundColor(this.darkMode ? '#2A2D31' : '#ECEFF2')
+        .backgroundColor(themeDivider(this.themeIndex, this.darkMode))
     }
     .width('100%')
     .padding({ left: 16 })
@@ -130,24 +135,28 @@ export struct ArticleListStyleView {
 
   /** Surface used for the option buttons (a subtle raised chip). */
   private chipColor(selected: boolean): string {
-    if (selected) return this.darkMode ? '#2A2D31' : '#E8EEFB';
-    return this.darkMode ? '#26292D' : '#F1F3F5';
+    if (selected) return themeSelectedBg(this.themeIndex, this.darkMode);
+    return themeDivider(this.themeIndex, this.darkMode);
   }
 
   private chipText(selected: boolean): string {
-    return selected ? '#2663D6' : this.secondaryColor();
+    return selected ? themePrimary(this.themeIndex, this.darkMode) : this.secondaryColor();
   }
 
   private surfaceColor(): string {
-    return this.darkMode ? '#1F2226' : '#FFFFFF';
+    return themeSurface(this.themeIndex, this.darkMode);
   }
 
   private textColor(): string {
-    return this.darkMode ? '#E8EAED' : '#1A1C1E';
+    return themeText(this.themeIndex, this.darkMode);
   }
 
   private secondaryColor(): string {
-    return this.darkMode ? '#9AA0A6' : '#5E636A';
+    return themeSecondary(this.themeIndex, this.darkMode);
+  }
+
+  private controlColor(): string {
+    return themePrimary(this.themeIndex, this.darkMode);
   }
 
   build() {
@@ -156,10 +165,10 @@ export struct ArticleListStyleView {
         Row() {
           Button() {
             Image($r('app.media.ic_back'))
-              .width(19).height(19).fillColor('#1A1C1E')
+              .width(19).height(19).fillColor(this.controlColor())
           }
           .type(ButtonType.Circle)
-          .width(38).height(38).backgroundColor(Color.White)
+          .width(38).height(38).backgroundColor(this.surfaceColor())
           .margin({ right: 8 })
           .onClick(() => goBack())
           Text('文章列表').fontSize(this.fs(19)).fontFamily(this.appFont()).fontWeight(FontWeight.Medium).fontColor(this.textColor())
@@ -192,6 +201,7 @@ export struct ArticleListStyleView {
               Row() {
                 Text('标题字号').fontSize(this.fs(15)).fontFamily(this.appFont()).fontColor(this.textColor()).width(96 * this.fontScale).maxLines(1)
                 Slider({ value: this.titleSize, min: 12, max: 26, step: 1, style: SliderStyle.OutSet })
+                  .selectedColor(this.controlColor()).blockColor(this.controlColor())
                   .layoutWeight(1)
                   .margin({ left: 12, right: 12 })
                   .onChange((value: number) => {
@@ -209,6 +219,7 @@ export struct ArticleListStyleView {
               Row() {
                 Text('摘要字号').fontSize(this.fs(15)).fontFamily(this.appFont()).fontColor(this.textColor()).width(96 * this.fontScale).maxLines(1)
                 Slider({ value: this.summarySize, min: 11, max: 24, step: 1, style: SliderStyle.OutSet })
+                  .selectedColor(this.controlColor()).blockColor(this.controlColor())
                   .layoutWeight(1)
                   .margin({ left: 12, right: 12 })
                   .onChange((value: number) => {
@@ -227,6 +238,7 @@ export struct ArticleListStyleView {
                 Text('订阅源与时间').fontSize(this.fs(15)).fontFamily(this.appFont()).fontColor(this.textColor())
                   .width(96 * this.fontScale).maxLines(1)
                 Slider({ value: this.metaSize, min: 10, max: 20, step: 1, style: SliderStyle.OutSet })
+                  .selectedColor(this.controlColor()).blockColor(this.controlColor())
                   .layoutWeight(1)
                   .margin({ left: 12, right: 12 })
                   .onChange((value: number) => {
@@ -269,6 +281,7 @@ export struct ArticleListStyleView {
               Row() {
                 Text('显示订阅源图标').fontSize(this.fs(15)).fontFamily(this.appFont()).fontColor(this.textColor()).layoutWeight(1)
                 Toggle({ isOn: this.showFeedIcon, type: ToggleType.Switch })
+                  .selectedColor(this.controlColor()).switchPointColor('#FFFFFF')
                   .onChange((value: boolean) => {
                     this.showFeedIcon = value;
                     settingsStore.setShowFeedIcon(value);
@@ -282,6 +295,7 @@ export struct ArticleListStyleView {
               Row() {
                 Text('显示订阅源名称').fontSize(this.fs(15)).fontFamily(this.appFont()).fontColor(this.textColor()).layoutWeight(1)
                 Toggle({ isOn: this.showFeedName, type: ToggleType.Switch })
+                  .selectedColor(this.controlColor()).switchPointColor('#FFFFFF')
                   .onChange((value: boolean) => {
                     this.showFeedName = value;
                     settingsStore.setShowFeedName(value);
@@ -295,6 +309,7 @@ export struct ArticleListStyleView {
               Row() {
                 Text('显示文章图片').fontSize(this.fs(15)).fontFamily(this.appFont()).fontColor(this.textColor()).layoutWeight(1)
                 Toggle({ isOn: this.showArticleImage, type: ToggleType.Switch })
+                  .selectedColor(this.controlColor()).switchPointColor('#FFFFFF')
                   .onChange((value: boolean) => {
                     this.showArticleImage = value;
                     settingsStore.setShowArticleImage(value);
@@ -451,7 +466,7 @@ export struct ArticleListStyleView {
       .width('100%')
       .height('100%')
       .alignItems(HorizontalAlign.Start)
-      .backgroundColor(this.darkMode ? '#15171A' : '#F7F8FA')
+      .backgroundColor(themeBackground(this.themeIndex, this.darkMode))
     }
     .hideTitleBar(true)
     .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])

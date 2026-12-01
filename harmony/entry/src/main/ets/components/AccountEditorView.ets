@@ -18,6 +18,10 @@ import { Logger } from '../common/Logger';
 import { FontManager } from '../common/FontManager';
 import { ToastUtil } from '../common/ToastUtil';
 import { MinifluxSyncService } from '../rss/MinifluxSyncService';
+import {
+  themePrimary, themeBackground, themeSurface, themeText, themeSecondary,
+  DANGER_COLOR, themeOnPrimary,
+} from '../common/ThemePalette';
 
 interface TypeChoice {
   type: AccountType;
@@ -41,6 +45,7 @@ export struct AccountEditorView {
 
   @Prop accountId: string = '';
   @StorageLink('darkMode') darkMode: boolean = false;
+  @StorageProp('themeIndex') themeIndex: number = 0;
   @StorageProp('fontDataTick') fontDataTick: number = 0;
   @StorageProp('systemFontFamily') systemFontFamily: string = 'sans-serif';
   @StorageProp('topInset') topInset: number = 0;
@@ -59,11 +64,19 @@ export struct AccountEditorView {
   }
 
   private textColor(): string {
-    return this.darkMode ? '#E8EAED' : '#1A1C1E';
+    return themeText(this.themeIndex, this.darkMode);
   }
 
   private secondaryColor(): string {
-    return this.darkMode ? '#9AA0A6' : '#5E636A';
+    return themeSecondary(this.themeIndex, this.darkMode);
+  }
+
+  private surfaceColor(): string {
+    return themeSurface(this.themeIndex, this.darkMode);
+  }
+
+  private primaryColor(): string {
+    return themePrimary(this.themeIndex, this.darkMode);
   }
 
   aboutToAppear(): void {
@@ -218,12 +231,12 @@ export struct AccountEditorView {
             Image($r('app.media.ic_back'))
               .width(19)
               .height(19)
-              .fillColor('#1A1C1E')
+              .fillColor(this.primaryColor())
           }
           .type(ButtonType.Circle)
           .width(38)
           .height(38)
-          .backgroundColor(Color.White)
+          .backgroundColor(this.surfaceColor())
           .margin({ right: 8 })
           .onClick(() => goBack())
           Text(this.isNew() ? '添加账号' : '编辑账号').fontFamily(this.appFont())
@@ -241,8 +254,8 @@ export struct AccountEditorView {
               ForEach(TYPES, (choice: TypeChoice) => {
                 Text(choice.label).fontFamily(this.appFont())
                   .fontSize(this.fs(13))
-                  .fontColor(this.type === choice.type ? Color.White : this.textColor())
-                  .backgroundColor(this.type === choice.type ? '#2663D6' : (this.darkMode ? '#1F2226' : '#FFFFFF'))
+                  .fontColor(this.type === choice.type ? themeOnPrimary(this.darkMode) : this.textColor())
+                  .backgroundColor(this.type === choice.type ? this.primaryColor() : themeSurface(this.themeIndex, this.darkMode))
                   .borderRadius(16)
                   .padding({ left: 12, right: 12, top: 7, bottom: 7 })
                   .margin({ right: 8 })
@@ -256,8 +269,10 @@ export struct AccountEditorView {
               Text('名称').fontFamily(this.appFont()).fontSize(this.fs(13)).fontColor(this.secondaryColor()).alignSelf(ItemAlign.Start)
               TextInput({ text: this.name, placeholder: '可选' })
                 .width('100%').height(44).margin({ top: 8 }).fontSize(this.fs(15)).fontFamily(this.appFont())
-                .backgroundColor(this.darkMode ? '#1F2226' : '#FFFFFF')
+                .backgroundColor(themeSurface(this.themeIndex, this.darkMode))
                 .fontColor(this.textColor())
+                .placeholderColor(this.secondaryColor())
+                .caretColor(this.primaryColor())
                 .onChange((value: string) => { this.name = value; })
             }
             .width('100%').margin({ top: 16 })
@@ -274,8 +289,10 @@ export struct AccountEditorView {
                       : 'https://demo.freshrss.org/api/greader.php',
                 })
                   .width('100%').height(44).margin({ top: 8 }).fontSize(this.fs(15)).fontFamily(this.appFont())
-                  .backgroundColor(this.darkMode ? '#1F2226' : '#FFFFFF')
+                  .backgroundColor(themeSurface(this.themeIndex, this.darkMode))
                   .fontColor(this.textColor())
+                  .placeholderColor(this.secondaryColor())
+                  .caretColor(this.primaryColor())
                   .onChange((value: string) => { this.serverUrl = value; })
               }
               .width('100%').margin({ top: 16 })
@@ -285,8 +302,10 @@ export struct AccountEditorView {
                   .fontFamily(this.appFont()).fontSize(this.fs(13)).fontColor(this.secondaryColor()).alignSelf(ItemAlign.Start)
                 TextInput({ text: this.username })
                   .width('100%').height(44).margin({ top: 8 }).fontSize(this.fs(15)).fontFamily(this.appFont())
-                  .backgroundColor(this.darkMode ? '#1F2226' : '#FFFFFF')
+                  .backgroundColor(themeSurface(this.themeIndex, this.darkMode))
                   .fontColor(this.textColor())
+                  .placeholderColor(this.secondaryColor())
+                  .caretColor(this.primaryColor())
                   .onChange((value: string) => { this.username = value; })
               }
               .width('100%').margin({ top: 16 })
@@ -296,8 +315,10 @@ export struct AccountEditorView {
                 TextInput({ text: this.password })
                   .width('100%').height(44).margin({ top: 8 }).fontSize(this.fs(15)).fontFamily(this.appFont())
                   .type(InputType.Password)
-                  .backgroundColor(this.darkMode ? '#1F2226' : '#FFFFFF')
+                  .backgroundColor(themeSurface(this.themeIndex, this.darkMode))
                   .fontColor(this.textColor())
+                  .placeholderColor(this.secondaryColor())
+                  .caretColor(this.primaryColor())
                   .onChange((value: string) => { this.password = value; })
               }
               .width('100%').margin({ top: 16 })
@@ -315,8 +336,10 @@ export struct AccountEditorView {
                   .alignSelf(ItemAlign.Start)
                 TextInput({ text: this.clientCertificateAlias })
                   .width('100%').height(44).margin({ top: 8 }).fontSize(this.fs(15)).fontFamily(this.appFont())
-                  .backgroundColor(this.darkMode ? '#1F2226' : '#FFFFFF')
+                  .backgroundColor(themeSurface(this.themeIndex, this.darkMode))
                   .fontColor(this.textColor())
+                  .placeholderColor(this.secondaryColor())
+                  .caretColor(this.primaryColor())
                   .onChange((value: string) => { this.clientCertificateAlias = value; })
               }
               .width('100%').margin({ top: 16 })
@@ -325,7 +348,7 @@ export struct AccountEditorView {
             if (this.errorMessage.length > 0) {
               Text(this.errorMessage).fontFamily(this.appFont())
                 .fontSize(this.fs(13))
-                .fontColor('#D93025')
+                .fontColor(DANGER_COLOR)
                 .margin({ top: 16 })
                 .alignSelf(ItemAlign.Start)
             }
@@ -336,6 +359,8 @@ export struct AccountEditorView {
               .width('100%')
               .height(44)
               .margin({ top: 28 })
+              .backgroundColor(this.primaryColor())
+              .fontColor(themeOnPrimary(this.darkMode))
               .enabled(!this.isSaving)
               .onClick(() => this.save())
 
@@ -352,7 +377,7 @@ export struct AccountEditorView {
       }
       .width('100%')
       .height('100%')
-      .backgroundColor(this.darkMode ? '#15171A' : '#F7F8FA')
+      .backgroundColor(themeBackground(this.themeIndex, this.darkMode))
     }
     .hideTitleBar(true)
     .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])

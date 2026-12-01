@@ -2,6 +2,8 @@ import { XmlNode, XmlParser } from './XmlParser';
 import { Article } from '../model/Models';
 import { normalizeFeedText } from '../model/FeedDisplay';
 import { ARTICLE_SUMMARY_MAX_CHARS } from '../common/Constants';
+import { HtmlText } from './HtmlText';
+import { parseEntryPublishedAt } from './EntryPublishedTime';
 
 export interface ParsedFeed {
   title: string;
@@ -58,7 +60,7 @@ export class RssParser {
           XmlParser.text(XmlParser.child(item, 'author')),
         ]),
         link: link,
-        summary: this.plainText(summary).substring(0, ARTICLE_SUMMARY_MAX_CHARS),
+        summary: HtmlText.plainTextDecoded(summary).substring(0, ARTICLE_SUMMARY_MAX_CHARS),
         content: content,
         imageUrl: this.findImage(item, content),
         publishedAt: Math.min(
@@ -102,7 +104,7 @@ export class RssParser {
         title: titleText,
         author: XmlParser.text(XmlParser.child(entry, 'name')),
         link: link,
-        summary: this.plainText(XmlParser.text(XmlParser.child(entry, 'summary'))).substring(0, ARTICLE_SUMMARY_MAX_CHARS),
+        summary: HtmlText.plainTextDecoded(XmlParser.text(XmlParser.child(entry, 'summary'))).substring(0, ARTICLE_SUMMARY_MAX_CHARS),
         content: content,
         imageUrl: this.findImage(entry, content),
         publishedAt: Math.min(
@@ -122,11 +124,6 @@ export class RssParser {
     return { title: title, siteUrl: siteUrl, description: description, articles: articles };
   }
 
-  private plainText(html: string): string {
-    const cleaned: string = html.replace(/<(script|style|noscript)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ');
-    return XmlParser.decode(cleaned.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ')).trim();
-  }
-
   private firstNonEmpty(values: string[]): string {
     for (const value of values) {
       if (value.length > 0) {
@@ -136,12 +133,13 @@ export class RssParser {
     return '';
   }
 
+  /** Android parity (buildArticleFromSyndEntry): an absent/unparseable date
+   *  falls back to the sync moment, and any future timestamp (even clock
+   *  skew) clamps to it — `takeIf { !it.isFuture(preDate) } ?: preDate`.
+   *  parseEntryPublishedAt additionally handles numeric-second values. */
   private parseDate(value: string): number {
-    if (value.length === 0) {
-      return Date.now();
-    }
-    const parsed: number = Date.parse(value);
-    return Number.isNaN(parsed) ? Date.now() : parsed;
+    const now: number = Date.now();
+    return Math.min(parseEntryPublishedAt(value, now, now), now);
   }
 
   private findImage(item: XmlNode, content: string): string {
@@ -157,8 +155,9 @@ export class RssParser {
     if (mediaContent.length > 0 && mediaContent.startsWith('http')) {
       return mediaContent;
     }
-    const match: Array<string> | null = content.match(/<img[^>]*\ssrc\s*=\s*['"]([^'"]+)['"]/i);
-    const url: string = match && match.length > 1 ? match[1] : '';
-    return url.startsWith('data:') ? '' : url;
+    // Content fallback matches Android's `findThumbnail(syndEntry) ?:
+    // findThumbnail(content ?: desc)`: enclosure in the HTML body first, then
+    // the first <img> src, skipping inline data: URIs.
+    return HtmlText.firstImage(content);
   }
 }

@@ -1,6 +1,9 @@
 import { Article } from '../model/Models';
 import { DESC_LONG, DESC_NONE, DESC_SHORT } from '../common/Constants';
 import { FontManager } from '../common/FontManager';
+import {
+  themeStar, themeText, themeSecondary, themeReadText, themeSurface,
+} from '../common/ThemePalette';
 
 /**
  * Shared article-row layout used by BOTH the real article list
@@ -24,6 +27,7 @@ export struct ArticleRowView {
 
   // Read-only in the row; @StorageProp avoids a write-back notification.
   @StorageProp('darkMode') darkMode: boolean = false;
+  @StorageProp('themeIndex') themeIndex: number = 0;
   @StorageProp('fontScale') fontScale: number = 1;
   @StorageProp('fontDataTick') fontDataTick: number = 0;
   @StorageProp('systemFontFamily') systemFontFamily: string = 'sans-serif';
@@ -48,10 +52,11 @@ export struct ArticleRowView {
       ? FontManager.familyFor(this.systemFontFamily) : 'sans-serif';
   }
 
-  private textColor(): string { return this.darkMode ? '#E8EAED' : '#1A1C1E'; }
-  private secondaryColor(): string { return this.darkMode ? '#9AA0A6' : '#5E636A'; }
-  private readColor(): string { return this.darkMode ? '#6B7076' : '#9AA0A6'; }
-  private surfaceColor(): string { return this.darkMode ? '#1F2226' : '#FFFFFF'; }
+  private textColor(): string { return themeText(this.themeIndex, this.darkMode); }
+  private secondaryColor(): string { return themeSecondary(this.themeIndex, this.darkMode); }
+  private readColor(): string { return themeReadText(this.themeIndex, this.darkMode); }
+  private surfaceColor(): string { return themeSurface(this.themeIndex, this.darkMode); }
+  private starColor(): string { return themeStar(this.themeIndex, this.darkMode); }
 
   private formatDate(timestamp: number): string {
     if (timestamp <= 0) {
@@ -137,7 +142,7 @@ export struct ArticleRowView {
           Blank()
         }
         if (this.article.isStarred) {
-          Text('★').fontFamily(this.appFont()).fontSize(this.fs(12)).fontColor('#F9A825')
+          Text('★').fontFamily(this.appFont()).fontSize(this.fs(12)).fontColor(this.starColor())
             .margin({ right: 6 })
         }
         Text(this.dateText()).fontFamily(this.listFont())

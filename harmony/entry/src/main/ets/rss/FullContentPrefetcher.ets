@@ -1,7 +1,6 @@
 import { Article } from '../model/Models';
 import { rssRepository } from './RssRepository';
 import { Logger } from '../common/Logger';
-import { SYNC_CONCURRENCY } from './SyncRuntime';
 
 /** A queued fetch together with the list index where it entered the viewport. */
 interface PendingFetch {
@@ -21,8 +20,11 @@ class ReadYouFullContentPrefetcher {
   private static readonly BUFFER_MULTIPLIER: number = 1;
   private static readonly DEFAULT_BUFFER: number = 6;
   private static readonly MAX_BUFFER: number = 10;
-  /** Same cap as every sync protocol: gentle on the origin servers. */
-  private static readonly CONCURRENCY: number = SYNC_CONCURRENCY;
+  /** Full-content parses are multi-MB string/regex/DOM-tree work on the shared
+   *  JS heap. Android's ReaderWorker caps this work at Semaphore(2); running 3
+   *  concurrent 4 MB page parses on the UI thread drove the shared-heap OOM
+   *  crash while scrolling, so keep the same cap as Android. */
+  private static readonly PARSE_CONCURRENCY: number = 2;
 
   // Cap the tracking sets. They only exist to avoid duplicate fetches; once a
   // user scrolls far, old ids are irrelevant.
@@ -133,8 +135,20 @@ class ReadYouFullContentPrefetcher {
     }
     this.running = true;
     try {
+      // Batch body backfill first: GReader/Fever can fetch dozens of bodies in
+      // a few requests, while fetchOne's ensureArticleContent would go one per
+      // article. Rows that already have a body are filtered inside; any
+      // failure falls back to the per-article path below.
+      if (this.pending.length > 1) {
+        const ids: string[] = this.pending.map((item: PendingFetch): string => item.id);
+        try {
+          await rssRepository.ensureArticlesContents(ids);
+        } catch (error) {
+          Logger.warn(`Batch body backfill failed: ${(error as Error).message}`);
+        }
+      }
       while (this.pending.length > 0) {
-        const batch: PendingFetch[] = this.pending.splice(0, ReadYouFullContentPrefetcher.CONCURRENCY);
+        const batch: PendingFetch[] = this.pending.splice(0, ReadYouFullContentPrefetcher.PARSE_CONCURRENCY);
         const tasks: Array<Promise<void>> = [];
         for (const item of batch) {
           this.inFlight.add(item.id);

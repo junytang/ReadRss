@@ -1,6 +1,6 @@
 import { Account, AccountType, dbId, remoteId } from '../account/AccountModels';
 import { accountRepository } from '../account/AccountRepository';
-import { database } from '../data/Database';
+import { database, ArticleState } from '../data/Database';
 import { settingsStore } from '../data/SettingsStore';
 import { Article, Feed, FeedGroup } from '../model/Models';
 import { ARTICLE_SUMMARY_MAX_CHARS } from '../common/Constants';
@@ -8,8 +8,10 @@ import {
   beginSync, notifySyncBatch, notifyContentReady, UiReadySignal,
 } from './SyncProgress';
 import { forEachLimited, SYNC_CONCURRENCY, UI_WINDOW_SIZE } from './SyncRuntime';
-import { FeverApi, FeverFeed, FeverGroupMapping, FeverItem, FeverStatus } from './FeverApi';
-import { FeedSyncService, FeedNotify, SyncResult } from './SyncService';
+import {
+  FeverApi, FeverFeed, FeverGroupMapping, FeverItem, FeverStatus, ItemsBody,
+} from './FeverApi';
+import { FeedSyncService, FeedNotify, SyncResult, addFeedNotify } from './SyncService';
 import { Logger } from '../common/Logger';
 import { NotificationHelper } from '../common/NotificationHelper';
 import { pendingStatusRegistry } from './PendingStatusRegistry';
@@ -19,6 +21,8 @@ import { normalizeFeedText } from '../model/FeedDisplay';
 import {
   shouldKeepFeverFirstSyncItem, FEVER_FRESH_MAX_PAGES,
 } from './FeverFirstSync';
+import { reconcileRemoteStates, LocalRowState } from './RemoteStateResolver';
+import { HtmlText } from './HtmlText';
 
 const MAX_TIMESTAMP: number = 9223372036854775; // Date(Long.MAX_VALUE).time / 1000
 
@@ -79,6 +83,8 @@ export class FeverSyncService implements FeedSyncService {
       //   loop (which restarts from the same cursor) skip these rows.
       let newArticles: number = 0;
       const fastIds: Set<string> = new Set<string>();
+      // Handed from the first-screen window to the main loop's first iteration.
+      let firstBodyCache: ItemsBody | undefined = undefined;
       const freshSync: boolean = !account.lastArticleId || account.lastArticleId.length === 0;
       // Fresh installs store bodies only for unread/starred articles, like GReader.
       // `undefined` means the server has no ID endpoint: fall back to importing
@@ -86,12 +92,18 @@ export class FeverSyncService implements FeedSyncService {
       let freshUnreadIds: Set<string> = new Set<string>();
       let freshStarredIds: Set<string> = new Set<string>();
       let limitFresh: boolean = false;
+      // Raw CSV arrays from the probe, reused by the reconciliation below so a
+      // fresh install does not request unread_item_ids/saved_item_ids twice.
+      let freshUnreadRaw: string[] | undefined = undefined;
+      let freshSavedRaw: string[] | undefined = undefined;
       if (freshSync) {
         try {
           const unread: string[] | undefined = await api.getUnreadIds();
           if (unread !== undefined) {
+            freshUnreadRaw = unread;
             freshUnreadIds = new Set<string>(unread);
-            freshStarredIds = new Set<string>(await api.getSavedIds());
+            freshSavedRaw = await api.getSavedIds();
+            freshStarredIds = new Set<string>(freshSavedRaw);
             limitFresh = true;
           }
         } catch (error) {
@@ -105,7 +117,11 @@ export class FeverSyncService implements FeedSyncService {
           firstTitles.set(feed.id, feed.title);
         }
         const firstSince: string = freshSync ? '' : remoteId(account.lastArticleId ?? '');
-        const firstBody = await api.getItemsSince(firstSince);
+        const firstBody: ItemsBody = await api.getItemsSince(firstSince);
+        // The main loop restarts from the same cursor, so its first request
+        // would repeat this one exactly; hand the body over instead (one saved
+        // round trip per sync — on a fresh install the first page is 50 items).
+        firstBodyCache = firstBody;
         const firstItems: FeverItem[] = (firstBody.items ?? []).slice(0, UI_WINDOW_SIZE);
         const keep: ((id: string) => boolean) | undefined = limitFresh
           ? (id: string): boolean =>
@@ -224,7 +240,12 @@ export class FeverSyncService implements FeedSyncService {
       const foundFresh: Set<string> = new Set<string>(fastIds);
       let freshPages: number = 0;
       for (;;) {
-        const body = await api.getItemsSince(lastSeenId);
+        // First iteration reuses the first-screen window's body (same cursor);
+        // after that the loop pages normally.
+        const body: ItemsBody = firstBodyCache !== undefined
+          ? firstBodyCache
+          : await api.getItemsSince(lastSeenId);
+        firstBodyCache = undefined;
         const items: FeverItem[] = body.items ?? [];
         freshPages++;
         const articles: Article[] = [];
@@ -256,9 +277,9 @@ export class FeverSyncService implements FeedSyncService {
             title: FeverApi.decodeHtml(item.title) || 'Empty',
             author: item.author ?? '',
             link: item.url ?? '',
-            summary: this.plainText(html).substring(0, ARTICLE_SUMMARY_MAX_CHARS),
+            summary: HtmlText.plainTextWithBreaks(html).substring(0, ARTICLE_SUMMARY_MAX_CHARS),
             content: html,
-            imageUrl: this.firstImage(html),
+            imageUrl: HtmlText.firstImage(html),
             publishedAt: published,
             isRead: (item.is_read ?? 0) > 0,
             isStarred: (item.is_saved ?? 0) > 0,
@@ -275,17 +296,7 @@ export class FeverSyncService implements FeedSyncService {
           // of the pages continue silently with only badge refreshes.
           uiReady.fire();
           for (const article of chunk) {
-            if (article.isRead) {
-              continue;
-            }
-            const entry: FeedNotify | undefined = notifyByFeed.get(article.feedId);
-            if (entry === undefined) {
-              notifyByFeed.set(article.feedId, {
-                feedTitle: article.feedTitle, firstTitle: article.title, count: 1,
-              });
-            } else {
-              entry.count += 1;
-            }
+            addFeedNotify(notifyByFeed, article);
           }
         }
         if (items.length === 0) {
@@ -312,43 +323,58 @@ export class FeverSyncService implements FeedSyncService {
       // Content is committed; stop the spinner before the slower state reconciliation.
       notifyContentReady();
 
-      // Requests stay unconditional (the server CSV is authoritative and other
-      // clients may change it). Only the local Set-building and full-table
-      // rewrite are skipped when the signature is unchanged. Newly inserted
-      // articles force one reconciliation even with an unchanged signature.
-      // Independent ID lists — fetch concurrently (still under SYNC_CONCURRENCY).
-      const stateIds: [string[] | undefined, string[]] = await Promise.all([
-        api.getUnreadIds(), api.getSavedIds(),
-      ]);
-      const unread: string[] | undefined = stateIds[0];
-      const savedRaw: string[] = stateIds[1];
+      // State CSVs: on a fresh install the probe at sync start already fetched
+      // both and our sync never changes server state, so reuse them instead of
+      // a second pair of requests. Incremental syncs still fetch fresh — other
+      // clients may have changed state since our last sync. Only the local
+      // Set-building and the reconciliation are skipped when the signature is
+      // unchanged; newly inserted articles force one pass regardless.
+      let unread: string[] | undefined;
+      let savedRaw: string[];
+      if (limitFresh && freshUnreadRaw !== undefined && freshSavedRaw !== undefined) {
+        unread = freshUnreadRaw;
+        savedRaw = freshSavedRaw;
+      } else {
+        // Independent ID lists — fetch concurrently (still under SYNC_CONCURRENCY).
+        const stateIds: [string[] | undefined, string[]] = await Promise.all([
+          api.getUnreadIds(), api.getSavedIds(),
+        ]);
+        unread = stateIds[0];
+        savedRaw = stateIds[1];
+      }
       // Hash the CSVs: joining 50k ids would build a ~1 MB string twice per
       // sync just to compare it with the previous one.
       const unreadSig: string = unread === undefined ? '__undef__' : unread.join(',');
       const signature: string = md5Hex(unreadSig + '||' + savedRaw.join(','));
       if (this.stateSignatures.get(account.id) !== signature || result.newArticles > 0) {
-        const unreadSet: Set<string> | undefined = unread === undefined ? undefined : new Set<string>(unread);
+        const unreadSet: Set<string> = unread === undefined ? new Set<string>() : new Set<string>(unread);
         const saved: Set<string> = new Set<string>(savedRaw);
-        const localIds: string[] = await database.listRemoteIds(account.id);
-        const toRead: string[] = [];
-        const toUnread: string[] = [];
-        const toStar: string[] = [];
-        const toUnstar: string[] = [];
-        for (const rawId of localIds) {
-          // Skip ids with a locally-pending mark: the server CSV is stale and
-          // would revert what the user just changed (pendingSyncDiffs semantics).
-          if (pendingStatusRegistry.has(rawId)) {
-            continue;
+        // Differential reconciliation (GReader parity): scan local states once
+        // and push only rows whose read/star state actually differs. The old
+        // absolute loop rewrote every local row on every signature change.
+        const localStates: ArticleState[] = await database.listArticleStates(account.id);
+        const rows: LocalRowState[] = localStates.map((state: ArticleState): LocalRowState => ({
+          localId: state.id,
+          remoteId: remoteId(state.id),
+          isRead: state.isRead,
+          isStarred: state.isStarred,
+        }));
+        const pending: Set<string> = new Set<string>();
+        for (const state of localStates) {
+          if (pendingStatusRegistry.has(state.id)) {
+            pending.add(state.id);
           }
-          const id: string = remoteId(rawId);
-          const shouldBeUnread: boolean = unreadSet === undefined ? true : unreadSet.has(id);
-          if (shouldBeUnread) toUnread.push(rawId); else toRead.push(rawId);
-          if (saved.has(id)) toStar.push(rawId); else toUnstar.push(rawId);
         }
-        await database.setStates(toRead, true, undefined);
-        await database.setStates(toUnread, false, undefined);
-        await database.setStates(toStar, undefined, true);
-        await database.setStates(toUnstar, undefined, false);
+        // unread === undefined means the server has no unread-id endpoint:
+        // without an authoritative set the read direction is skipped entirely
+        // (the GReader truncated-stream rule) instead of marking the whole
+        // account unread. The star direction always has its CSV.
+        const diff = reconcileRemoteStates(
+          rows, unreadSet, saved, pending, unread !== undefined, true
+        );
+        await database.applyStateGroups(
+          diff.toRead, diff.toUnread, diff.toStar, diff.toUnstar
+        );
         this.stateSignatures.set(account.id, signature);
       }
 
@@ -548,9 +574,9 @@ export class FeverSyncService implements FeedSyncService {
         title: FeverApi.decodeHtml(item.title) || 'Empty',
         author: item.author ?? '',
         link: item.url ?? '',
-        summary: this.plainText(html).substring(0, ARTICLE_SUMMARY_MAX_CHARS),
+        summary: HtmlText.plainTextWithBreaks(html).substring(0, ARTICLE_SUMMARY_MAX_CHARS),
         content: html,
-        imageUrl: this.firstImage(html),
+        imageUrl: HtmlText.firstImage(html),
         publishedAt: gReaderPublishedAt(item.created_on_time, now),
         isRead: (item.is_read ?? 0) > 0,
         isStarred: (item.is_saved ?? 0) > 0,
@@ -560,20 +586,38 @@ export class FeverSyncService implements FeedSyncService {
     return articles;
   }
 
-  private plainText(html: string): string {
-    const cleaned: string = html.replace(/<(script|style|noscript)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ');
-    const withBreaks: string = cleaned
-      .replace(/<\/(p|div|br|li|h[1-6])>/gi, '\n')
-      .replace(/<br\s*\/?>/gi, '\n');
-    return FeverApi.decodeHtml(withBreaks).replace(/[^\S\n]+/g, ' ').trim();
-  }
-
-  private firstImage(html: string): string {
-    const enclosure: Array<string> | null = html.match(/<enclosure\s+url="([^"]+)"\s+type="[^"]*"\s*\/>/);
-    if (enclosure && enclosure.length > 1 && enclosure[1].trim().length > 0) {
-      return enclosure[1];
+  /** Batch body fetch for the prefetcher: one getItemsWith request per <=50
+   *  ids instead of one per article. Returns article DB id -> body html;
+   *  missing/failed ids are simply absent from the map. */
+  async fetchContents(account: Account, ids: string[]): Promise<Map<string, string>> {
+    const result: Map<string, string> = new Map<string, string>();
+    if (ids.length === 0) {
+      return result;
     }
-    const match: Array<string> | null = html.match(/img.*?src=(["'])((?!data)[\s\S]*?)\1/);
-    return match && match.length > 2 && !match[2].startsWith('data:') ? match[2] : '';
+    const api: FeverApi = this.api(account);
+    const remoteIds: string[] = [];
+    for (const id of ids) {
+      remoteIds.push(remoteId(id));
+    }
+    // getItemsWith rejects >50 ids; page over them.
+    for (let start: number = 0; start < remoteIds.length; start += 50) {
+      const ids: string[] = remoteIds.slice(start, start + 50);
+      let body: ItemsBody;
+      try {
+        body = await api.getItemsWith(ids);
+      } catch (error) {
+        // A failed page must not fail the whole backfill; the per-article
+        // fallback in ensureArticleContent still covers these on open.
+        Logger.warn(`Fever batch body fetch failed: ${(error as Error).message}`);
+        continue;
+      }
+      for (const item of body.items ?? []) {
+        const html: string = item.html ?? '';
+        if (html.length > 0 && item.id !== undefined && item.id !== null) {
+          result.set(dbId(account.id, String(item.id)), html);
+        }
+      }
+    }
+    return result;
   }
 }

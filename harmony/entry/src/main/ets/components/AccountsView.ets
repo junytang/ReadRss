@@ -5,6 +5,10 @@ import { FontManager } from '../common/FontManager';
 import { ToastUtil } from '../common/ToastUtil';
 import { bumpTick } from '../common/AppTicks';
 import { clearSyncCachesForAccount } from '../rss/SyncServiceFactory';
+import {
+  themePrimary, themeBackground, themeSurface, themeText, themeSecondary,
+  themeDivider, DANGER_COLOR, SCRIM_COLOR, themeOnPrimary,
+} from '../common/ThemePalette';
 
 /** Account list: switch, edit, add and remove accounts. */
 @Component
@@ -14,6 +18,7 @@ export struct AccountsView {
   private fs(size: number): number { return size * this.uiFontScale; }
 
   @StorageLink('darkMode') darkMode: boolean = false;
+  @StorageProp('themeIndex') themeIndex: number = 0;
   @StorageProp('fontDataTick') fontDataTick: number = 0;
   @StorageProp('systemFontFamily') systemFontFamily: string = 'sans-serif';
   @StorageProp('topInset') topInset: number = 0;
@@ -26,15 +31,19 @@ export struct AccountsView {
   @State pendingDelete: Account | undefined = undefined;
 
   private surfaceColor(): string {
-    return this.darkMode ? '#1F2226' : '#FFFFFF';
+    return themeSurface(this.themeIndex, this.darkMode);
   }
 
   private textColor(): string {
-    return this.darkMode ? '#E8EAED' : '#1A1C1E';
+    return themeText(this.themeIndex, this.darkMode);
   }
 
   private secondaryColor(): string {
-    return this.darkMode ? '#9AA0A6' : '#5E636A';
+    return themeSecondary(this.themeIndex, this.darkMode);
+  }
+
+  private primaryColor(): string {
+    return themePrimary(this.themeIndex, this.darkMode);
   }
 
   aboutToAppear(): void {
@@ -90,12 +99,12 @@ export struct AccountsView {
             Image($r('app.media.ic_back'))
               .width(19)
               .height(19)
-              .fillColor('#1A1C1E')
+              .fillColor(this.primaryColor())
           }
           .type(ButtonType.Circle)
           .width(38)
           .height(38)
-          .backgroundColor(Color.White)
+          .backgroundColor(this.surfaceColor())
           .margin({ right: 8 })
           .onClick(() => goBack())
           Text('账号管理').fontFamily(this.appFont())
@@ -108,12 +117,12 @@ export struct AccountsView {
             Image($r('app.media.ic_add'))
               .width(19)
               .height(19)
-              .fillColor('#1A1C1E')
+              .fillColor(this.primaryColor())
           }
           .type(ButtonType.Circle)
           .width(38)
           .height(38)
-          .backgroundColor(Color.White)
+          .backgroundColor(this.surfaceColor())
           .onClick(() => openAccountEditor(''))
         }
         .width('100%')
@@ -135,8 +144,8 @@ export struct AccountsView {
                       if (this.activeAccountId === account.id) {
                         Text('当前').fontFamily(this.appFont())
                           .fontSize(this.fs(11))
-                          .fontColor(Color.White)
-                          .backgroundColor('#2663D6')
+                          .fontColor(themeOnPrimary(this.darkMode))
+                          .backgroundColor(this.primaryColor())
                           .borderRadius(8)
                           .padding({ left: 6, right: 6, top: 2, bottom: 2 })
                           .margin({ left: 8 })
@@ -156,12 +165,12 @@ export struct AccountsView {
                       Image($r('sys.media.ohos_ic_public_edit'))
                         .width(19)
                         .height(19)
-                        .fillColor('#1A1C1E')
+                        .fillColor(this.textColor())
                     }
                     .type(ButtonType.Circle)
                     .width(38)
                     .height(38)
-                    .backgroundColor(Color.White)
+                    .backgroundColor(this.surfaceColor())
                     .onClick(() => openAccountEditor(account.id))
 
                     if (this.accounts.length > 1) {
@@ -169,14 +178,14 @@ export struct AccountsView {
                         Image($r('app.media.ic_delete'))
                           .width(19)
                           .height(19)
-                          .fillColor('#D93025')
+                          .fillColor(DANGER_COLOR)
                       }
                       .type(ButtonType.Circle)
                       .width(38)
                       .height(38)
                       // Space the destructive button away from edit.
                       .margin({ left: 16 })
-                      .backgroundColor(Color.White)
+                      .backgroundColor(this.surfaceColor())
                       .onClick(() => this.confirmDelete(account))
                     }
                   }
@@ -194,7 +203,7 @@ export struct AccountsView {
           }
           .width('100%')
           .layoutWeight(1)
-          .divider({ strokeWidth: 1, color: this.darkMode ? '#2A2D31' : '#ECEFF2' })
+          .divider({ strokeWidth: 1, color: themeDivider(this.themeIndex, this.darkMode) })
         }
 
         // Text('本地账号直接抓取 RSS；Fever 与 Google Reader / FreshRSS 通过远程服务同步。').fontFamily(this.appFont())
@@ -224,7 +233,7 @@ export struct AccountsView {
                   .onClick(() => { this.pendingDelete = undefined; })
                 Text('删除').fontFamily(this.appFont())
                   .fontSize(this.fs(15))
-                  .fontColor('#D93025')
+                  .fontColor(DANGER_COLOR)
                   .layoutWeight(1)
                   .textAlign(TextAlign.Center)
                   .onClick(() => this.doDelete())
@@ -239,14 +248,14 @@ export struct AccountsView {
           }
           .width('100%')
           .height('100%')
-          .backgroundColor('#99000000')
+          .backgroundColor(SCRIM_COLOR)
           .justifyContent(FlexAlign.Center)
           .position({ x: 0, y: 0 })
         }
       }
       .width('100%')
       .height('100%')
-      .backgroundColor(this.darkMode ? '#15171A' : '#F7F8FA')
+      .backgroundColor(themeBackground(this.themeIndex, this.darkMode))
     }
     .hideTitleBar(true)
     .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])

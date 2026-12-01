@@ -59,6 +59,8 @@ export interface FeedGroup {
 export interface AppSettings {
   activeAccountId: string;
   darkMode: boolean;
+  // Index into THEME_PALETTES; default blue matches the legacy accent color.
+  themeIndex: number;
   syncOnLaunch: boolean;
   markReadOnOpen: boolean;
   markReadOnScroll: boolean;
@@ -97,6 +99,7 @@ export function defaultSettings(): AppSettings {
   return {
     activeAccountId: '1',
     darkMode: false,
+    themeIndex: 0,
     syncOnLaunch: false,
     markReadOnOpen: true,
     markReadOnScroll: false,

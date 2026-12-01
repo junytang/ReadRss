@@ -21,14 +21,24 @@ export interface ContentStats {
 export class HtmlDom {
   /** Guard for recursive scoring/serialization on deeply nested markup. */
   private static readonly MAX_DEPTH: number = 200;
+  /** Node budget for parse(): a page that needs more nodes is pathological
+   *  chrome (nav tables, thousands of empty divs), not an article body. Each
+   *  node costs an object + children array on the shared JS heap, so without
+   *  this cap one huge page could materialize hundreds of thousands of nodes
+   *  (shared-heap OOM during scroll prefetch). */
+  private static readonly MAX_NODES: number = 50000;
 
   static parse(html: string): HtmlNode {
     const root: HtmlNode = HtmlDom.node('#document');
     const stack: HtmlNode[] = [root];
     let i: number = 0;
+    let nodeCount: number = 1;
     // figure is a container (it wraps images/captions), NOT a void tag.
     const voidTags: string[] = ['br', 'hr', 'img', 'input', 'meta', 'link', 'source', 'wbr'];
     while (i < html.length) {
+      if (nodeCount >= HtmlDom.MAX_NODES) {
+        break; // node budget exhausted: the rest is pathological chrome
+      }
       if (html.startsWith('<!--', i)) {
         const end: number = html.indexOf('-->', i + 4);
         i = end < 0 ? html.length : end + 3;
@@ -43,6 +53,7 @@ export class HtmlDom {
           const textNode: HtmlNode = HtmlDom.node('#text');
           textNode.text = text;
           stack[stack.length - 1].children.push(textNode);
+          nodeCount++;
         }
         i = next < 0 ? html.length : next;
         continue;
@@ -74,6 +85,7 @@ export class HtmlDom {
       const attrs: string = space < 0 ? '' : rawTag.substring(space);
       const node: HtmlNode = HtmlDom.node(tag, attrs);
       stack[stack.length - 1].children.push(node);
+      nodeCount++;
       if (!selfClosing && voidTags.indexOf(tag) < 0) stack.push(node);
     }
     return root;

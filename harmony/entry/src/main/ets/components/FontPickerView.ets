@@ -3,6 +3,7 @@ import { FontManager } from '../common/FontManager';
 import { goBack } from '../common/NavigationService';
 import { settingsStore } from '../data/SettingsStore';
 import { bumpTick } from '../common/AppTicks';
+import { themeBackground, themePrimary, themeSecondary, themeSurface, themeText } from '../common/ThemePalette';
 
 interface SystemFontOption {
   key: string;
@@ -24,6 +25,7 @@ export struct FontPickerView {
 
   @Prop target: string = 'article';
   @StorageLink('darkMode') darkMode: boolean = false;
+  @StorageProp('themeIndex') themeIndex: number = 0;
   @StorageProp('topInset') topInset: number = 0;
   @StorageProp('bottomInset') bottomInset: number = 0;
   @StorageProp('fontDataTick') fontDataTick: number = 0;
@@ -100,15 +102,19 @@ export struct FontPickerView {
   }
 
   private textColor(): string {
-    return this.darkMode ? '#E8EAED' : '#1A1C1E';
+    return themeText(this.themeIndex, this.darkMode);
   }
 
   private secondaryColor(): string {
-    return this.darkMode ? '#9AA0A6' : '#5E636A';
+    return themeSecondary(this.themeIndex, this.darkMode);
   }
 
   private surfaceColor(): string {
-    return this.darkMode ? '#1F2226' : '#FFFFFF';
+    return themeSurface(this.themeIndex, this.darkMode);
+  }
+
+  private primaryColor(): string {
+    return themePrimary(this.themeIndex, this.darkMode);
   }
 
   build() {
@@ -117,10 +123,10 @@ export struct FontPickerView {
         Row() {
           Button() {
             Image($r('app.media.ic_back'))
-              .width(19).height(19).fillColor('#1A1C1E')
+              .width(19).height(19).fillColor(this.primaryColor())
           }
           .type(ButtonType.Circle)
-          .width(38).height(38).backgroundColor(Color.White)
+          .width(38).height(38).backgroundColor(this.surfaceColor())
           .margin({ right: 8 })
           .onClick(() => goBack())
           Text('字体').fontSize(this.fs(19)).fontFamily(this.appFont()).fontWeight(FontWeight.Medium).fontColor(this.textColor())
@@ -141,7 +147,7 @@ export struct FontPickerView {
                   .fontColor(this.textColor())
                   .layoutWeight(1)
                 if (this.selected() === option.key) {
-                  Text('✓').fontSize(this.fs(16)).fontFamily(this.appFont()).fontColor('#2663D6')
+                  Text('✓').fontSize(this.fs(16)).fontFamily(this.appFont()).fontColor(this.primaryColor())
                 }
               }
               .width('100%')
@@ -159,7 +165,7 @@ export struct FontPickerView {
                   .fontFamily(FontManager.familyFor('custom'))
                   .fontSize(this.fs(15)).fontColor(this.textColor()).layoutWeight(1)
                 if (this.selected() === 'custom') {
-                  Text('✓').fontSize(this.fs(16)).fontFamily(this.appFont()).fontColor('#2663D6')
+                  Text('✓').fontSize(this.fs(16)).fontFamily(this.appFont()).fontColor(this.primaryColor())
                 }
               }
               .width('100%')
@@ -178,7 +184,7 @@ export struct FontPickerView {
               .onClick(() => this.removeCustom())
             }
             Row() {
-              Text('从文件添加自定义字体（.ttf / .otf）').fontSize(this.fs(15)).fontFamily(this.appFont()).fontColor('#2663D6')
+              Text('从文件添加自定义字体（.ttf / .otf）').fontSize(this.fs(15)).fontFamily(this.appFont()).fontColor(this.primaryColor())
             }
             .width('100%')
             .padding({ left: 16, right: 16, top: 14, bottom: 14 })
@@ -197,7 +203,7 @@ export struct FontPickerView {
       .width('100%')
       .height('100%')
       .alignItems(HorizontalAlign.Start)
-      .backgroundColor(this.darkMode ? '#15171A' : '#F7F8FA')
+      .backgroundColor(themeBackground(this.themeIndex, this.darkMode))
     }
     .hideTitleBar(true)
     .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])

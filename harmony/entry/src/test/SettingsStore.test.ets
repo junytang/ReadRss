@@ -34,6 +34,14 @@ export default function settingsStoreTest(): void {
       expect(settingsStore.get().darkMode).assertFalse();
     });
 
+    it('setThemeIndex updates cache and AppStorage', 0, async () => {
+      await settingsStore.setThemeIndex(3);
+      expect(settingsStore.get().themeIndex).assertEqual(3);
+      expect(AppStorage.get<number>('themeIndex') ?? -1).assertEqual(3);
+      await settingsStore.setThemeIndex(0);
+      expect(AppStorage.get<number>('themeIndex') ?? -1).assertEqual(0);
+    });
+
     it('setFetchBatchSize updates cache and AppStorage', 0, async () => {
       await settingsStore.setFetchBatchSize(250);
       expect(settingsStore.get().fetchBatchSize).assertEqual(250);
@@ -99,6 +107,15 @@ export default function settingsStoreTest(): void {
       expect(fake.data.has('darkMode')).assertTrue();
       expect(fake.writes >= 1).assertTrue();
       (settingsStore as object as PrefField).pref = undefined;
+    });
+
+    it('setThemeIndex persists to preferences', 0, async () => {
+      const fake: FakePref = new FakePref();
+      (settingsStore as object as PrefField).pref = fake as object;
+      await settingsStore.setThemeIndex(2);
+      expect(fake.data.get('themeIndex') as number).assertEqual(2);
+      (settingsStore as object as PrefField).pref = undefined;
+      await settingsStore.setThemeIndex(0);
     });
 
     it('setCustomFontPath persists path and name', 0, async () => {

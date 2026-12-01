@@ -20,6 +20,7 @@ import { readStatusStore } from '../rss/ReadStatusStore';
 import { ToastUtil } from '../common/ToastUtil';
 import { ImageRect } from '../common/ImageFit';
 import { ReaderImageViewer } from './ReaderImageViewer';
+import { themeBackground, themePrimary, themeSecondary, themeSurface, themeText } from '../common/ThemePalette';
 
 /** Minimum vertical pull (vp) at a scroll edge that switches articles. Applies
  *  to both pull-down (previous) and pull-up (next). Large enough that ordinary
@@ -84,6 +85,7 @@ export struct ReadingView {
   // parity) so a 2-article unread list does not wander into hidden read rows.
   @Prop listIds: string[] = [];
   @StorageLink('darkMode') darkMode: boolean = false;
+  @StorageProp('themeIndex') @Watch('onStyleChanged') themeIndex: number = 0;
   @StorageProp('fontDataTick') fontDataTick: number = 0;
   @StorageProp('systemFontFamily') systemFontFamily: string = 'sans-serif';
   @StorageProp('topInset') topInset: number = 0;
@@ -178,6 +180,8 @@ export struct ReadingView {
   // second full HTML string (with full article text) doubled the reader's live
   // memory for every open article.
   private lastPushedSignature: string = '';
+  /** Fingerprint of the current this.html, computed once at assignment. */
+  private htmlSignatureCached: string = '';
 
   private controller: webview.WebviewController = new webview.WebviewController();
   // buildHtml is async (AVIF conversion). Guard so a stale render (e.g. an
@@ -215,6 +219,7 @@ export struct ReadingView {
     this.pageRenderedResolve = undefined;
     // Release the several MB of rendered HTML when leaving the reader.
     this.html = '';
+    this.htmlSignatureCached = '';
     this.lastPushedSignature = '';
     this.article = undefined;
   }
@@ -222,7 +227,10 @@ export struct ReadingView {
   private async load(): Promise<void> {
     const seq: number = ++this.loadSeq;
     const articleId: string = this.currentArticleId;
-    let article: Article | undefined = await rssRepository.ensureArticleContent(articleId);
+    // DB-only read: render the cached body immediately. A body-less row
+    // (empty server html / read-state-only ids) is backfilled in the
+    // background below instead of blocking the first frame on the network.
+    let article: Article | undefined = await rssRepository.getArticle(articleId);
     if (!article || seq !== this.loadSeq) {
       return;
     }
@@ -239,6 +247,20 @@ export struct ReadingView {
     this.feedIconUrl = FeedIcon.src(await rssRepository.feedIconUrl(article.feedId));
     if (seq !== this.loadSeq) {
       return;
+    }
+
+    if (article.content.length === 0) {
+      // Background body backfill: the shell is already on screen and
+      // navigation stays live; re-render once the real body lands.
+      rssRepository.ensureArticleContent(articleId).then(async (fetched: Article | undefined) => {
+        if (seq !== this.loadSeq || !fetched || fetched.content.length === 0) {
+          return;
+        }
+        this.article = fetched;
+        await this.renderHtml(fetched);
+      }).catch((error: Error) => {
+        Logger.error(`Background body fetch failed: ${error.message}`);
+      });
     }
 
     if (!rssRepository.hasCurrentFullContent(article) && article.link.length > 0) {
@@ -544,7 +566,8 @@ export struct ReadingView {
       FontManager.familyFor(this.readerFontFamily),
       this.letterSpacing,
       this.textAlign,
-      this.customFontCss()
+      this.customFontCss(),
+      this.themeIndex
     );
   }
 
@@ -557,7 +580,7 @@ export struct ReadingView {
     if (seq !== this.htmlSeq) {
       return; // a newer style/content render won; discard this stale result
     }
-    this.html = raw;
+    this.setHtml(raw);
     this.pushHtml();
     // AVIF conversion goes through an external proxy (up to 15s per image).
     // Render the cached body now; swap in the converted document only when this
@@ -566,11 +589,19 @@ export struct ReadingView {
       if (seq !== this.htmlSeq || this.html.length === 0 || converted === raw) {
         return;
       }
-      this.html = converted;
+      this.setHtml(converted);
       this.pushHtml();
     }).catch((error: Error) => {
       Logger.warn(`AVIF conversion skipped: ${(error as Error).message}`);
     });
+  }
+
+  /** Assign this.html and cache its fingerprint once: pushHtml() runs on every
+   *  attach/appear for the same document and must not re-hash the whole (up to
+   *  ~1 MB) HTML each time. */
+  private setHtml(html: string): void {
+    this.html = html;
+    this.htmlSignatureCached = this.htmlSignature(html);
   }
 
   /** ArkUI's getFont().registerFont only affects native Text, not ArkWeb, and
@@ -598,7 +629,8 @@ export struct ReadingView {
     // Skip before the controller is attached (loadData would be discarded) and
     // skip when the HTML is unchanged (onAppear / onControllerAttached both call
     // this for the same document). A new article or style change alters `html`.
-    const signature: string = this.htmlSignature(this.html);
+    // The fingerprint was cached by setHtml(); no full-document re-hash here.
+    const signature: string = this.htmlSignatureCached;
     if (!this.controllerAttached || this.html.length === 0 || signature === this.lastPushedSignature) {
       return;
     }
@@ -693,6 +725,26 @@ export struct ReadingView {
       ? FontManager.familyFor(this.systemFontFamily) : 'sans-serif';
   }
 
+  private textColor(): string {
+    return themeText(this.themeIndex, this.darkMode);
+  }
+
+  private secondaryColor(): string {
+    return themeSecondary(this.themeIndex, this.darkMode);
+  }
+
+  private surfaceColor(): string {
+    return themeSurface(this.themeIndex, this.darkMode);
+  }
+
+  private primaryColor(): string {
+    return themePrimary(this.themeIndex, this.darkMode);
+  }
+
+  private bgColor(): string {
+    return themeBackground(this.themeIndex, this.darkMode);
+  }
+
   /** Back prioritises WebView history created by in-article links: the first
    *  presses walk back through those pages, and only when history is exhausted
    *  does it close the reader (same as the original behaviour). */
@@ -759,12 +811,12 @@ export struct ReadingView {
               Image($r('app.media.ic_back'))
                 .width(19)
                 .height(19)
-                .fillColor('#1A1C1E')
+                .fillColor(this.primaryColor())
             }
             .type(ButtonType.Circle)
             .width(38)
             .height(38)
-            .backgroundColor(Color.White)
+            .backgroundColor(this.surfaceColor())
             .margin({ right: 8 })
             .onClick(() => this.handleBack())
             if (this.feedIconUrl.length > 0) {
@@ -782,26 +834,26 @@ export struct ReadingView {
             }
             Text(this.article?.feedTitle ?? '').fontFamily(this.appFont())
               .fontSize(this.fs(12))
-              .fontColor(this.darkMode ? '#9AA0A6' : '#5E636A')
-              .maxLines(1)
+                .fontColor(this.secondaryColor())
+                .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
               .constraintSize({ maxWidth: 160 })
             if (this.dateText().length > 0) {
               Text('  ·  ' + this.dateText()).fontFamily(this.appFont())
                 .fontSize(this.fs(12))
-                .fontColor(this.darkMode ? '#9AA0A6' : '#5E636A')
+                .fontColor(this.secondaryColor())
             }
             Blank()
             Button() {
               Image($r('app.media.ic_more'))
                 .width(19)
                 .height(19)
-                .fillColor('#1A1C1E')
+                .fillColor(this.primaryColor())
             }
             .type(ButtonType.Circle)
             .width(38)
             .height(38)
-            .backgroundColor(Color.White)
+            .backgroundColor(this.surfaceColor())
             .margin({ left: 8 })
             .bindMenu([
               {
@@ -845,7 +897,7 @@ export struct ReadingView {
               .width('100%')
               .height('100%')
               .padding({ bottom: 16 })
-              .backgroundColor(this.darkMode ? '#15171A' : '#FFFFFF')
+              .backgroundColor(this.bgColor())
               .onAppear(() => this.pushHtml())
               .onControllerAttached(() => {
                 this.controller.setCustomUserAgent(
@@ -919,10 +971,10 @@ export struct ReadingView {
                 Text(this.pullHint)
                   .fontFamily(this.appFont())
                   .fontSize(this.fs(14))
-                  .fontColor(this.darkMode ? '#E8EAED' : '#1A1C1E')
+                  .fontColor(this.textColor())
                   .padding({ left: 16, right: 16, top: 8, bottom: 8 })
                   .borderRadius(18)
-                  .backgroundColor(this.darkMode ? '#2A2D31' : '#FFFFFF')
+                  .backgroundColor(this.surfaceColor())
               }
               .width('100%')
               .height('100%')
@@ -947,12 +999,12 @@ export struct ReadingView {
           }
           .width('100%')
           .layoutWeight(1)
-          .backgroundColor(this.darkMode ? '#15171A' : '#FFFFFF')
+          .backgroundColor(this.bgColor())
         } else {
           Column() {
             Text('正在加载文章…').fontFamily(this.appFont())
               .fontSize(this.fs(15))
-              .fontColor(this.darkMode ? '#9AA0A6' : '#5E636A')
+              .fontColor(this.secondaryColor())
           }
           .width('100%')
           .layoutWeight(1)
@@ -961,7 +1013,7 @@ export struct ReadingView {
       }
       .width('100%')
       .height('100%')
-      .backgroundColor(this.darkMode ? '#15171A' : '#FFFFFF')
+      .backgroundColor(this.bgColor())
 
       // Full-screen image viewer is above the article; taps and pinch gestures
       // never reach the WebView while it is shown.

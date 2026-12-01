@@ -11,6 +11,10 @@ import { Logger } from '../common/Logger';
 import {
   READ_ALIGN_VALUES, readerAlignLabel, READER_LETTER_SPACING_DEFAULT,
 } from '../common/Constants';
+import {
+  themePrimary, themeSelectedBg, themeBackground, themeSurface, themeText,
+  themeSecondary, themeDivider,
+} from '../common/ThemePalette';
 
 /** Appearance settings for the full-text reader, with a live preview on top.
  *  The preview is a real WebView loading HtmlBuilder output with the very same
@@ -22,6 +26,7 @@ export struct ReaderStyleView {
   private fs(size: number): number { return size * this.uiFontScale; }
 
   @StorageLink('darkMode') @Watch('onPreviewChanged') darkMode: boolean = false;
+  @StorageProp('themeIndex') @Watch('onPreviewChanged') themeIndex: number = 0;
   @StorageProp('topInset') topInset: number = 0;
   @StorageProp('bottomInset') bottomInset: number = 0;
   @StorageProp('fontDataTick') @Watch('onFontFileChanged') fontDataTick: number = 0;
@@ -58,7 +63,8 @@ export struct ReaderStyleView {
     }
     const vars: Map<string, string> = WebViewStyle.variables(
       this.darkMode, this.bodySize, FontManager.familyFor(this.fontKey),
-      this.pageMargin, this.lineSpacing, this.letterSpacing, this.textAlign
+      this.pageMargin, this.lineSpacing, this.letterSpacing, this.textAlign,
+      this.themeIndex
     );
     this.previewController.runJavaScript(WebViewHtml.applyVariables(vars))
       .catch((error: Error) => {
@@ -99,25 +105,29 @@ export struct ReaderStyleView {
   }
 
   private surfaceColor(): string {
-    return this.darkMode ? '#1F2226' : '#FFFFFF';
+    return themeSurface(this.themeIndex, this.darkMode);
   }
 
   private textColor(): string {
-    return this.darkMode ? '#E8EAED' : '#1A1C1E';
+    return themeText(this.themeIndex, this.darkMode);
   }
 
   private secondaryColor(): string {
-    return this.darkMode ? '#9AA0A6' : '#5E636A';
+    return themeSecondary(this.themeIndex, this.darkMode);
+  }
+
+  private controlColor(): string {
+    return themePrimary(this.themeIndex, this.darkMode);
   }
 
   /** Option chip colors, matching ArticleListStyleView for a consistent look. */
   private chipColor(selected: boolean): string {
-    if (selected) return this.darkMode ? '#2A2D31' : '#E8EEFB';
-    return this.darkMode ? '#26292D' : '#F1F3F5';
+    if (selected) return themeSelectedBg(this.themeIndex, this.darkMode);
+    return themeDivider(this.themeIndex, this.darkMode);
   }
 
   private chipText(selected: boolean): string {
-    return selected ? '#2663D6' : this.secondaryColor();
+    return selected ? this.controlColor() : this.secondaryColor();
   }
 
   /** Build the preview with the exact reader pipeline: same HtmlBuilder, same
@@ -128,7 +138,8 @@ export struct ReaderStyleView {
       FontManager.familyFor(this.fontKey), this.letterSpacing, this.textAlign,
       // Always include @font-face when a custom font is installed, so switching
       // to/from it later is just a --font-family variable update (no reload).
-      ReaderWebSupport.fontCss('custom', settingsStore.get().customFontPath)
+      ReaderWebSupport.fontCss('custom', settingsStore.get().customFontPath),
+      this.themeIndex
     );
   }
 
@@ -154,7 +165,7 @@ export struct ReaderStyleView {
       Row()
         .width('100%')
         .height(1)
-        .backgroundColor(this.darkMode ? '#2A2D31' : '#ECEFF2')
+        .backgroundColor(themeDivider(this.themeIndex, this.darkMode))
     }
     .width('100%')
     .padding({ left: 16 })
@@ -166,10 +177,10 @@ export struct ReaderStyleView {
         Row() {
           Button() {
             Image($r('app.media.ic_back'))
-              .width(19).height(19).fillColor('#1A1C1E')
+              .width(19).height(19).fillColor(this.controlColor())
           }
           .type(ButtonType.Circle)
-          .width(38).height(38).backgroundColor(Color.White)
+          .width(38).height(38).backgroundColor(this.surfaceColor())
           .margin({ right: 8 })
           .onClick(() => goBack())
           Text('全文阅读').fontSize(this.fs(19)).fontFamily(this.appFont()).fontWeight(FontWeight.Medium).fontColor(this.textColor())
@@ -188,7 +199,7 @@ export struct ReaderStyleView {
             .fileAccess(true)
             .width('100%')
             .height(300)
-            .backgroundColor(this.darkMode ? '#15171A' : '#FFFFFF')
+            .backgroundColor(themeSurface(this.themeIndex, this.darkMode))
             .borderRadius(10)
             .onControllerAttached(() => {
               this.previewAttached = true;
@@ -237,6 +248,7 @@ export struct ReaderStyleView {
               Row() {
                 Text('正文字号').fontSize(this.fs(15)).fontFamily(this.appFont()).fontColor(this.textColor()).width(72)
                 Slider({ value: this.bodySize, min: 12, max: 30, step: 1, style: SliderStyle.OutSet })
+                  .selectedColor(this.controlColor()).blockColor(this.controlColor())
                   .layoutWeight(1)
                   .margin({ left: 12, right: 12 })
                   .onChange((value: number) => {
@@ -255,6 +267,7 @@ export struct ReaderStyleView {
               Row() {
                 Text('页边距').fontSize(this.fs(15)).fontFamily(this.appFont()).fontColor(this.textColor()).width(72)
                 Slider({ value: this.pageMargin, min: 0, max: 40, step: 1, style: SliderStyle.OutSet })
+                  .selectedColor(this.controlColor()).blockColor(this.controlColor())
                   .layoutWeight(1)
                   .margin({ left: 12, right: 12 })
                   .onChange((value: number) => {
@@ -273,6 +286,7 @@ export struct ReaderStyleView {
               Row() {
                 Text('行距').fontSize(this.fs(15)).fontFamily(this.appFont()).fontColor(this.textColor()).width(72)
                 Slider({ value: this.lineSpacing, min: 1.0, max: 2.5, step: 0.05, style: SliderStyle.OutSet })
+                  .selectedColor(this.controlColor()).blockColor(this.controlColor())
                   .layoutWeight(1)
                   .margin({ left: 12, right: 12 })
                   .onChange((value: number) => {
@@ -291,6 +305,7 @@ export struct ReaderStyleView {
               Row() {
                 Text('字符间距').fontSize(this.fs(15)).fontFamily(this.appFont()).fontColor(this.textColor()).width(72)
                 Slider({ value: this.letterSpacing, min: 0, max: 3, step: 0.1, style: SliderStyle.OutSet })
+                  .selectedColor(this.controlColor()).blockColor(this.controlColor())
                   .layoutWeight(1)
                   .margin({ left: 12, right: 12 })
                   .onChange((value: number) => {
@@ -368,7 +383,7 @@ export struct ReaderStyleView {
       .width('100%')
       .height('100%')
       .alignItems(HorizontalAlign.Start)
-      .backgroundColor(this.darkMode ? '#15171A' : '#F7F8FA')
+      .backgroundColor(themeBackground(this.themeIndex, this.darkMode))
     }
     .hideTitleBar(true)
     .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])

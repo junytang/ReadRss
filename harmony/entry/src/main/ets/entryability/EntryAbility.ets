@@ -10,6 +10,7 @@ import { FILTER_UNREAD } from '../common/Constants';
 import { Logger } from '../common/Logger';
 import { WindowInsets } from '../common/WindowInsets';
 import { bumpTick } from '../common/AppTicks';
+import { themeText } from '../common/ThemePalette';
 
 export default class EntryAbility extends UIAbility {
   private mainWindow?: window.Window;
@@ -61,6 +62,23 @@ export default class EntryAbility extends UIAbility {
 
   onDestroy(): void {
     Logger.info('EntryAbility onDestroy');
+  }
+
+  /** Re-apply the status-bar icon color from the active theme once settings
+   *  are loaded: dark pages need light icons and vice versa. */
+  private applySystemBarTheme(): void {
+    const win: window.Window | undefined = this.mainWindow;
+    if (win === undefined) {
+      return;
+    }
+    const dark: boolean = settingsStore.get().darkMode;
+    const themeIndex: number = settingsStore.get().themeIndex;
+    const contentColor: string = `#FF${themeText(themeIndex, dark).substring(1)}`;
+    win.setWindowSystemBarProperties({
+      statusBarContentColor: contentColor,
+    } as window.SystemBarProperties).catch((error: Error) => {
+      Logger.warn(`setWindowSystemBarProperties skipped: ${error.message}`);
+    });
   }
 
   onWindowStageCreate(windowStage: window.WindowStage): void {
@@ -122,6 +140,7 @@ export default class EntryAbility extends UIAbility {
         }
         await accountRepository.ensureDefault();
         AppStorage.setOrCreate<boolean>('darkMode', settingsStore.get().darkMode);
+        AppStorage.setOrCreate<number>('themeIndex', settingsStore.get().themeIndex);
         AppStorage.setOrCreate<string>('activeAccountId', settingsStore.get().activeAccountId);
         AppStorage.setOrCreate<number>(
           'firstRunTick', accountRepository.isFirstRun() ? bumpTick('firstRunTick') : 0
@@ -154,6 +173,9 @@ export default class EntryAbility extends UIAbility {
     };
 
     Promise.all([windowReady, uiReady]).then(() => {
+      // Both the window and the persisted settings are ready: tint the
+      // status-bar icons to match the theme before the first page renders.
+      this.applySystemBarTheme();
       // Note: the custom font is registered in Index.aboutToAppear using the
       // page's own UIContext. Registering here via the window's UIContext (before
       // loadContent) has no bound page yet and the registration is discarded.

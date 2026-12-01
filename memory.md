@@ -173,11 +173,15 @@
 
 设置页：`SettingsView`（同步开关、标记、保留天数、抓取批次、清缓存、版本）；`ArticleListStyleView`（字号/字体/排序/滑动/图标/摘要，实时 `ArticleRowView` 预览）；`ReaderStyleView`（字号/边距/行距/字间距/对齐，实时 WebView 预览，改 CSS 变量而非重载 HTML，避免白闪）；`SystemStyleView`（字号缩放 0.8–1.4、深色、字体）；`FontPickerView`（系统三种 + 外部 TTF，target=article/reader/system）。
 
+**主题配色（themeIndex）**：16 种预设（蓝/暖灰/绯红/摩卡/杏桃/咖啡/米黄/橙黄/橄榄/淡绿/薄荷/冰青/钢青/淡蓝/藕紫/樱粉，各含 dark 变体，均为阅读调校）。排序规则：**底色第一（近中性底色最前，其余按底色色相红→紫升序）、高亮色第二（同底色系内按强调色排序）**；蓝色固定索引 0（默认）。`common/ThemePalette.ets` 是平台无关的纯函数模块，定义 `THEME_PALETTES` 与 `themePrimary`/`themeSelectedBg`/`themeStar`/`themeLink`，并把越界索引夹到默认蓝色；`DANGER_COLOR`/`SCRIM_COLOR`/`themeOnPrimary` 集中语义色。`SettingsStore.setThemeIndex()` 写 `themeIndex` 到 Preferences 并发布到 AppStorage；所有用到强调色的组件直接 `@StorageProp('themeIndex')` 绑定（与 darkMode 同样的模式），因此切换即时重绘，无需 tick。`WebViewStyle`/`HtmlBuilder` 把 themeIndex 作为**末尾可选参数**（默认 0）透传，保证旧调用点与单测不用改签名；`ReadingView`/`ReaderStyleView` 用 `@Watch('onStyleChanged'/'onPreviewChanged')` 让 WebView 链接色跟随主题。注意 themeIndex 按数组下标持久化：**调整 `THEME_PALETTES` 顺序会使已存的索引指向另一套配色**。
+
+主题色已覆盖：主操作按钮（保存/订阅 = `themePrimary` 底 + `themeOnPrimary` 字）、**所有标题导航栏圆形按钮：底色保持中性 `surfaceColor`，图标颜色用主题高亮色 `themePrimary`（用户明确要求：底色不变、高亮色只用于图标）**；行内编辑/删除等非导航栏按钮用中性底 + `textColor`/DANGER 图标。其余已覆盖：TextInput（`placeholderColor` + `caretColor` 跟主题）、滑动操作按钮（对齐 Android tertiaryContainer+tertiary：`themeSelectedBg` 柔和底 + 强调色图标）、AlertDialog 破坏性确认（`fontColor: DANGER_COLOR`）、色板预览（暗色模式显示 dark 变体）、HdsTabs 底部筛选栏（`BottomTabBarStyle.iconStyle/labelStyle` 的 `selectedColor` 用 `themePrimary`，未选中保持系统中性灰）。**有意保留不主题化**：Toggle 白色滑块（系统默认 knob，换深色会在 OFF 灰轨道上不可见）、ReaderImageViewer 纯黑照片查看器（对齐 Android 阅读器图片页惯例）、bindMenu/promptAction 系统菜单与 Toast（系统组件不可定制）。
+
 ---
 
 ## 9. 测试与 CI
 
-- 27 个 `.test.ets`，254 项 `it`（`List.test.ets` 是聚合器，26 个 import + 26 个调用；**新增文件必须两处都加**）。
+- 31 个 `.test.ets`，289 项 `it`（`List.test.ets` 是聚合器，30 个 import + 30 个调用；**新增文件必须两处都加**）。
 - `./run_tests.sh`：删结果文件 → `--stop-daemon` → `hvigorw --no-daemon ... debug test` → 检查 `Tests run:`/`Failure:`/`Error:` → `python3 verify.py`（testcases/）。CI 用不同判据 `result=Failed|result=Error`。
 - **MockKit 坑**：`ArgumentMatchers.any()` 在本版返回 `undefined`，多参数 stub  degenerates → 用精确值；清理用 `mock.clear(obj)`，**不要 `mock.clearAll()`**；私有方法用 `as object as Interface` 暴露；`Database.test.ets` 用 FakeStore/EmptyResultSet 而非真 RDB。
 - 根 `.gitignore` 的 `/test/` 必须锚定（未锚定曾把 `harmony/entry/src/test/` 全部忽略，导致新测试文件没进提交、CI 编译失败）。新增测试用 `git add -f` 或确认未被忽略。
@@ -189,6 +193,10 @@
 
 | 提交 | 问题 / 修复 | 教训 |
 |---|---|---|
+| 本次（未提交） | 复审 2 项（低）：① load() 空账号分支先创建 feeds/groups Promise 再查账号数，提前 return 时未 settle 这两个 Promise，非「没有可用账号」的 rejection 会成为 unhandled；空账号分支显式 `await Promise.all` + 吞掉异常。② `ensureArticlesContents` 逐 id `getArticle`（N 次全行读，白 marshal 已缓存正文/全文）+ `id.substring(0, id.indexOf('$'))` 无 `$` 时误分组；新增 `Database.listIdsMissingContent`（单条过滤 IN 查询，分块 ≤400）+ `accountPrefixOf` 助手（无 `$`/空前缀返回 '' 被跳过），`fetchContents` 接口改为只收 `ids: string[]`（两个实现本来就只用 `article.id`） | 提前 return 前要 settle 已创建的 Promise；批量判断「是否缺正文」应在 SQL 过滤而不是逐行读出再丢；`$` 分隔的 id 操作统一走 dbId/remoteId/accountPrefixOf 助手 |
+| 本次（未提交） | 复审 2 项：① `ensureArticlesContents` 把 `service.fetchContents` 摘成局部变量再调用 → this 丢失 → 实现里 `this.api(account)` 抛 TypeError 被 catch 吞掉，批量正文回退从未生效（Srv#4 空转）；改回 `service.fetchContents(account, articles)` 对象调用。② 账号切换空窗：`onAccountSwitched` 只更新账号名，旧账号 `articles` 一直显示到新 load() 完成；切换起始即 `this.articles = []` | 摘取方法引用即丢 this——凡是实现里 deref `this` 的服务方法必须对象调用（`ensureArticleContent` 旁注释早有警告，同文件仍犯）；账号切换 = 身份立即变 + 数据异步换，旧数据必须先清 |
+| 本次（未提交） | 真机 OOM：400+ 文章列表快速滚动「一卡一卡」后 `SharedHeap::AllocateHugeObject` 崩溃（栈：FullContentFetcher maskScripts/clean/fetch）。根因：onScrollIndex 每 3 行触发 `ensureWindow`，fling 期间对每行发起原文页抓取 + 4MB 上限的解码/正则/DOM 树构建，全部在 UI 线程共享堆上，3 并发持续分配把堆打爆。修复：滚动中不预取（删 onScrollIndex 的 ensureWindow/lastPrefetchIndex），改 onDidScroll `ScrollState.Idle` 时预取（Android 本就没有滚动预取，其 ReaderWorker 是后台 Semaphore(2)）；prefetcher 解析并发降为 2（Android parity）；`MAX_HTML_BYTES` 4MB→2MB；`HtmlDom.parse` 加 `MAX_NODES=50000` 节点预算 | 列表滚动路径上的任何网络+大字符串解析都会乘上行数；对齐 Android：预取只在静止/加载时发生，重解析并发 ≤2，单页内存要有上限 |
+| 本次（未提交） | 第三方 code review 高/中优先级修复：阅读页空正文不再阻塞首帧（getArticle 先渲染、ensureArticleContent 转后台回调重渲）；onShown 改 `load(false,…)` 保留分页深度；load() 账号检查与 feeds/groups 三读并发（窄化 catch 只吞「没有可用账号」）；搜索防抖走 `reloadForSearch` 轻量 reload；load 返回 boolean + 账号切换传预读列表（被 seq 丢弃才回退 refreshFeeds）；GReader `ot` 流只在未读流截断时才拉；Fever 首屏 body 交给主循环首轮复用、首装复用探测期 unread/saved CSV（省 2 请求）、对账迁移 `reconcileRemoteStates` 差分式（无 unread 端点时跳过读方向，不再全标未读）；批量正文管道 `fetchContents`（GReader contents 批量 / Fever with_ids≤50 / Miniflux 留单条）→ `RssRepository.ensureArticlesContents` → prefetcher drain 先批量后逐篇；新建 `rss/HtmlText.ets` 统一 plainTextDecoded/WithBreaks/Raw 三变体 + firstImage（Miniflux 顺带修复 data: 跳过与 enclosure 优先，Android findThumbnail parity）；RssParser.parseDate 接 `parseEntryPublishedAt`（未来日期 clamp 对齐 Android `takeIf { !it.isFuture }`）；`Database.applyStateGroups` + `SyncService.addFeedNotify` + `Database.appendFeedGroupScope`（6 处 feed/group scope 手拼收敛，4 个 count/list 站点 + listArticles('a.' 前缀) + neighborArticleIds，可别前缀默认 ''）；HtmlBuilder 各 regex pass 加前置 test 守卫、ReadingView `setHtml` 缓存签名免每次全文 FNV；新增 `HtmlText.test.ets` | review 里「绝对式对账缺权威数据」类问题，对齐截断规则应是跳过该方向而非全体回退；三份近似拷贝合并时逐 variant 保留微差并配 parity 测试；WebViewStyle 换 ThemePalette 后旧测试的硬编码色值要跟着改成断言 palette 函数 |
 | 本次（未提交） | 上/下篇在 2 篇未读时仍可一路翻到隐藏已读 → 改为传 `listIds` 快照 + `neighborIdsFromList` | Android 用 `itemSnapshotList`，不要按 DB 全表做邻居查询 |
 | 本次（未提交） | `clearAccount` 前缀误用 `|`（`dbId` 是 `$`）→ 账号级清缓存失效 | 与 id 格式相关的字符串操作统一走 `dbId`/`remoteId` 助手 |
 | `51f67918` | Fever 首装入库几千篇 → 只留未读/星标 + 30 页上限；清缓存/清文章按账号作用域 | 与 GR 的性能优化保持一致；账号隔离要覆盖 DB/diff/游标 |

@@ -5,6 +5,9 @@ import { FontManager } from '../common/FontManager';
 import { FeedIcon } from '../common/FeedIcon';
 import { FILTER_ALL, FILTER_STARRED } from '../common/Constants';
 import { readStatusStore } from '../rss/ReadStatusStore';
+import {
+  themeSelectedBg, themeSurface, themeText, themeSecondary, DANGER_COLOR,
+} from '../common/ThemePalette';
 
 interface FeedListRow {
   key: string;
@@ -21,6 +24,7 @@ interface FeedListRow {
 @Component
 export struct FeedListView {
   @StorageLink('darkMode') darkMode: boolean = false;
+  @StorageProp('themeIndex') themeIndex: number = 0;
   @StorageProp('fontDataTick') fontDataTick: number = 0;
   @StorageProp('fontScale') uiFontScale: number = 1;
   @StorageProp('systemFontFamily') systemFontFamily: string = 'sans-serif';
@@ -132,15 +136,19 @@ export struct FeedListView {
   }
 
   private surfaceColor(): string {
-    return this.darkMode ? '#1F2226' : '#FFFFFF';
+    return themeSurface(this.themeIndex, this.darkMode);
   }
 
   private textColor(): string {
-    return this.darkMode ? '#E8EAED' : '#1A1C1E';
+    return themeText(this.themeIndex, this.darkMode);
   }
 
   private secondaryColor(): string {
-    return this.darkMode ? '#9AA0A6' : '#5E636A';
+    return themeSecondary(this.themeIndex, this.darkMode);
+  }
+
+  private selectedBg(): string {
+    return themeSelectedBg(this.themeIndex, this.darkMode);
   }
 
   private badgeCount(feed: Feed): number {
@@ -245,8 +253,8 @@ export struct FeedListView {
     if (count > 0) {
       Text(`${count}`).fontFamily(this.appFont())
         .fontSize(this.fs(12))
-        .fontColor(this.darkMode ? '#E8EAED' : '#1A1C1E')
-        .backgroundColor(this.darkMode ? '#3A3A3A' : '#E8E8E8')
+        .fontColor(this.textColor())
+        .backgroundColor(this.surfaceColor())
         .borderRadius(10)
         .padding({ left: 7, right: 7, top: 2, bottom: 2 })
         .margin({ left: leadingGap })
@@ -265,7 +273,7 @@ export struct FeedListView {
     }
     .width('100%')
     .padding({ left: 16, right: 16, top: 14, bottom: 14 })
-    .backgroundColor(this.isSelected('', '') ? (this.darkMode ? '#3A4657' : '#E8F0FE') : Color.Transparent)
+    .backgroundColor(this.isSelected('', '') ? this.selectedBg() : Color.Transparent)
     .onClick(() => this.onSelectGlobal())
   }
 
@@ -282,7 +290,7 @@ export struct FeedListView {
     .height(44)
     .padding({ left: 16, right: 16 })
     .backgroundColor(groupId.length > 0 && this.selectedGroupId === groupId
-      ? (this.darkMode ? '#3A4657' : '#E8F0FE') : Color.Transparent)
+      ? this.selectedBg() : Color.Transparent)
     .onClick(() => {
       if (groupId.length > 0) {
         this.onSelectGroup(groupId);
@@ -307,7 +315,7 @@ export struct FeedListView {
       Button('取消订阅')
         .fontFamily(this.appFont())
         .fontSize(this.fs(15))
-        .backgroundColor('#D93025')
+        .backgroundColor(DANGER_COLOR)
         .fontColor(Color.White)
         .onClick(async () => {
           try {
@@ -337,7 +345,7 @@ export struct FeedListView {
         .width('100%')
         .height(44)
         .padding({ left: 28, right: 16 })
-        .backgroundColor(this.isSelected(row.feed!.id, '') ? (this.darkMode ? '#3A4657' : '#E8F0FE') : Color.Transparent)
+        .backgroundColor(this.isSelected(row.feed!.id, '') ? this.selectedBg() : Color.Transparent)
       }
       .onClick(() => this.onSelectFeed(row.feed!.id))
       .swipeAction({

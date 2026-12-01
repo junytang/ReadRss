@@ -1,4 +1,4 @@
-import { Account } from '../account/AccountModels';
+import { Account, accountPrefixOf } from '../account/AccountModels';
 import { accountRepository } from '../account/AccountRepository';
 import { database, ArticleCounts, ArticleCursor } from '../data/Database';
 import { Article, ArticleNeighbors, Feed, FeedGroup } from '../model/Models';
@@ -149,6 +149,54 @@ class FeedRepository {
       Logger.error(`Fetch content failed: ${(error as Error).message}`);
     }
     return article;
+  }
+
+  /** Batch body backfill for the prefetcher: one filtered query finds the ids
+   *  whose body is missing (cached bodies are never marshalled), then the ids
+   *  are grouped by account (dbId's `${accountId}$` prefix, via
+   *  accountPrefixOf) and each account service's batch endpoint (GReader
+   *  contents, Fever with_ids) fills dozens of bodies in a few requests.
+   *  Services without fetchContents() are left to the per-article
+   *  ensureArticleContent fallback. */
+  async ensureArticlesContents(ids: string[]): Promise<void> {
+    if (ids.length === 0) {
+      return;
+    }
+    const missing: string[] = await database.listIdsMissingContent(ids);
+    if (missing.length === 0) {
+      return;
+    }
+    const accounts: Account[] = await accountRepository.list();
+    for (const account of accounts) {
+      const accountIds: string[] = missing.filter((id: string): boolean =>
+        accountPrefixOf(id) === account.id);
+      if (accountIds.length === 0) {
+        continue;
+      }
+      const service: FeedSyncService = syncServiceFor(account);
+      if (service.fetchContents === undefined) {
+        continue; // protocol has no multi-id endpoint; per-article path covers it
+      }
+      let contents: Map<string, string>;
+      try {
+        // Call through the service object, not a detached reference: the
+        // implementations dereference `this` (this.api / settingsStore), so a
+        // detached call throws a TypeError that the catch below would swallow,
+        // silently disabling the batch path forever. Same rule as
+        // ensureArticleContent above.
+        contents = await service.fetchContents(account, accountIds);
+      } catch (error) {
+        Logger.warn(`Batch body backfill failed for account ${account.id}: ${(error as Error).message}`);
+        continue;
+      }
+      const updates: Array<Promise<void>> = [];
+      contents.forEach((html: string, articleId: string): void => {
+        if (html.length > 0) {
+          updates.push(database.updateArticleContent(articleId, html));
+        }
+      });
+      await Promise.all(updates);
+    }
   }
 
   /** Startup cleanup so the database does not grow without bound. Uses the

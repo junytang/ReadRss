@@ -3,6 +3,7 @@ import { XmlParser, XmlNode } from '../main/ets/rss/XmlParser';
 import { RssParser, ParsedFeed } from '../main/ets/rss/RssParser';
 import { HtmlDom, HtmlNode } from '../main/ets/rss/HtmlDom';
 import { WebViewStyle } from '../main/ets/rss/WebViewStyle';
+import { themeText } from '../main/ets/common/ThemePalette';
 
 const RSS2: string = `<?xml version="1.0"?>
 <rss version="2.0"><channel>
@@ -168,8 +169,10 @@ export default function parserTest(): void {
       const dark: string = WebViewStyle.get(true, 20, 'serif', 24, 2);
       expect(light.indexOf('--font-size: 16px') >= 0).assertTrue();
       expect(dark.indexOf('--font-size: 20px') >= 0).assertTrue();
-      expect(light.indexOf('#191C1E') >= 0).assertTrue();
-      expect(dark.indexOf('#E8EAED') >= 0).assertTrue();
+      // Colors come from the theme palette (default index 0), not hardcoded
+      // hex values — assert the palette value is plumbed through.
+      expect(light.indexOf(themeText(0, false)) >= 0).assertTrue();
+      expect(dark.indexOf(themeText(0, true)) >= 0).assertTrue();
     });
   });
 }

@@ -1,4 +1,5 @@
 import { readerAlignCss } from '../common/Constants';
+import { themeDivider, themeLink, themeSelectedBg, themeText } from '../common/ThemePalette';
 
 /** ArkTS port of Android's WebViewStyle.get() CSS variable system.
  *  The variable map is the single source of truth: get() renders it into CSS,
@@ -8,9 +9,9 @@ export class WebViewStyle {
   static variables(
     dark: boolean, fontSize: number, fontFamily: string,
     pageMargin: number, lineSpacing: number,
-    letterSpacing: number = 0.5, textAlign: number = 0
+    letterSpacing: number = 0.5, textAlign: number = 0, themeIndex: number = 0
   ): Map<string, string> {
-    const textColor: string = dark ? '#E8EAED' : '#191C1E';
+    const textColor: string = themeText(themeIndex, dark);
     // CSS generic keywords must stay unquoted; only custom named fonts need
     // quoting. Quoting "sans-serif" turns it into a literal (missing) family.
     const generic: boolean = fontFamily === 'sans-serif' || fontFamily === 'serif'
@@ -28,10 +29,10 @@ export class WebViewStyle {
     vars.set('--text-color', textColor);
     vars.set('--text-bold', 'normal');
     vars.set('--text-align', readerAlignCss(textAlign));
-    vars.set('--bold-text-color', dark ? '#FFFFFF' : '#111417');
-    vars.set('--link-text-color', dark ? '#8AB4F8' : '#2663D6');
+    vars.set('--bold-text-color', textColor);
+    vars.set('--link-text-color', themeLink(themeIndex, dark));
     vars.set('--selection-text-color', textColor);
-    vars.set('--selection-bg-color', dark ? '#5E636A' : '#C8E6C9');
+    vars.set('--selection-bg-color', themeSelectedBg(themeIndex, dark));
     vars.set('--subhead-bold', '600');
     vars.set('--subhead-upper-case', 'none');
     vars.set('--img-margin', '0px');
@@ -42,21 +43,22 @@ export class WebViewStyle {
     vars.set('--blockquote-border-color', `${textColor}55`);
     vars.set('--table-margin', '0px');
     vars.set('--table-cell-padding', '0.2em');
-    vars.set('--code-text-color', dark ? '#E8EAED' : '#202124');
-    vars.set('--code-bg-color', dark ? '#2A2E33' : '#F1F3F4');
+    vars.set('--code-text-color', textColor);
+    vars.set('--code-bg-color', themeDivider(themeIndex, dark));
     vars.set('--code-font-family', "Menlo, Monospace, 'Courier New'");
     vars.set('--code-font-size', '0.9em');
-    vars.set('--table-row-even-bg', dark ? '#2A2E33' : '#F8F9FA');
+    vars.set('--table-row-even-bg', themeDivider(themeIndex, dark));
     return vars;
   }
 
   static get(
     dark: boolean, fontSize: number, fontFamily: string,
     pageMargin: number, lineSpacing: number,
-    letterSpacing: number = 0.5, textAlign: number = 0
+    letterSpacing: number = 0.5, textAlign: number = 0, themeIndex: number = 0
   ): string {
     const vars: Map<string, string> = WebViewStyle.variables(
-      dark, fontSize, fontFamily, pageMargin, lineSpacing, letterSpacing, textAlign
+      dark, fontSize, fontFamily, pageMargin, lineSpacing,
+      letterSpacing, textAlign, themeIndex
     );
     let root: string = ':root {\n';
     vars.forEach((value: string, key: string): void => {

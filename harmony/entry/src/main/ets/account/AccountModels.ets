@@ -96,6 +96,13 @@ export function dbId(accountId: string, remoteIdValue: string): string {
   return `${accountId}$${remoteIdValue}`;
 }
 
+/** Account prefix of a db id ("${accountId}$…"). Malformed ids (no `$`, or an
+ *  empty prefix) return '' so callers' account match simply skips them. */
+export function accountPrefixOf(id: string): string {
+  const index: number = id.indexOf('$');
+  return index <= 0 ? '' : id.substring(0, index);
+}
+
 /** Android: String.dollarLast() = split("$").last() */
 export function remoteId(id: string): string {
   const index: number = id.lastIndexOf('$');

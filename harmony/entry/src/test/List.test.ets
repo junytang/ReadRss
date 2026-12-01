@@ -26,6 +26,8 @@ import designInvariantsTest from './DesignInvariants.test';
 import feverFirstSyncTest from './FeverFirstSync.test';
 import reviewFixesTest from './ReviewFixes.test';
 import firstScreenTest from './FirstScreen.test';
+import themePaletteTest from './ThemePalette.test';
+import htmlTextTest from './HtmlText.test';
 
 export default function testsuite(): void {
   parserTest();
@@ -56,4 +58,6 @@ export default function testsuite(): void {
   feverFirstSyncTest();
   reviewFixesTest();
   firstScreenTest();
+  themePaletteTest();
+  htmlTextTest();
 }

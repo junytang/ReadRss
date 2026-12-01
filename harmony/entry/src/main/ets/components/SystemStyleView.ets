@@ -2,6 +2,10 @@ import { common, ConfigurationConstant } from '@kit.AbilityKit';
 import { FontManager } from '../common/FontManager';
 import { goBack, openFontPicker } from '../common/NavigationService';
 import { settingsStore } from '../data/SettingsStore';
+import {
+  THEME_PALETTES, ThemePalette, themeBackground, themeSurface, themeText,
+  themeSecondary, themeDivider, themePrimary, themeOnPrimary,
+} from '../common/ThemePalette';
 
 /** System-wide appearance: text scale, font family and dark mode. */
 @Component
@@ -11,6 +15,7 @@ export struct SystemStyleView {
   private fs(size: number): number { return size * this.uiFontScale; }
 
   @StorageLink('darkMode') darkMode: boolean = false;
+  @StorageProp('themeIndex') themeIndex: number = 0;
   @StorageProp('topInset') topInset: number = 0;
   @StorageProp('bottomInset') bottomInset: number = 0;
   @StorageProp('fontDataTick') fontDataTick: number = 0;
@@ -35,15 +40,15 @@ export struct SystemStyleView {
   }
 
   private textColor(): string {
-    return this.darkMode ? '#E8EAED' : '#1A1C1E';
+    return themeText(this.themeIndex, this.darkMode);
   }
 
   private secondaryColor(): string {
-    return this.darkMode ? '#9AA0A6' : '#5E636A';
+    return themeSecondary(this.themeIndex, this.darkMode);
   }
 
   private surfaceColor(): string {
-    return this.darkMode ? '#1F2226' : '#FFFFFF';
+    return themeSurface(this.themeIndex, this.darkMode);
   }
 
   /** Thin divider between items inside a grouped settings card. */
@@ -53,10 +58,57 @@ export struct SystemStyleView {
       Row()
         .width('100%')
         .height(1)
-        .backgroundColor(this.darkMode ? '#2A2D31' : '#ECEFF2')
+        .backgroundColor(themeDivider(this.themeIndex, this.darkMode))
     }
     .width('100%')
     .padding({ left: 16 })
+  }
+
+  /** One selectable theme swatch: a miniature reading surface preview. The
+   *  preview mirrors the active color mode so dark mode shows dark variants. */
+  @Builder
+  paletteItem(palette: ThemePalette, index: number): void {
+    Column() {
+      Stack() {
+        Column() {
+          Row().width('70%').height(5).borderRadius(2)
+            .backgroundColor(this.darkMode ? palette.textDark : palette.textLight).opacity(0.8)
+            .margin({ top: 7 })
+          Row().width('90%').height(3).borderRadius(2)
+            .backgroundColor(this.darkMode ? palette.secondaryDark : palette.secondaryLight).opacity(0.65)
+            .margin({ top: 6 })
+          Row().width('60%').height(3).borderRadius(2)
+            .backgroundColor(this.darkMode ? palette.secondaryDark : palette.secondaryLight).opacity(0.65)
+            .margin({ top: 6 })
+          Row().width('90%').height(3).borderRadius(2)
+            .backgroundColor(this.darkMode ? palette.primaryDark : palette.primaryLight)
+            .margin({ top: 6 })
+        }
+        .width(70).height(60).padding(6)
+        .backgroundColor(this.darkMode ? palette.bgDark : palette.bgLight).borderRadius(8)
+        if (this.themeIndex === index) {
+          Text('✓').fontSize(this.fs(11)).fontWeight(FontWeight.Bold).fontColor(themeOnPrimary(this.darkMode))
+            .width(20).height(20).borderRadius(8).textAlign(TextAlign.Center)
+            .backgroundColor(this.darkMode ? palette.primaryDark : palette.primaryLight).margin({ top: 2, right: 2 })
+        }
+      }
+      .width(70).height(60).alignContent(Alignment.TopEnd)
+      .border({
+        width: this.themeIndex === index ? 2 : 1,
+        color: this.themeIndex === index
+          ? (this.darkMode ? palette.primaryDark : palette.primaryLight)
+          : (this.darkMode ? palette.dividerDark : palette.dividerLight),
+      })
+      .borderRadius(8)
+      Text(palette.name)
+        .fontSize(this.fs(13)).fontFamily(this.appFont())
+        .fontColor(this.themeIndex === index ? themePrimary(this.themeIndex, this.darkMode)
+          : this.secondaryColor())
+        .margin({ top: 6 })
+    }
+    .width(72)
+    .alignItems(HorizontalAlign.Center)
+    .onClick(() => { settingsStore.setThemeIndex(index); })
   }
 
   private fontLabel(): string {
@@ -98,10 +150,10 @@ export struct SystemStyleView {
         Row() {
           Button() {
             Image($r('app.media.ic_back'))
-              .width(19).height(19).fillColor('#1A1C1E')
+              .width(19).height(19).fillColor(themePrimary(this.themeIndex, this.darkMode))
           }
           .type(ButtonType.Circle)
-          .width(38).height(38).backgroundColor(Color.White)
+          .width(38).height(38).backgroundColor(this.surfaceColor())
           .margin({ right: 8 })
           .onClick(() => goBack())
           Text('系统').fontSize(this.fs(19)).fontFamily(this.appFont()).fontWeight(FontWeight.Medium).fontColor(this.textColor())
@@ -123,6 +175,8 @@ export struct SystemStyleView {
                 .layoutWeight(1)
                 .alignItems(HorizontalAlign.Start)
                 Toggle({ isOn: this.darkMode, type: ToggleType.Switch })
+                  .selectedColor(themePrimary(this.themeIndex, this.darkMode))
+                  .switchPointColor('#FFFFFF')
                   .onChange((value: boolean) => {
                     settingsStore.setDarkMode(value);
                     this.applyColorMode(value);
@@ -136,6 +190,31 @@ export struct SystemStyleView {
             .backgroundColor(this.surfaceColor())
             .borderRadius(10)
 
+            // Theme palette selector — horizontally scrollable, applies live.
+            Column() {
+              Text('主题配色').fontSize(this.fs(15)).fontFamily(this.appFont()).fontColor(this.textColor())
+              Text('选择应用整体配色').fontSize(this.fs(13)).fontFamily(this.appFont())
+                .fontColor(this.secondaryColor()).margin({ top: 3 })
+              Scroll() {
+                Row({ space: 12 }) {
+                  ForEach(THEME_PALETTES, (palette: ThemePalette, index: number) => {
+                    this.paletteItem(palette, index)
+                  }, (palette: ThemePalette, index: number) =>
+                    `${palette.key}-${this.themeIndex === index}`)
+                }
+                .padding({ left: 0, right: 16, top: 14, bottom: 2 })
+              }
+              .scrollable(ScrollDirection.Horizontal)
+              .scrollBar(BarState.Off)
+              .width('100%')
+            }
+            .width('100%')
+            .alignItems(HorizontalAlign.Start)
+            .padding({ left: 16, right: 16, top: 14, bottom: 14 })
+            .backgroundColor(this.surfaceColor())
+            .borderRadius(10)
+            .margin({ top: 12 })
+
             Text('字体').fontSize(this.fs(14)).fontFamily(this.appFont()).fontColor(this.secondaryColor())
               .width('100%').textAlign(TextAlign.Start).padding({ left: 16, bottom: 8 })
               .margin({ top: 24 })
@@ -145,6 +224,8 @@ export struct SystemStyleView {
                 Slider({ value: this.fontScaleValue, min: 0.8, max: 1.4, step: 0.05, style: SliderStyle.OutSet })
                   .layoutWeight(1)
                   .margin({ left: 12, right: 12 })
+                  .selectedColor(themePrimary(this.themeIndex, this.darkMode))
+                  .blockColor(themePrimary(this.themeIndex, this.darkMode))
                   .onChange((value: number) => { this.applyScale(value); })
                 Text(`${Math.round(this.fontScaleValue * 100)}%`).fontSize(this.fs(13)).fontFamily(this.appFont()).fontColor(this.secondaryColor()).width(44)
               }
@@ -184,7 +265,7 @@ export struct SystemStyleView {
       .width('100%')
       .height('100%')
       .alignItems(HorizontalAlign.Start)
-      .backgroundColor(this.darkMode ? '#15171A' : '#F7F8FA')
+      .backgroundColor(themeBackground(this.themeIndex, this.darkMode))
     }
     .hideTitleBar(true)
     .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])

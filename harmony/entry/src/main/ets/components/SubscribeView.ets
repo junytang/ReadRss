@@ -3,6 +3,7 @@ import { rssRepository } from '../rss/RssRepository';
 import { goBack } from '../common/NavigationService';
 import { FontManager } from '../common/FontManager';
 import { ToastUtil } from '../common/ToastUtil';
+import { DANGER_COLOR, themeBackground, themeOnPrimary, themePrimary, themeSecondary, themeSurface, themeText } from '../common/ThemePalette';
 
 /** Add-subscription screen: URL entry plus a few suggested feeds. */
 @Component
@@ -12,6 +13,7 @@ export struct SubscribeView {
   private fs(size: number): number { return size * this.uiFontScale; }
 
   @StorageLink('darkMode') darkMode: boolean = false;
+  @StorageProp('themeIndex') themeIndex: number = 0;
   @StorageProp('fontDataTick') fontDataTick: number = 0;
   @StorageProp('systemFontFamily') systemFontFamily: string = 'sans-serif';
   @StorageProp('topInset') topInset: number = 0;
@@ -20,11 +22,19 @@ export struct SubscribeView {
   @State errorMessage: string = '';
 
   private textColor(): string {
-    return this.darkMode ? '#E8EAED' : '#1A1C1E';
+    return themeText(this.themeIndex, this.darkMode);
   }
 
   private secondaryColor(): string {
-    return this.darkMode ? '#9AA0A6' : '#5E636A';
+    return themeSecondary(this.themeIndex, this.darkMode);
+  }
+
+  private surfaceColor(): string {
+    return themeSurface(this.themeIndex, this.darkMode);
+  }
+
+  private primaryColor(): string {
+    return themePrimary(this.themeIndex, this.darkMode);
   }
 
   private async submit(url: string): Promise<void> {
@@ -59,12 +69,12 @@ export struct SubscribeView {
             Image($r('app.media.ic_back'))
               .width(19)
               .height(19)
-              .fillColor('#1A1C1E')
+              .fillColor(this.primaryColor())
           }
           .type(ButtonType.Circle)
           .width(38)
           .height(38)
-          .backgroundColor(Color.White)
+          .backgroundColor(this.surfaceColor())
           .margin({ right: 8 })
           .onClick(() => goBack())
           Text('添加订阅').fontFamily(this.appFont())
@@ -87,8 +97,10 @@ export struct SubscribeView {
             .margin({ top: 10 })
             .fontSize(this.fs(15))
             .fontFamily(this.appFont())
-            .backgroundColor(this.darkMode ? '#1F2226' : '#FFFFFF')
+            .backgroundColor(this.surfaceColor())
             .fontColor(this.textColor())
+            .placeholderColor(this.secondaryColor())
+            .caretColor(this.primaryColor())
             .onChange((value: string) => {
               this.url = value;
             })
@@ -96,7 +108,7 @@ export struct SubscribeView {
           if (this.errorMessage.length > 0) {
             Text(this.errorMessage).fontFamily(this.appFont())
               .fontSize(this.fs(13))
-              .fontColor('#D93025')
+              .fontColor(DANGER_COLOR)
               .margin({ top: 10 })
               .alignSelf(ItemAlign.Start)
           }
@@ -107,6 +119,8 @@ export struct SubscribeView {
             .width('100%')
             .height(44)
             .margin({ top: 20 })
+            .backgroundColor(this.primaryColor())
+            .fontColor(themeOnPrimary(this.darkMode))
             .enabled(!this.isSubmitting)
             .onClick(() => this.submit(this.url))
 
@@ -129,7 +143,7 @@ export struct SubscribeView {
               }
               .layoutWeight(1)
               .alignItems(HorizontalAlign.Start)
-              Text('→').fontFamily(this.appFont()).fontSize(this.fs(18)).fontColor('#2663D6')
+              Text('→').fontFamily(this.appFont()).fontSize(this.fs(18)).fontColor(this.primaryColor())
             }
             .width('100%')
             .padding({ top: 12, bottom: 12 })
@@ -145,7 +159,7 @@ export struct SubscribeView {
       }
       .width('100%')
       .height('100%')
-      .backgroundColor(this.darkMode ? '#15171A' : '#F7F8FA')
+      .backgroundColor(themeBackground(this.themeIndex, this.darkMode))
     }
     .hideTitleBar(true)
     .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])

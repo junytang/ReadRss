@@ -14,6 +14,24 @@ export interface FeedNotify {
   count: number;
 }
 
+/** Coalesce one unread article into the per-feed notification map, skipping
+ *  read rows. Shared by all sync services (was three byte-identical copies). */
+export function addFeedNotify(
+  notifyByFeed: Map<string, FeedNotify>, article: Article
+): void {
+  if (article.isRead) {
+    return;
+  }
+  const entry: FeedNotify | undefined = notifyByFeed.get(article.feedId);
+  if (entry === undefined) {
+    notifyByFeed.set(article.feedId, {
+      feedTitle: article.feedTitle, firstTitle: article.title, count: 1,
+    });
+  } else {
+    entry.count += 1;
+  }
+}
+
 /** Contract shared by the local, Fever and Google Reader sync implementations. */
 export interface FeedSyncService {
   readonly canImportSubscription: boolean;
@@ -39,6 +57,13 @@ export interface FeedSyncService {
   deleteFeed(account: Account, feedId: string): Promise<void>;
   /** Fetch full content on demand when a stored article has no body (read-only ids). */
   fetchContent?(account: Account, article: Article): Promise<string>;
+  /** Batch body fetch for prefetching: returns article DB id -> body html.
+   *  Takes ids only — the batch endpoints key on the remote id, so callers
+   *  must not have to marshal full Article rows. Services whose protocol has
+   *  a multi-id endpoint (GReader contents, Fever with_ids) implement this so
+   *  the prefetcher can fill dozens of bodies in one request; everyone else
+   *  leaves it undefined and callers fall back to per-article fetchContent. */
+  fetchContents?(account: Account, ids: string[]): Promise<Map<string, string>>;
   addGroup?(account: Account, name: string): Promise<FeedGroup>;
   renameGroup?(account: Account, group: FeedGroup): Promise<void>;
   renameFeed?(account: Account, feed: Feed): Promise<void>;

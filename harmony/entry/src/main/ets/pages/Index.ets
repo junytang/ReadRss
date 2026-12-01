@@ -29,6 +29,7 @@ import { ArticleListStyleView } from '../components/ArticleListStyleView';
 import { ReaderStyleView } from '../components/ReaderStyleView';
 import { FontPickerView } from '../components/FontPickerView';
 import { SystemStyleView } from '../components/SystemStyleView';
+import { themeBackground } from '../common/ThemePalette';
 
 /** Root page: owns the Navigation container and the route table. */
 @Entry
@@ -36,6 +37,7 @@ import { SystemStyleView } from '../components/SystemStyleView';
 struct Index {
   @State pathStack: NavPathStack = navStack;
   @StorageLink('darkMode') darkMode: boolean = false;
+  @StorageProp('themeIndex') themeIndex: number = 0;
   @StorageProp('topInset') topInset: number = 0;
   @StorageProp('firstRunTick') @Watch('onFirstRunTick') firstRunTick: number = 0;
   private firstRunGuided: boolean = false;
@@ -108,6 +110,7 @@ struct Index {
     AppStorage.setOrCreate<number>('windowHeightVp', WindowInsets.height);
     const settings = settingsStore.get();
     AppStorage.setOrCreate<boolean>('darkMode', settings.darkMode);
+    AppStorage.setOrCreate<number>('themeIndex', settings.themeIndex);
     this.darkMode = settings.darkMode;
     // Color-mode switching happens in EntryAbility BEFORE loadContent (doing it
     // here triggers a global re-layout — all text jitters once on first paint).
@@ -141,7 +144,7 @@ struct Index {
     }
     .width('100%')
     .height('100%')
-    .backgroundColor(this.darkMode ? '#15171A' : '#F7F8FA')
+    .backgroundColor(themeBackground(this.themeIndex, this.darkMode))
     // Standard ArkUI way: extend only the background into the bottom safe area,
     // while the system still reserves top space for the status bar.
     .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])

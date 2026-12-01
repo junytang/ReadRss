@@ -28,7 +28,7 @@ import {
   QuickAddDto,
 } from './GoogleReaderApi';
 import { XmlParser } from './XmlParser';
-import { FeedSyncService, FeedNotify, SyncResult } from './SyncService';
+import { FeedSyncService, FeedNotify, SyncResult, addFeedNotify } from './SyncService';
 import { Logger } from '../common/Logger';
 import { NotificationHelper } from '../common/NotificationHelper';
 import { pendingStatusRegistry } from './PendingStatusRegistry';
@@ -37,6 +37,7 @@ import {
 } from './RemoteStateResolver';
 import { gReaderPublishedAt } from './EntryPublishedTime';
 import { normalizeFeedText } from '../model/FeedDisplay';
+import { HtmlText } from './HtmlText';
 
 const READING_LIST_STREAM: string = 'user/-/state/com.google/reading-list';
 const READ_TAG: string = 'user/-/state/com.google/read';
@@ -256,27 +257,30 @@ export class GoogleReaderSyncService implements FeedSyncService {
       // arrays and sets held two full copies of every id for the whole sync
       // (tens of MB on a large account). Set iteration order equals the original
       // array order, so downstream toFetch order and dedupe are unchanged.
-      // The three ID streams are independent — fetch them concurrently. On a
-      // first sync this was 3 sequential round-trips before any article could
-      // be shown; now it costs one (bounded by SYNC_CONCURRENCY = 3).
-      const idStreams: [ItemIdPage, ItemIdPage, ItemIdPage] = await Promise.all([
+      // The two authoritative ID streams are independent — fetch them
+      // concurrently. On a first sync this was 3 sequential round-trips before
+      // any article could be shown; now it costs one (bounded by
+      // SYNC_CONCURRENCY = 3).
+      const idStreams: [ItemIdPage, ItemIdPage] = await Promise.all([
         this.allItemIds(api, unreadParams, STATE_ID_PAGES),
         this.allItemIds(api, starredParams, STATE_ID_PAGES),
-        // Recently-read IDs (ot=<上次同步时间>) are only for CONTENT: an
-        // article that arrived after our last sync but was read by another
-        // client is in neither unreadSet nor starredSet, so its body would
-        // otherwise be lost. State uses the complete unreadSet instead, because
-        // FreshRSS's ot filters on crawl time, not on when a mark happened.
-        this.allItemIds(api, readParams, READ_ID_PAGES),
       ]);
       const unreadSet: Set<string> = new Set<string>(idStreams[0].ids);
       const starredSet: Set<string> = new Set<string>(idStreams[1].ids);
-      const recentReadIds: string[] = idStreams[2].ids;
-      const recentReadSet: Set<string> = new Set<string>(recentReadIds);
       // A truncated authoritative stream must not be used to mark the tail
       // read/unstarred; skip that direction of reconciliation instead.
       const reconcileReadState: boolean = !idStreams[0].truncated;
       const reconcileStarState: boolean = !idStreams[1].truncated;
+      // Recently-read IDs (ot=<上次同步时间>) are ONLY a fallback for placing
+      // read state on items when the unread stream was truncated — bodies are
+      // fetched for unread + starred only, and state otherwise comes from the
+      // complete unreadSet. Fetch the ot stream lazily just for that case
+      // instead of on every sync (it cost READ_ID_PAGES requests per sync).
+      let recentReadSet: Set<string> = new Set<string>();
+      if (!reconcileReadState) {
+        const recentReadPage: ItemIdPage = await this.allItemIds(api, readParams, READ_ID_PAGES);
+        recentReadSet = new Set<string>(recentReadPage.ids);
+      }
       if (!reconcileReadState || !reconcileStarState) {
         Logger.warn('GReader ID stream truncated; skipping affected state reconciliation');
       }
@@ -371,17 +375,15 @@ export class GoogleReaderSyncService implements FeedSyncService {
         toStar.push(...diff.toStar);
         toUnstar.push(...diff.toUnstar);
       }
-      await database.setStates(toRead, true, undefined);
-      await database.setStates(toUnread, false, undefined);
-      await database.setStates(toStar, undefined, true);
-      await database.setStates(toUnstar, undefined, false);
+      await database.applyStateGroups(toRead, toUnread, toStar, toUnstar);
 
       // Fetch bodies ONLY for unread + starred (authoritative state sets).
       // Including the `ot` read stream here made a fresh sync store up to 3000
       // already-read articles at once — 全部 jumped to thousands and the sync
       // took minutes while the unread second batch never appeared in time.
+      // The read-id argument stays empty by design (see selectContentFetchIds).
       const toFetch: string[] = selectContentFetchIds(
-        localRemoteIds, Array.from(unreadSet), Array.from(starredSet), recentReadIds
+        localRemoteIds, Array.from(unreadSet), Array.from(starredSet), []
       );
       // Collect notification candidates per feed and publish once at the end:
       // notifying inside the batch loop sent the same feed's notification again
@@ -442,9 +444,9 @@ export class GoogleReaderSyncService implements FeedSyncService {
             title: XmlParser.decode(item.title),
             author: item.author ?? '',
             link: item.canonical?.[0]?.href ?? item.alternate?.[0]?.href ?? item.origin?.htmlUrl ?? '',
-            summary: this.plainText(item.summary?.content ?? '').substring(0, ARTICLE_SUMMARY_MAX_CHARS),
+            summary: HtmlText.plainTextDecoded(item.summary?.content ?? '').substring(0, ARTICLE_SUMMARY_MAX_CHARS),
             content: item.summary?.content ?? '',
-            imageUrl: this.firstImage(item.summary?.content ?? ''),
+            imageUrl: HtmlText.firstImage(item.summary?.content ?? ''),
             publishedAt: published,
             isRead: state.isRead,
             isStarred: state.isStarred,
@@ -458,17 +460,7 @@ export class GoogleReaderSyncService implements FeedSyncService {
         notifySyncBatch();
         uiReady.fire();
         for (const article of articles) {
-          if (article.isRead) {
-            continue;
-          }
-          const entry: FeedNotify | undefined = notifyByFeed.get(article.feedId);
-          if (entry === undefined) {
-            notifyByFeed.set(article.feedId, {
-              feedTitle: article.feedTitle, firstTitle: article.title, count: 1,
-            });
-          } else {
-            entry.count += 1;
-          }
+          addFeedNotify(notifyByFeed, article);
         }
       }, SYNC_CONCURRENCY);
       Logger.info(`GReader sync meta+db+contents: ${Date.now() - phaseTime}ms`);
@@ -692,9 +684,9 @@ export class GoogleReaderSyncService implements FeedSyncService {
         title: XmlParser.decode(item.title),
         author: item.author ?? '',
         link: item.canonical?.[0]?.href ?? item.alternate?.[0]?.href ?? item.origin?.htmlUrl ?? '',
-        summary: this.plainText(html).substring(0, ARTICLE_SUMMARY_MAX_CHARS),
+        summary: HtmlText.plainTextDecoded(html).substring(0, ARTICLE_SUMMARY_MAX_CHARS),
         content: html,
-        imageUrl: this.firstImage(html),
+        imageUrl: HtmlText.firstImage(html),
         publishedAt: published,
         // The unread stream contains only unread items; star state is corrected
         // by the later authoritative reconciliation.
@@ -706,15 +698,44 @@ export class GoogleReaderSyncService implements FeedSyncService {
     return articles;
   }
 
-  private plainText(html: string): string {
-    const cleaned: string = html.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ');
-    return XmlParser.decode(cleaned.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ')).trim();
-  }
-
-  private firstImage(html: string): string {
-    const enclosure: Array<string> | null = html.match(/<enclosure\s+url="([^"]+)"\s+type="[^"]*"\s*\/>/);
-    if (enclosure && enclosure.length > 1 && enclosure[1]) return enclosure[1];
-    const match: Array<string> | null = html.match(/img.*?src=(["'])((?!data)[\s\S]*?)\1/i);
-    return match && match.length > 2 && !match[2].startsWith('data:') ? match[2] : '';
+  /** Batch body fetch for the prefetcher: one getItemsContents request per
+   *  fetchBatchSize ids instead of one per article. Returns article DB id ->
+   *  body html; missing/failed ids are simply absent from the map. */
+  async fetchContents(account: Account, ids: string[]): Promise<Map<string, string>> {
+    const api: GoogleReaderApi = this.api(account);
+    const result: Map<string, string> = new Map<string, string>();
+    if (ids.length === 0) {
+      return result;
+    }
+    const batchSize: number = settingsStore.get().fetchBatchSize;
+    const byRemoteId: Map<string, string> = new Map<string, string>();
+    const remoteIds: string[] = [];
+    for (const id of ids) {
+      const remote: string = remoteId(id);
+      byRemoteId.set(remote, id);
+      remoteIds.push(remote);
+    }
+    for (const batch of chunk(remoteIds, batchSize)) {
+      let contents: ItemsContentsResult;
+      try {
+        contents = await api.getItemsContents(batch);
+      } catch (error) {
+        // A failed batch must not fail the whole backfill; the per-article
+        // fallback in ensureArticleContent still covers these on open.
+        Logger.warn(`GReader batch body fetch failed: ${(error as Error).message}`);
+        continue;
+      }
+      for (const item of contents.items) {
+        if (!isValidItemId(item.id)) {
+          continue;
+        }
+        const html: string = item.summary?.content ?? '';
+        const localId: string | undefined = byRemoteId.get(shortItemId(item.id));
+        if (localId !== undefined && html.length > 0) {
+          result.set(localId, html);
+        }
+      }
+    }
+    return result;
   }
 }

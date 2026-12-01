@@ -18,7 +18,8 @@ export class HtmlBuilder {
   /** Sample article for the settings preview — identical code path to build(). */
   static buildPreview(
     dark: boolean, fontSize: number, pageMargin: number, lineSpacing: number,
-    fontFamily: string, letterSpacing: number, textAlign: number, extraCss: string = ''
+    fontFamily: string, letterSpacing: number, textAlign: number,
+    extraCss: string = '', themeIndex: number = 0
   ): string {
     const sample: Article = {
       id: 'preview', feedId: '', feedTitle: '', title: '预览标题', author: '',
@@ -27,14 +28,15 @@ export class HtmlBuilder {
     };
     return HtmlBuilder.build(
       sample, dark, fontSize, pageMargin, lineSpacing, fontFamily,
-      letterSpacing, textAlign, extraCss
+      letterSpacing, textAlign, extraCss, themeIndex
     );
   }
 
   static build(
     article: Article, dark: boolean, fontSize: number, pageMargin: number,
     lineSpacing: number, fontFamily: string,
-    letterSpacing: number = 0.5, textAlign: number = 0, extraCss: string = ''
+    letterSpacing: number = 0.5, textAlign: number = 0, extraCss: string = '',
+    themeIndex: number = 0
   ): string {
     // Android only renders the article body; title/time are native UI.
     // A fullContent that is only the version marker means extraction failed
@@ -51,15 +53,27 @@ export class HtmlBuilder {
     if (article.title.length > 0) {
       body = `<h1 class="article-title">${HtmlBuilder.escape(article.title)}</h1>` + body;
     }
-    // IT之家等站点用占位 src + data-original 保存真实图片地址。
-    // 必须替换现有 src 的值，而不是追加第二个 src 属性（否则 WebView 取占位图）。
-    body = HtmlBuilder.normalizeImages(body);
-    body = HtmlBuilder.removeAspectRatioPadding(body);
-    body = HtmlBuilder.collapseEmptyBreaks(body);
-    body = body.replace(/(["'])(\/\/[^"']+)\1/g, '$1https:$2$1');
+    // Each pass is a full-body regex scan; most bodies never contain the
+    // pattern, so a cheap one-shot test skips the scan (and the replace
+    // machinery + string churn) on the common path.
+    if (/\<img/i.test(body)) {
+      // IT之家等站点用占位 src + data-original 保存真实图片地址。
+      // 必须替换现有 src 的值，而不是追加第二个 src 属性（否则 WebView 取占位图）。
+      body = HtmlBuilder.normalizeImages(body);
+    }
+    if (/padding-top/i.test(body)) {
+      body = HtmlBuilder.removeAspectRatioPadding(body);
+    }
+    if (/\<p/i.test(body)) {
+      body = HtmlBuilder.collapseEmptyBreaks(body);
+    }
+    if (/["']\/\//.test(body)) {
+      body = body.replace(/(["'])(\/\/[^"']+)\1/g, '$1https:$2$1');
+    }
 
     const style: string = WebViewStyle.get(
-      dark, fontSize, fontFamily, pageMargin, lineSpacing, letterSpacing, textAlign
+      dark, fontSize, fontFamily, pageMargin, lineSpacing,
+      letterSpacing, textAlign, themeIndex
     ) + extraCss;
     const baseHref: string = article.link.length > 0
       ? HtmlBuilder.escape(article.link)

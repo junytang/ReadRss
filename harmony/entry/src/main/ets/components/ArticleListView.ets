@@ -25,6 +25,10 @@ import { FeedListView } from './FeedListView';
 import { ArticleRowView } from './ArticleRowView';
 import { ToastUtil } from '../common/ToastUtil';
 import { bumpTick } from '../common/AppTicks';
+import {
+  themePrimary, themeStar, themeBackground, themeSurface, themeText,
+  themeSecondary, themeDivider, themeSelectedBg, SCRIM_COLOR,
+} from '../common/ThemePalette';
 
 /** Offscreen distance (vp) used by the filter/feed slide transition. */
 const DISTANCE: number = 1000;
@@ -53,6 +57,7 @@ export struct ArticleListView {
   @Prop isRoot: boolean = false;
   onOpenFeeds: () => void = () => {};
   @StorageLink('darkMode') darkMode: boolean = false;
+  @StorageProp('themeIndex') themeIndex: number = 0;
   @StorageProp('fontDataTick') fontDataTick: number = 0;
   @StorageProp('systemFontFamily') systemFontFamily: string = 'sans-serif';
   @StorageProp('topInset') topInset: number = 0;
@@ -109,7 +114,6 @@ export struct ArticleListView {
   private visibleCount: number = 0;
   private lastMarkedIndex: number = 0;
   private scrollMarksPending: boolean = false;
-  private lastPrefetchIndex: number = 0;
   // Pagination state machine (stale-result guards / hasMore / dedupe) is a pure
   // class so it can be unit-tested; the component adds DB/UI side effects.
   private paging: ArticlePaging = new ArticlePaging();
@@ -183,15 +187,23 @@ export struct ArticleListView {
   @State menuArticleTime: number = 0;
 
   private surfaceColor(): string {
-    return this.darkMode ? '#1F2226' : '#FFFFFF';
+    return themeSurface(this.themeIndex, this.darkMode);
   }
 
   private textColor(): string {
-    return this.darkMode ? '#E8EAED' : '#1A1C1E';
+    return themeText(this.themeIndex, this.darkMode);
   }
 
   private secondaryColor(): string {
-    return this.darkMode ? '#9AA0A6' : '#5E636A';
+    return themeSecondary(this.themeIndex, this.darkMode);
+  }
+
+  private primaryColor(): string {
+    return themePrimary(this.themeIndex, this.darkMode);
+  }
+
+  private starColor(): string {
+    return themeStar(this.themeIndex, this.darkMode);
   }
 
   onReadStatusChanged(): void {
@@ -439,6 +451,11 @@ export struct ArticleListView {
   }
 
   async onAccountSwitched(): Promise<void> {
+    // The old account's rows must not stay on screen under the new account's
+    // name while the switch's account-scoped reads are still in flight (the
+    // account header updates in loadAccount below, the list only in load()).
+    // Clear the rows up front; load() fills in the new account's list.
+    this.articles = [];
     // Account identity, feed lists and group lists are all account-scoped reads
     // with no dependency between them (remapSelectionToAccount runs after all
     // four are ready). Fetch them together instead of stacking six serial DB
@@ -464,11 +481,15 @@ export struct ArticleListView {
     // while a startup sync is running must still show the new account's data.
     // resetPaging=true so the new account starts from a clean scroll position
     // instead of reusing the previous account's depth and suppressScrollMark.
-    await this.load(true, true);
-    // load() can still be discarded by a stale-sequence guard; refresh feeds
-    // and counts explicitly so per-source badges and the banner never stay on
-    // the previous account.
-    await this.refreshFeeds();
+    // The feeds/groups read above are passed through so load() does not issue
+    // the same two DB queries again.
+    const loadCompleted: boolean = await this.load(true, true, true, [nextFeeds, nextGroups]);
+    // load() can still be discarded by a stale-sequence guard (e.g. a sync tick
+    // landing mid-switch); refresh feeds and counts explicitly in that case so
+    // per-source badges and the banner never stay on the previous account.
+    if (!loadCompleted) {
+      await this.refreshFeeds();
+    }
   }
 
   /** A list-behavior setting changed (sort / display toggles): reload so the
@@ -641,10 +662,11 @@ export struct ArticleListView {
   }
 
   private async load(
-    resetPaging: boolean = true, fromSync: boolean = false, snapToTop: boolean = true
-  ): Promise<void> {
+    resetPaging: boolean = true, fromSync: boolean = false, snapToTop: boolean = true,
+    prefetchedLists?: [Feed[], FeedGroup[]]
+  ): Promise<boolean> {
     if (this.disposed) {
-      return;
+      return false;
     }
     // During a sync the DB is being written batch by batch. An externally
     // triggered load would read an intermediate state and reset paging/scroll
@@ -658,11 +680,43 @@ export struct ArticleListView {
         this.curOffset = 0;
         this.prevOffset = 0;
       }
-      return;
+      return false;
     }
+    // Account-scoped reads start together: the no-account guard used to block
+    // the feed/group reads behind its own serial query. The catches narrow
+    // only the no-account rejection (「没有可用账号」) to [] so real DB errors
+    // still reject load(); on the empty-account path the narrowed promises
+    // resolve to [] and are simply discarded. Callers that already read the
+    // lists (account switch) pass them in instead of re-querying.
+    const feedsPromise: Promise<Feed[]> = prefetchedLists !== undefined
+      ? Promise.resolve(prefetchedLists[0])
+      : rssRepository.listFeeds().catch((error: Error): Feed[] => {
+        if (error.message === '没有可用账号') {
+          return [];
+        }
+        throw error;
+      });
+    const groupsPromise: Promise<FeedGroup[]> = prefetchedLists !== undefined
+      ? Promise.resolve(prefetchedLists[1])
+      : rssRepository.listGroups().catch((error: Error): FeedGroup[] => {
+        if (error.message === '没有可用账号') {
+          return [];
+        }
+        throw error;
+      });
     // 首装不再自动创建账号：没有账号时直接呈现空列表，避免 activeAccount()
     // 抛出「没有可用账号」，此时引导页正在让用户添加远程账号。
     if ((await accountRepository.list()).length === 0) {
+      // The feed/group reads started above may still be in flight; settle them
+      // before returning so an early exit never leaves an unhandled rejection
+      // (they normally resolve to [] via the narrowed catches above, but a
+      // real DB error must not escape after this branch stops awaiting them).
+      try {
+        await Promise.all([feedsPromise, groupsPromise]);
+      } catch (error) {
+        // With no account the empty list below is correct regardless of what
+        // these account-scoped reads returned, so any rejection is swallowed.
+      }
       this.articles = [];
       this.unreadCount = 0;
       this.starredCount = 0;
@@ -670,7 +724,7 @@ export struct ArticleListView {
       this.globalUnread = 0;
       this.globalStarred = 0;
       this.globalAll = 0;
-      return;
+      return true;
     }
     // Discard results from an older load: selecting a feed then tapping a filter
     // tab can start two overlapping loads whose DB queries resolve out of order.
@@ -684,16 +738,13 @@ export struct ArticleListView {
     }
     // Feeds and groups are independent account-scoped reads; fetch them in one
     // round so the first paint is not delayed by two serial DB queries.
-    const lists: [Feed[], FeedGroup[]] = await Promise.all([
-      rssRepository.listFeeds(),
-      rssRepository.listGroups(),
-    ]);
+    const lists: [Feed[], FeedGroup[]] = await Promise.all([feedsPromise, groupsPromise]);
     const allFeeds: Feed[] = lists[0];
     const allGroups: FeedGroup[] = lists[1];
-    if (this.paging.isStale(seq, this.paging.getPageSeq(), this.paging.getOrderKey())) return;
+    if (this.paging.isStale(seq, this.paging.getPageSeq(), this.paging.getOrderKey())) return false;
     this.iconFeeds = allFeeds;
     this.rebuildIconMap();
-    if (seq !== this.paging.getLoadSeq()) return;
+    if (seq !== this.paging.getLoadSeq()) return false;
     this.allGroups = allGroups;
     this.applyFeedFilter();
     FeedIcon.prefetch(this.getUIContext().getHostContext() as common.Context, this.feeds);
@@ -701,7 +752,7 @@ export struct ArticleListView {
       this.currentFeedId, this.currentFilter, this.paging.getDisplayLimit(),
       this.currentGroupId, this.sortAscending(), this.searchText, true
     );
-    if (seq !== this.paging.getLoadSeq()) return;
+    if (seq !== this.paging.getLoadSeq()) return false;
     // Re-project local diffs onto DB rows so locally-changed read/star state
     // survives a reload (the DB commit is still pending in the store).
     readStatusStore.applyTo(articles);
@@ -713,15 +764,15 @@ export struct ArticleListView {
     }
     this.scheduleExpand(seq);
     this.lastMarkedIndex = 0;
-    this.lastPrefetchIndex = 0;
     this.scrollMarksPending = false;
-    if (seq !== this.paging.getLoadSeq()) return;
+    if (seq !== this.paging.getLoadSeq()) return false;
     // Derive counts from DB + local diff (refreshCounts does both queries).
     await this.refreshCounts();
-    if (seq !== this.paging.getLoadSeq()) return;
+    if (seq !== this.paging.getLoadSeq()) return false;
     fullContentPrefetcher.ensureWindow(
       this.articles, this.firstVisibleIndex, this.visibleCount
     );
+    return true;
   }
 
   /** Filter-tab switch: only the article list changes. Skip the feed/group/count
@@ -741,7 +792,6 @@ export struct ArticleListView {
     this.articles = articles;
     this.paging.updateHasMore(articles.length, this.paging.getDisplayLimit());
     this.lastMarkedIndex = 0;
-    this.lastPrefetchIndex = 0;
     this.scrollMarksPending = false;
     this.finishSlide();
     this.finishContextSwitch();
@@ -872,7 +922,7 @@ export struct ArticleListView {
   }
 
   private filterColor(value: string): string {
-    return this.currentFilter === value ? '#2663D6' : this.secondaryColor();
+    return this.currentFilter === value ? this.primaryColor() : this.secondaryColor();
   }
 
   private async sync(): Promise<void> {
@@ -1026,14 +1076,16 @@ export struct ArticleListView {
           : (article.isStarred ? $r('app.media.ic_star_outline') : $r('app.media.ic_filter_star')))
           .width(22)
           .height(22)
-          .fillColor(Color.White)
+          // Android uses a soft tertiaryContainer background with a tertiary
+          // (accent) icon, not a solid accent circle with a white icon.
+          .fillColor(action === SWIPE_TOGGLE_STARRED ? this.starColor() : this.primaryColor())
       }
       .width(52)
       .height(52)
       .justifyContent(FlexAlign.Center)
       .alignItems(VerticalAlign.Center)
       .margin({ left: 8, right: 8 })
-      .backgroundColor(action === SWIPE_TOGGLE_STARRED && !article.isStarred ? '#F9A825' : '#5E636A')
+      .backgroundColor(themeSelectedBg(this.themeIndex, this.darkMode))
       .borderRadius(26)
       .onClick(() => {
         if (action === SWIPE_TOGGLE_READ) {
@@ -1164,20 +1216,46 @@ export struct ArticleListView {
       .height(38)
       .fontSize(this.fs(14))
       .fontFamily(this.appFont())
-      .backgroundColor(this.darkMode ? '#1F2226' : '#FFFFFF')
+      .backgroundColor(this.surfaceColor())
       .fontColor(this.textColor())
+      .placeholderColor(this.secondaryColor())
+      .caretColor(this.primaryColor())
       .onChange((value: string) => {
         this.searchText = value;
         // Debounce: each keystroke otherwise triggers a full reload with an
-        // expensive content LIKE scan.
+        // expensive content LIKE scan. The debounced reload only re-queries
+        // rows: feeds, groups and counts do not depend on searchText.
         if (this.searchInputTimer !== 0) {
           clearTimeout(this.searchInputTimer);
         }
         this.searchInputTimer = setTimeout((): void => {
           this.searchInputTimer = 0;
-          this.load();
+          this.reloadForSearch();
         }, 300);
       })
+  }
+
+  /** Debounced search: only the article query depends on searchText, so skip
+   *  the feed/group re-reads and the count refresh of a full load() and just
+   *  re-query rows, snapping to top with the same scroll-mark guard as a
+   *  filter switch. */
+  private async reloadForSearch(): Promise<void> {
+    const seq: number = this.paging.beginLoad(this.firstPageSize(), this.computeOrderKey(), true);
+    this.beginContextSwitch();
+    const articles: Article[] = await rssRepository.listArticles(
+      this.currentFeedId, this.currentFilter, this.paging.getDisplayLimit(),
+      this.currentGroupId, this.sortAscending(), this.searchText, true
+    );
+    if (seq !== this.paging.getLoadSeq()) return;
+    readStatusStore.applyTo(articles);
+    this.articles = articles;
+    this.paging.updateHasMore(articles.length, this.paging.getDisplayLimit());
+    this.lastMarkedIndex = 0;
+    this.scrollMarksPending = false;
+    this.finishSlide();
+    this.finishContextSwitch();
+    fullContentPrefetcher.ensureWindow(this.articles, this.firstVisibleIndex, this.visibleCount);
+    this.scheduleExpand(seq);
   }
 
 
@@ -1419,12 +1497,12 @@ export struct ArticleListView {
               Image($r('app.media.ic_feeds'))
                 .width(19)
                 .height(19)
-                .fillColor('#1A1C1E')
+                .fillColor(this.primaryColor())
             }
             .type(ButtonType.Circle)
             .width(38)
             .height(38)
-            .backgroundColor(Color.White)
+            .backgroundColor(this.surfaceColor())
             .margin({ right: 8 })
             .onClick(() => { this.getUIContext().animateTo({ duration: 240, curve: Curve.EaseInOut }, () => { this.showFeedDrawer = true; }); })
           } else {
@@ -1432,12 +1510,12 @@ export struct ArticleListView {
               Image($r('app.media.ic_back'))
                 .width(19)
                 .height(19)
-                .fillColor('#1A1C1E')
+                .fillColor(this.primaryColor())
             }
             .type(ButtonType.Circle)
             .width(38)
             .height(38)
-            .backgroundColor(Color.White)
+            .backgroundColor(this.surfaceColor())
             .margin({ right: 8 })
             .onClick(() => goBack())
           }
@@ -1452,12 +1530,12 @@ export struct ArticleListView {
             Image($r('app.media.ic_settings'))
               .width(19)
               .height(19)
-              .fillColor('#1A1C1E')
+              .fillColor(this.primaryColor())
           }
           .type(ButtonType.Circle)
           .width(38)
           .height(38)
-          .backgroundColor(Color.White)
+          .backgroundColor(this.surfaceColor())
           .margin({ left: 8 })
           .onClick(() => openSettings())
 
@@ -1465,12 +1543,12 @@ export struct ArticleListView {
             Image($r('app.media.ic_search'))
               .width(19)
               .height(19)
-              .fillColor('#1A1C1E')
+              .fillColor(this.primaryColor())
           }
           .type(ButtonType.Circle)
           .width(38)
           .height(38)
-          .backgroundColor(Color.White)
+          .backgroundColor(this.surfaceColor())
           .margin({ left: 8 })
           .onClick(() => this.toggleSearch())
 
@@ -1478,12 +1556,12 @@ export struct ArticleListView {
             Image($r('app.media.ic_mark_read'))
               .width(19)
               .height(19)
-              .fillColor('#1A1C1E')
+              .fillColor(this.primaryColor())
           }
           .type(ButtonType.Circle)
           .width(38)
           .height(38)
-          .backgroundColor(Color.White)
+          .backgroundColor(this.surfaceColor())
           .margin({ left: 8 })
           // Standard ArkUI menu, titled "标记为已读" (Android MarkAsReadBar).
           .bindMenu(this.markReadMenu(), {
@@ -1529,7 +1607,7 @@ export struct ArticleListView {
             .height('100%')
             .translate({ y: this.prevOffset })
             .hitTestBehavior(HitTestMode.None)
-            .divider({ strokeWidth: 1, color: this.darkMode ? '#2A2D31' : '#ECEFF2' })
+            .divider({ strokeWidth: 1, color: themeDivider(this.themeIndex, this.darkMode) })
 
             // Current list slides in from the opposite edge.
             List({ scroller: this.listScroller }) {
@@ -1563,7 +1641,7 @@ export struct ArticleListView {
             .width('100%')
             .height('100%')
             .translate({ y: this.curOffset })
-            .divider({ strokeWidth: 1, color: this.darkMode ? '#2A2D31' : '#ECEFF2' })
+            .divider({ strokeWidth: 1, color: themeDivider(this.themeIndex, this.darkMode) })
             .onReachEnd(() => { this.loadMore(); })
             .onScrollIndex((start: number, end: number) => {
               // A context switch swaps the rows but the List briefly keeps the
@@ -1577,12 +1655,11 @@ export struct ArticleListView {
                     this.firstVisibleIndex = 0;
                     this.visibleCount = end >= start ? end - start + 1 : 0;
                     this.lastMarkedIndex = 0;
-                    this.lastPrefetchIndex = 0;
                     this.awaitingTopConfirm = false;
                     this.suppressScrollMark = false;
                   }
                   // start > 0 here is a stale offset from before the switch —
-                  // ignore it entirely (no mark, no prefetch, no search toggle).
+                  // ignore it entirely (no mark, no search toggle).
                 } else {
                   // Page re-shown while keeping position: track it, but still
                   // suppress marking until the safety net releases the guard.
@@ -1603,12 +1680,13 @@ export struct ArticleListView {
               if (start > 0 && this.showSearch) {
                 this.showSearch = false;
               }
-              // Throttle prefetch: only recompute the window after the visible
-              // item moved a few rows, not on every index tick.
-              if (Math.abs(start - this.lastPrefetchIndex) >= 3) {
-                this.lastPrefetchIndex = start;
-                fullContentPrefetcher.ensureWindow(this.articles, start, this.visibleCount);
-              }
+              // NO full-content prefetch here: during a fling through hundreds
+              // of rows this fired an origin-page fetch + parse per few rows,
+              // all on the UI thread's shared heap — the "shared heap oom"
+              // crash while scrolling a 400-article list. Android has no scroll
+              // prefetch at all (its ReaderWorker runs in the background with
+              // Semaphore(2)); we prefetch when scrolling settles (onDidScroll
+              // Idle below) and on list load/expand.
               // Scroll marking runs only on Idle (see onScroll below), not every frame.
             })
             // Flush the deferred row rebuilds when scrolling settles, so the
@@ -1621,6 +1699,9 @@ export struct ArticleListView {
                 // a stale large jump being mistaken for genuine scrolling.
                 this.markScrolledArticles(this.firstVisibleIndex);
                 this.flushScrollMarks();
+                // Scrolling settled: now fill the full-content window for the
+                // rows the user is likely to tap next.
+                fullContentPrefetcher.ensureWindow(this.articles, this.firstVisibleIndex, this.visibleCount);
               }
             })
           }
@@ -1635,7 +1716,7 @@ export struct ArticleListView {
       }
       .width('100%')
       .height('100%')
-      .backgroundColor(this.darkMode ? '#15171A' : '#F7F8FA')
+      .backgroundColor(themeBackground(this.themeIndex, this.darkMode))
 
       if (this.isRoot) {
         FilterBarView({
@@ -1661,7 +1742,7 @@ export struct ArticleListView {
           Column()
             .width('100%')
             .height('100%')
-            .backgroundColor('#99000000')
+            .backgroundColor(SCRIM_COLOR)
             .transition(TransitionEffect.OPACITY)
             .animation({ duration: 220, curve: Curve.EaseInOut })
             .onClick(() => { this.setArticleMenuVisible(false); })
@@ -1684,7 +1765,7 @@ export struct ArticleListView {
             Row() {
               Image(this.menuArticleStarred ? $r('app.media.ic_star_outline') : $r('app.media.ic_filter_star'))
                 .width(24).height(24)
-                .fillColor(this.menuArticleStarred ? this.secondaryColor() : '#F9A825')
+                .fillColor(this.menuArticleStarred ? this.secondaryColor() : this.starColor())
                 .margin({ right: 12 })
               Text(this.menuArticleStarred ? '取消收藏' : '标记为收藏').fontFamily(this.appFont())
                 .fontSize(this.fs(16)).fontColor(this.textColor()).layoutWeight(1)
@@ -1756,7 +1837,7 @@ export struct ArticleListView {
           Column()
             .width('100%')
             .height('100%')
-            .backgroundColor('#99000000')
+            .backgroundColor(SCRIM_COLOR)
             .transition(TransitionEffect.OPACITY)
             .animation({ duration: 240, curve: Curve.EaseInOut })
             .onClick(() => { this.getUIContext().animateTo({ duration: 240, curve: Curve.EaseInOut }, () => { this.showFeedDrawer = false; }); })
@@ -1797,9 +1878,12 @@ export struct ArticleListView {
     .hideTitleBar(true)
     // Returning from the reader or accounts page: load() already refreshes
     // feeds, groups and counts; repeating them here issued duplicate queries.
+    // resetPaging=false: keep the user's paging depth (displayLimit) so a list
+    // scrolled past the first page does not collapse back and re-expand; the
+    // rows themselves are still re-queried to pick up read/star changes.
     .onShown(async () => {
       await this.loadAccount();
-      await this.load(true, this.isSyncing, false);
+      await this.load(false, this.isSyncing, false);
     })
   }
 }
