@@ -23,6 +23,7 @@ import { accountRepository } from '../account/AccountRepository';
 import { accountTypeShortName, AccountType, Account } from '../account/AccountModels';
 import { FeedListView } from './FeedListView';
 import { ArticleRowView } from './ArticleRowView';
+import { CenterMenuView, CenterMenuItem } from './CenterMenuView';
 import { ToastUtil } from '../common/ToastUtil';
 import { bumpTick } from '../common/AppTicks';
 import {
@@ -185,6 +186,7 @@ export struct ArticleListView {
   @State menuArticleRead: boolean = false;
   @State menuArticleStarred: boolean = false;
   @State menuArticleTime: number = 0;
+  @State showMarkReadMenu: boolean = false;
 
   private surfaceColor(): string {
     return themeSurface(this.themeIndex, this.darkMode);
@@ -1047,17 +1049,44 @@ export struct ArticleListView {
     readStatusStore.markStarred(article.id, starred, article.isStarred, article.feedId);
   }
 
-  /** Mark-as-read options as a standard Array<MenuElement> menu. Using the
-   *  system menu (same as SettingsView) instead of a Menu() CustomBuilder avoids
-   *  the oversized / blank-strip rendering seen on some devices; the title is
-   *  supplied via MenuOptions.title (only applies to Array<MenuElement>). */
-  private markReadMenu(): Array<MenuElement> {
-    return [
-      { value: '1 天内', action: () => this.doMarkRead(1) },
-      { value: '3 天内', action: () => this.doMarkRead(3) },
-      { value: '7 天内', action: () => this.doMarkRead(7) },
-      { value: '全部', action: () => this.doMarkRead(0) },
-    ];
+  /** Mark-as-read time-window options (Android MarkAsReadBar): the newest N
+   *  days of the current scope, or everything when 0. */
+  private markReadMenuItems(): CenterMenuItem[] {
+    const items: CenterMenuItem[] = [];
+    for (const days of [1, 3, 7, 0]) {
+      items.push(new CenterMenuItem(
+        days === 0 ? '全部' : `${days} 天内`,
+        undefined, undefined, () => this.doMarkRead(days),
+      ));
+    }
+    return items;
+  }
+
+  /** Rows of the article long-press menu. Icon colors follow the long-standing
+   *  convention: star tinted when it means "collect", neutral otherwise. */
+  private articleMenuItems(): CenterMenuItem[] {
+    const items: CenterMenuItem[] = [];
+    items.push(new CenterMenuItem(
+      this.menuArticleRead ? '标记为未读' : '标记为已读',
+      this.menuArticleRead ? $r('app.media.ic_filter_unread') : $r('app.media.ic_mark_read'),
+      undefined, () => this.menuToggleRead(),
+    ));
+    items.push(new CenterMenuItem(
+      this.menuArticleStarred ? '取消收藏' : '标记为收藏',
+      this.menuArticleStarred ? $r('app.media.ic_star_outline') : $r('app.media.ic_filter_star'),
+      this.menuArticleStarred ? this.secondaryColor() : this.starColor(),
+      () => this.menuToggleStarred(),
+    ));
+    items.push(new CenterMenuItem(
+      '分享此篇文章', $r('app.media.ic_share'), undefined, () => this.menuShare(),
+    ));
+    items.push(new CenterMenuItem(
+      '标记上面为已读', $r('app.media.ic_arrow_up'), undefined, () => this.menuMarkByDate(true),
+    ));
+    items.push(new CenterMenuItem(
+      '标记下面为已读', $r('app.media.ic_arrow_down'), undefined, () => this.menuMarkByDate(false),
+    ));
+    return items;
   }
 
   /** Icon-only action button shown by a swipe. A fixed-size container with a
@@ -1202,6 +1231,12 @@ export struct ArticleListView {
   private setArticleMenuVisible(visible: boolean): void {
     this.getUIContext().animateTo({ duration: 220, curve: Curve.EaseInOut }, () => {
       this.showArticleMenu = visible;
+    });
+  }
+
+  private setMarkReadMenuVisible(visible: boolean): void {
+    this.getUIContext().animateTo({ duration: 220, curve: Curve.EaseInOut }, () => {
+      this.showMarkReadMenu = visible;
     });
   }
 
@@ -1563,11 +1598,9 @@ export struct ArticleListView {
           .height(38)
           .backgroundColor(this.surfaceColor())
           .margin({ left: 8 })
-          // Standard ArkUI menu, titled "标记为已读" (Android MarkAsReadBar).
-          .bindMenu(this.markReadMenu(), {
-            title: '标记为已读',
-            placement: Placement.BottomRight,
-          })
+          // Time-window "mark as read" picker (Android MarkAsReadBar), shown as
+          // the shared centered popup menu.
+          .onClick(() => { this.setMarkReadMenuVisible(true); })
         }
         .width('100%')
         .padding({ left: 12, right: 16, top: 14, bottom: 14 })
@@ -1738,98 +1771,25 @@ export struct ArticleListView {
       }
 
       if (this.showArticleMenu) {
-        Stack() {
-          Column()
-            .width('100%')
-            .height('100%')
-            .backgroundColor(SCRIM_COLOR)
-            .transition(TransitionEffect.OPACITY)
-            .animation({ duration: 220, curve: Curve.EaseInOut })
-            .onClick(() => { this.setArticleMenuVisible(false); })
-
-          Column() {
-            Row() {
-              Image(this.menuArticleRead ? $r('app.media.ic_filter_unread') : $r('app.media.ic_mark_read'))
-                .width(24).height(24).fillColor(this.textColor())
-                .margin({ right: 12 })
-              Text(this.menuArticleRead ? '标记为未读' : '标记为已读').fontFamily(this.appFont())
-                .fontSize(this.fs(16)).fontColor(this.textColor()).layoutWeight(1)
-            }
-            .width('100%')
-            .padding({ top: 14, bottom: 14 })
-            .onClick(() => {
-              this.setArticleMenuVisible(false);
-              this.menuToggleRead();
-            })
-
-            Row() {
-              Image(this.menuArticleStarred ? $r('app.media.ic_star_outline') : $r('app.media.ic_filter_star'))
-                .width(24).height(24)
-                .fillColor(this.menuArticleStarred ? this.secondaryColor() : this.starColor())
-                .margin({ right: 12 })
-              Text(this.menuArticleStarred ? '取消收藏' : '标记为收藏').fontFamily(this.appFont())
-                .fontSize(this.fs(16)).fontColor(this.textColor()).layoutWeight(1)
-            }
-            .width('100%')
-            .padding({ top: 14, bottom: 14 })
-            .onClick(() => {
-              this.setArticleMenuVisible(false);
-              this.menuToggleStarred();
-            })
-
-            Row() {
-              Image($r('app.media.ic_share'))
-                .width(24).height(24).fillColor(this.textColor())
-                .margin({ right: 12 })
-              Text('分享').fontFamily(this.appFont())
-                .fontSize(this.fs(16)).fontColor(this.textColor()).layoutWeight(1)
-            }
-            .width('100%')
-            .padding({ top: 14, bottom: 14 })
-            .onClick(() => {
-              this.setArticleMenuVisible(false);
-              this.menuShare();
-            })
-
-            Row() {
-              Image($r('app.media.ic_arrow_up'))
-                .width(24).height(24).fillColor(this.textColor())
-                .margin({ right: 12 })
-              Text('标记上面文章为已读').fontFamily(this.appFont())
-                .fontSize(this.fs(16)).fontColor(this.textColor()).layoutWeight(1)
-            }
-            .width('100%')
-            .padding({ top: 14, bottom: 14 })
-            .onClick(() => {
-              this.setArticleMenuVisible(false);
-              this.menuMarkByDate(true);
-            })
-
-            Row() {
-              Image($r('app.media.ic_arrow_down'))
-                .width(24).height(24).fillColor(this.textColor())
-                .margin({ right: 12 })
-              Text('标记下面文章为已读').fontFamily(this.appFont())
-                .fontSize(this.fs(16)).fontColor(this.textColor()).layoutWeight(1)
-            }
-            .width('100%')
-            .padding({ top: 14, bottom: 14 })
-            .onClick(() => {
-              this.setArticleMenuVisible(false);
-              this.menuMarkByDate(false);
-            })
-          }
+        CenterMenuView({
+          items: this.articleMenuItems(),
+          onDismiss: () => { this.setArticleMenuVisible(false); },
+        })
+          // A custom component has no implicit size; without 100%x100% the
+          // internal percentage sizes collapse to a content-sized wrapper.
           .width('100%')
-          .padding({ left: 20, right: 20, top: 4, bottom: 48 })
-          .backgroundColor(this.surfaceColor())
-          .borderRadius({ topLeft: 16, topRight: 16 })
-          .transition(TransitionEffect.translate({ y: 240 }))
-          .animation({ duration: 220, curve: Curve.EaseInOut })
-        }
-        .width('100%')
-        .height('100%')
-        .alignContent(Alignment.Bottom)
-        .zIndex(40)
+          .height('100%')
+          .zIndex(40)
+      }
+
+      if (this.showMarkReadMenu) {
+        CenterMenuView({
+          items: this.markReadMenuItems(),
+          onDismiss: () => { this.setMarkReadMenuVisible(false); },
+        })
+          .width('100%')
+          .height('100%')
+          .zIndex(40)
       }
 
       if (this.showFeedDrawer) {

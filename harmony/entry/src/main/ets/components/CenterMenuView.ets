@@ -1,0 +1,104 @@
+import { FontManager } from '../common/FontManager';
+import { themeSurface, themeText, SCRIM_COLOR } from '../common/ThemePalette';
+
+/** One row of the centered popup menu. `icon`/`iconColor` are optional; rows
+ *  without an icon render as a centred text-only row. */
+export class CenterMenuItem {
+  label: string = '';
+  icon: Resource | undefined = undefined;
+  iconColor: string | undefined = undefined;
+  action: () => void = () => {};
+
+  constructor(
+    label: string, icon: Resource | undefined, iconColor: string | undefined,
+    action: () => void,
+  ) {
+    this.label = label;
+    this.icon = icon;
+    this.iconColor = iconColor;
+    this.action = action;
+  }
+}
+
+/** Centered popup menu shared by every in-app menu (article long-press, reader
+ *  "more", settings choice lists): scrim + 60%-width dialog centered on the
+ *  physical screen, rows of icon + fs(16) label, opacity/scale transition.
+ *
+ *  The host toggles a boolean inside animateTo() and conditionally mounts this
+ *  component; `onDismiss` must clear that boolean (wrapped in animateTo too) so
+ *  the exit transition runs. Row taps call onDismiss() first, then action(). */
+@Component
+export struct CenterMenuView {
+  items: CenterMenuItem[] = [];
+  onDismiss: () => void = () => {};
+  @StorageLink('darkMode') darkMode: boolean = false;
+  @StorageProp('themeIndex') themeIndex: number = 0;
+  @StorageProp('fontDataTick') fontDataTick: number = 0;
+  @StorageProp('systemFontFamily') systemFontFamily: string = 'sans-serif';
+  @StorageProp('topInset') topInset: number = 0;
+  @StorageProp('fontScale') fontScale: number = 1;
+
+  private fs(size: number): number { return size * this.fontScale; }
+
+  private appFont(): string {
+    // Reading the tick here makes font changes trigger a component rebuild.
+    return this.fontDataTick >= 0
+      ? FontManager.familyFor(this.systemFontFamily) : 'sans-serif';
+  }
+
+  private surfaceColor(): string {
+    return themeSurface(this.themeIndex, this.darkMode);
+  }
+
+  private textColor(): string {
+    return themeText(this.themeIndex, this.darkMode);
+  }
+
+  build() {
+    Stack() {
+      Column()
+        .width('100%')
+        .height('100%')
+        .backgroundColor(SCRIM_COLOR)
+        .transition(TransitionEffect.OPACITY)
+        .animation({ duration: 220, curve: Curve.EaseInOut })
+        .onClick(() => { this.onDismiss(); })
+
+      Column() {
+        ForEach(this.items, (item: CenterMenuItem) => {
+          Row({ space: 10 }) {
+            if (item.icon !== undefined) {
+              Image(item.icon)
+                .width(24).height(24)
+                .fillColor(item.iconColor ?? this.textColor())
+            }
+            Text(item.label).fontFamily(this.appFont())
+              .fontSize(this.fs(16)).fontColor(this.textColor())
+              .textAlign(TextAlign.Center)
+          }
+          .width('100%')
+          .justifyContent(FlexAlign.Center)
+          .padding({ top: 14, bottom: 14 })
+          .onClick(() => {
+            this.onDismiss();
+            item.action();
+          })
+        }, (item: CenterMenuItem, index: number) => `${index}-${item.label}`)
+      }
+      .width('50%')
+      .padding({ top: 8, bottom: 8 })
+      .backgroundColor(this.surfaceColor())
+      .borderRadius(16)
+      // The host stack starts below the status bar and (expandSafeArea
+      // BOTTOM) reaches the physical screen bottom, so its geometric
+      // center sits topInset/2 below the physical screen center. Nudge the
+      // dialog up by that asymmetry to land on the true screen center.
+      .offset({ y: -this.topInset / 2 })
+      .transition(TransitionEffect.OPACITY.combine(TransitionEffect.scale({ x: 0.9, y: 0.9 })))
+      .animation({ duration: 220, curve: Curve.EaseInOut })
+    }
+    .width('100%')
+    .height('100%')
+    .alignContent(Alignment.Center)
+  }
+}

@@ -20,7 +20,8 @@ import { readStatusStore } from '../rss/ReadStatusStore';
 import { ToastUtil } from '../common/ToastUtil';
 import { ImageRect } from '../common/ImageFit';
 import { ReaderImageViewer } from './ReaderImageViewer';
-import { themeBackground, themePrimary, themeSecondary, themeSurface, themeText } from '../common/ThemePalette';
+import { CenterMenuView, CenterMenuItem } from './CenterMenuView';
+import { themeBackground, themePrimary, themeSecondary, themeStar, themeSurface, themeText } from '../common/ThemePalette';
 
 /** Minimum vertical pull (vp) at a scroll edge that switches articles. Applies
  *  to both pull-down (previous) and pull-up (next). Large enough that ordinary
@@ -117,6 +118,7 @@ export struct ReadingView {
   private boundaryReported: boolean = false;
   @State zoomImageUrl: string = '';
   @State zoomOrigin: ImageRect = { x: 0, y: 0, width: 0, height: 0 };
+  @State showMoreMenu: boolean = false;
   // True once an article link opened a page inside this WebView. Back must then
   // walk the WebView history before it is allowed to close the reader page.
   private webNavigated: boolean = false;
@@ -725,6 +727,39 @@ export struct ReadingView {
       ? FontManager.familyFor(this.systemFontFamily) : 'sans-serif';
   }
 
+  private starColor(): string {
+    return themeStar(this.themeIndex, this.darkMode);
+  }
+
+  /** Rows of the "more" menu. Same icon conventions as the article long-press
+   *  menu: a filled star means "collect" (tinted), an outline star means
+   *  "uncollect" (neutral). */
+  private moreMenuItems(): CenterMenuItem[] {
+    const items: CenterMenuItem[] = [];
+    items.push(new CenterMenuItem(
+      this.isStarred ? '取消收藏' : '标记收藏',
+      this.isStarred ? $r('app.media.ic_star_outline') : $r('app.media.ic_filter_star'),
+      this.isStarred ? this.secondaryColor() : this.starColor(),
+      () => this.toggleStar(),
+    ));
+    items.push(new CenterMenuItem(
+      '浏览器打开', $r('app.media.ic_open_browser'), undefined, () => this.openOriginal(),
+    ));
+    items.push(new CenterMenuItem(
+      '复制链接', $r('app.media.ic_copy_link'), undefined, () => this.copyLink(),
+    ));
+    items.push(new CenterMenuItem(
+      '分享文章', $r('app.media.ic_share'), undefined, () => this.shareArticle(),
+    ));
+    return items;
+  }
+
+  private setMoreMenuVisible(visible: boolean): void {
+    this.getUIContext().animateTo({ duration: 220, curve: Curve.EaseInOut }, () => {
+      this.showMoreMenu = visible;
+    });
+  }
+
   private textColor(): string {
     return themeText(this.themeIndex, this.darkMode);
   }
@@ -855,29 +890,7 @@ export struct ReadingView {
             .height(38)
             .backgroundColor(this.surfaceColor())
             .margin({ left: 8 })
-            .bindMenu([
-              {
-                // Action icon: filled star = collect, outline = uncollect.
-                value: this.isStarred ? '取消收藏' : '标记为收藏',
-                icon: this.isStarred ? $r('app.media.ic_star_outline') : $r('app.media.ic_filter_star'),
-                action: () => this.toggleStar(),
-              },
-              {
-                value: '用浏览器打开',
-                icon: $r('app.media.ic_open_browser'),
-                action: () => this.openOriginal(),
-              },
-              {
-                value: '复制链接',
-                icon: $r('app.media.ic_copy_link'),
-                action: () => this.copyLink(),
-              },
-              {
-                value: '分享',
-                icon: $r('app.media.ic_share'),
-                action: () => this.shareArticle(),
-              },
-            ])
+            .onClick(() => { this.setMoreMenuVisible(true); })
           }
           .width('100%')
         }
@@ -1028,6 +1041,16 @@ export struct ReadingView {
           // 100%x100% on the component itself, its root Column's height('100%')
           // resolves against a content-sized wrapper and the image area
           // collapses / shifts instead of filling the screen.
+          .width('100%')
+          .height('100%')
+      }
+
+      // "More" menu: shared centered popup, above everything else in the reader.
+      if (this.showMoreMenu) {
+        CenterMenuView({
+          items: this.moreMenuItems(),
+          onDismiss: () => { this.setMoreMenuVisible(false); },
+        })
           .width('100%')
           .height('100%')
       }

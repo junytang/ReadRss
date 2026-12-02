@@ -11,6 +11,13 @@ import {
   themePrimary, themeBackground, themeSurface, themeText, themeSecondary,
   themeDivider, DANGER_COLOR,
 } from '../common/ThemePalette';
+import { CenterMenuView, CenterMenuItem } from './CenterMenuView';
+
+/** Which centered popup menu is open on the settings page ('' = none). */
+const MENU_NONE: string = '';
+const MENU_FETCH: string = 'fetch';
+const MENU_KEEP: string = 'keep';
+const MENU_CACHE: string = 'cache';
 
 /** Minimal settings screen covering the preferences that affect the MVP. */
 @Component
@@ -31,6 +38,7 @@ export struct SettingsView {
   @State keepArticleDays: number = 30;
   @State fetchBatchSize: number = 100;
   @State versionLabel: string = 'v1.0.0';
+  @State openMenu: string = MENU_NONE;
 
   private surfaceColor(): string {
     return themeSurface(this.themeIndex, this.darkMode);
@@ -70,71 +78,78 @@ export struct SettingsView {
     }
   }
 
-  private fetchBatchMenu(): Array<MenuElement> {
-    const items: Array<MenuElement> = [];
+  private fetchBatchMenuItems(): CenterMenuItem[] {
+    const items: CenterMenuItem[] = [];
     for (const size of [50, 100, 200, 300, 500]) {
-      items.push({
-        value: `${size}`,
-        action: () => {
-          this.fetchBatchSize = size;
-          settingsStore.setFetchBatchSize(size);
-        },
-      });
+      items.push(new CenterMenuItem(`${size} 条`, undefined, undefined, () => {
+        this.fetchBatchSize = size;
+        settingsStore.setFetchBatchSize(size);
+      }));
     }
     return items;
   }
 
-  private keepDaysMenu(): Array<MenuElement> {
-    const items: Array<MenuElement> = [];
+  private keepDaysMenuItems(): CenterMenuItem[] {
+    const items: CenterMenuItem[] = [];
     const values: number[] = [7, 14, 30, 90];
-    const labels: string[] = ['1周', '2周', '1月', '3月'];
+    const labels: string[] = ['1 周', '2 周', '1 月', '3 月'];
     for (let i: number = 0; i < values.length; i++) {
       const days: number = values[i];
-      items.push({
-        value: labels[i],
-        action: () => {
-          this.keepArticleDays = days;
-          settingsStore.setKeepArticleDays(days);
-        },
-      });
+      items.push(new CenterMenuItem(labels[i], undefined, undefined, () => {
+        this.keepArticleDays = days;
+        settingsStore.setKeepArticleDays(days);
+      }));
     }
     return items;
   }
 
-  private clearCacheMenu(): Array<MenuElement> {
-    const items: Array<MenuElement> = [];
-    items.push({
-      value: '清除本账号全文缓存',
-      action: async () => {
-        await rssRepository.clearFullContentCache();
-        ToastUtil.show(this.getUIContext(), '本账号全文缓存已清除');
-      },
-    });
-    items.push({
-      value: '清除本账号所有文章',
-      action: () => {
-        this.getUIContext().showAlertDialog({
-          message: '清除当前账号的本地文章并重置其同步游标？下次下拉刷新将重新下载该账号的内容。',
-          confirm: {
-            value: '清除',
-            // Destructive action: tint the confirm button like the danger rows.
-            fontColor: DANGER_COLOR,
-            action: async () => {
-              const count: number = await rssRepository.debugClearAllArticles();
-              ToastUtil.show(this.getUIContext(), `已清除本账号 ${count} 篇文章`);
-            },
+  private clearCacheMenuItems(): CenterMenuItem[] {
+    const items: CenterMenuItem[] = [];
+    items.push(new CenterMenuItem('清除本账号全文缓存', undefined, undefined, async () => {
+      await rssRepository.clearFullContentCache();
+      ToastUtil.show(this.getUIContext(), '本账号全文缓存已清除');
+    }));
+    items.push(new CenterMenuItem('清除本账号所有文章', undefined, undefined, () => {
+      this.getUIContext().showAlertDialog({
+        message: '清除当前账号的本地文章并重置其同步游标？下次下拉刷新将重新下载该账号的内容。',
+        confirm: {
+          value: '清除',
+          // Destructive action: tint the confirm button like the danger rows.
+          fontColor: DANGER_COLOR,
+          action: async () => {
+            const count: number = await rssRepository.debugClearAllArticles();
+            ToastUtil.show(this.getUIContext(), `已清除本账号 ${count} 篇文章`);
           },
-        });
-      },
-    });
+        },
+      });
+    }));
     return items;
+  }
+
+  private openMenuItems(): CenterMenuItem[] {
+    if (this.openMenu === MENU_FETCH) {
+      return this.fetchBatchMenuItems();
+    }
+    if (this.openMenu === MENU_KEEP) {
+      return this.keepDaysMenuItems();
+    }
+    if (this.openMenu === MENU_CACHE) {
+      return this.clearCacheMenuItems();
+    }
+    return [];
+  }
+
+  private setMenuVisible(menu: string): void {
+    this.getUIContext().animateTo({ duration: 220, curve: Curve.EaseInOut }, () => {
+      this.openMenu = menu;
+    });
   }
 
   private keepDaysLabel(): string {
-    if (this.keepArticleDays === 7) return '1周';
-    if (this.keepArticleDays === 14) return '2周';
-    if (this.keepArticleDays === 30) return '1月';
-    if (this.keepArticleDays === 90) return '3月';
+    if (this.keepArticleDays === 7) return '1 周';
+    if (this.keepArticleDays === 14) return '2 周';
+    if (this.keepArticleDays === 30) return '1 月';
+    if (this.keepArticleDays === 90) return '3 月';
     return `${this.keepArticleDays}天`;
   }
 
@@ -160,7 +175,8 @@ export struct SettingsView {
 
   build() {
     NavDestination() {
-      Column() {
+      Stack() {
+        Column() {
         Row() {
           Button() {
             Image($r('app.media.ic_back'))
@@ -337,13 +353,13 @@ export struct SettingsView {
                 .layoutWeight(1)
                 .alignItems(HorizontalAlign.Start)
                 Row() {
-                  Text(`${this.fetchBatchSize}`).fontFamily(this.appFont())
+                  Text(`${this.fetchBatchSize} 条`).fontFamily(this.appFont())
                     .fontSize(this.fs(15)).fontColor(this.secondaryColor())
                   Image($r('sys.media.ohos_ic_public_arrow_right'))
                     .width(18).height(18).fillColor(this.secondaryColor()).margin({ left: 4 })
                 }
                 .alignItems(VerticalAlign.Center)
-                .bindMenu(this.fetchBatchMenu(), { placement: Placement.BottomRight })
+                .onClick(() => { this.setMenuVisible(MENU_FETCH); })
               }
               .width('100%')
               .alignItems(VerticalAlign.Center)
@@ -367,7 +383,7 @@ export struct SettingsView {
                     .width(18).height(18).fillColor(this.secondaryColor()).margin({ left: 4 })
                 }
                 .alignItems(VerticalAlign.Center)
-                .bindMenu(this.keepDaysMenu(), { placement: Placement.BottomRight })
+                .onClick(() => { this.setMenuVisible(MENU_KEEP); })
               }
               .width('100%')
               .alignItems(VerticalAlign.Center)
@@ -397,9 +413,9 @@ export struct SettingsView {
               }
               .width('100%')
               .alignItems(VerticalAlign.Center)
-              // Bind to the whole row: an 18px arrow alone is too small a tap
-              // target and made the item appear unresponsive.
-              .bindMenu(this.clearCacheMenu(), { placement: Placement.BottomRight })
+              // The whole row opens the menu: an 18px arrow alone is too small
+              // a tap target and made the item appear unresponsive.
+              .onClick(() => { this.setMenuVisible(MENU_CACHE); })
               .padding({ left: 16, right: 16, top: 14, bottom: 14 })
             }
             .width('100%')
@@ -429,6 +445,18 @@ export struct SettingsView {
       .width('100%')
       .height('100%')
       .backgroundColor(themeBackground(this.themeIndex, this.darkMode))
+
+        if (this.openMenu !== MENU_NONE) {
+          CenterMenuView({
+            items: this.openMenuItems(),
+            onDismiss: () => { this.setMenuVisible(MENU_NONE); },
+          })
+            .width('100%')
+            .height('100%')
+        }
+      }
+      .width('100%')
+      .height('100%')
     }
     .hideTitleBar(true)
     .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])

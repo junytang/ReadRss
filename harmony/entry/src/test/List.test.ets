@@ -28,6 +28,7 @@ import reviewFixesTest from './ReviewFixes.test';
 import firstScreenTest from './FirstScreen.test';
 import themePaletteTest from './ThemePalette.test';
 import htmlTextTest from './HtmlText.test';
+import fullContentPrefetcherTest from './FullContentPrefetcher.test';
 
 export default function testsuite(): void {
   parserTest();
@@ -60,4 +61,5 @@ export default function testsuite(): void {
   firstScreenTest();
   themePaletteTest();
   htmlTextTest();
+  fullContentPrefetcherTest();
 }

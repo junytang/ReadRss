@@ -9,29 +9,35 @@ interface PendingFetch {
 }
 
 /**
- * Sliding-window prefetcher for article full text.
- * Keeps a small buffer of full content ahead of the visible item so tapping an
- * article usually needs no network wait. Each buffered item costs one request
- * to the origin site, so the window is deliberately small: it only has to cover
- * the next few rows the user is likely to tap, not the whole page.
+ * Sliding-window article-BODY prefetcher.
+ *
+ * During scroll it only backfills the SERVER-provided body (one batched request
+ * via rssRepository.ensureArticlesContents) for the rows just below the
+ * viewport, so opening one usually has its body already cached.
+ *
+ * It deliberately does NOT fetch the origin web page or run the DOM extractor
+ * ahead of a tap. That is multi-hundred-KB decode + parse work per row; doing it
+ * for a whole window on every scroll produced one origin request per row and
+ * large transient heap spikes (the shared-heap OOM while scrolling). Full-text
+ * extraction is deferred to ReadingView, which fetches it in the background when
+ * the article is actually opened. This keeps scroll-time requests to a single
+ * batched body call and removes the per-row parse allocation entirely.
  */
 class ReadYouFullContentPrefetcher {
-  /** One extra screen of full text ahead; a big window fired a request per row. */
+  /** One extra screen of bodies ahead; a big window re-queued a request per row. */
   private static readonly BUFFER_MULTIPLIER: number = 1;
   private static readonly DEFAULT_BUFFER: number = 6;
   private static readonly MAX_BUFFER: number = 10;
-  /** Full-content parses are multi-MB string/regex/DOM-tree work on the shared
-   *  JS heap. Android's ReaderWorker caps this work at Semaphore(2); running 3
-   *  concurrent 4 MB page parses on the UI thread drove the shared-heap OOM
-   *  crash while scrolling, so keep the same cap as Android. */
-  private static readonly PARSE_CONCURRENCY: number = 2;
 
   // Cap the tracking sets. They only exist to avoid duplicate fetches; once a
   // user scrolls far, old ids are irrelevant.
   private static readonly MAX_TRACKED: number = 300;
-  // Bound the pending queue so a fast scroll cannot accumulate hundreds of
-  // origin requests for rows the user has already scrolled past.
+  // Bound the pending queue so a fast scroll cannot accumulate requests for
+  // rows the user has already scrolled past.
   private static readonly MAX_PENDING: number = 48;
+
+  /** Ids whose server body has already been requested this session (filled or
+   *  not). Prevents re-queueing the same rows on every Idle/expand. */
   private done: Set<string> = new Set<string>();
   private failed: Set<string> = new Set<string>();
   private inFlight: Set<string> = new Set<string>();
@@ -42,7 +48,7 @@ class ReadYouFullContentPrefetcher {
 
   /** Evict the entries farthest from the current viewport, not the oldest by
    *  insertion order. A pure FIFO eviction dropped still-visible failed ids
-   *  first, so scrolling back re-queued them and re-hit the origin site. */
+   *  first, so scrolling back re-queued them and re-hit the server. */
   private trimTracking(currentIndex: number): void {
     this.evictFarthest(this.done, currentIndex);
     this.evictFarthest(this.failed, currentIndex);
@@ -87,12 +93,18 @@ class ReadYouFullContentPrefetcher {
   }
 
   /**
-   * @param visibleCount number of items currently on screen (from onScrollIndex end - start + 1).
-   *                     When unknown, a default buffer is used until the first scroll event.
+   * Queue the forward window for a body backfill and drain it.
+   * @param articles the (lightweight) list rows.
+   * @param firstVisibleIndex index of the first row on screen.
+   * @param visibleCount rows currently on screen; when unknown a default buffer
+   *                     is used until the first scroll event.
+   * @returns the drain promise so callers/tests can await the batched request.
    */
-  ensureWindow(articles: Article[], firstVisibleIndex: number, visibleCount?: number): void {
+  ensureWindow(
+    articles: Article[], firstVisibleIndex: number, visibleCount?: number
+  ): Promise<void> {
     if (articles.length === 0) {
-      return;
+      return Promise.resolve();
     }
     const buffer: number = visibleCount && visibleCount > 0
       ? Math.min(
@@ -103,7 +115,7 @@ class ReadYouFullContentPrefetcher {
       : ReadYouFullContentPrefetcher.DEFAULT_BUFFER;
     // Only the visible window and the rows just below it. Scanning from index 0
     // made every scroll event re-queue the whole list once old ids had been
-    // evicted from the tracking sets — hundreds of origin requests per scroll.
+    // evicted from the tracking sets — hundreds of requests per scroll.
     const start: number = Math.max(0, firstVisibleIndex);
     const end: number = Math.min(articles.length, start + buffer);
     const newly: PendingFetch[] = [];
@@ -126,7 +138,7 @@ class ReadYouFullContentPrefetcher {
     }
     this.trimTracking(start);
     this.trimPending(start);
-    this.drain();
+    return this.drain();
   }
 
   private async drain(): Promise<void> {
@@ -135,56 +147,34 @@ class ReadYouFullContentPrefetcher {
     }
     this.running = true;
     try {
-      // Batch body backfill first: GReader/Fever can fetch dozens of bodies in
-      // a few requests, while fetchOne's ensureArticleContent would go one per
-      // article. Rows that already have a body are filtered inside; any
-      // failure falls back to the per-article path below.
-      if (this.pending.length > 1) {
-        const ids: string[] = this.pending.map((item: PendingFetch): string => item.id);
+      // Tier-1 only: batch the server-provided body for every queued id in one
+      // call (the service chunks internally). No origin fetch, no DOM parse —
+      // full-text extraction happens in ReadingView when the article is opened.
+      while (this.pending.length > 0) {
+        const ids: string[] = this.pending.splice(0, this.pending.length)
+          .map((item: PendingFetch): string => item.id);
+        for (const id of ids) {
+          this.inFlight.add(id);
+        }
         try {
           await rssRepository.ensureArticlesContents(ids);
+          for (const id of ids) {
+            this.done.add(id);
+          }
         } catch (error) {
-          Logger.warn(`Batch body backfill failed: ${(error as Error).message}`);
+          Logger.warn(`Prefetch body backfill failed: ${(error as Error).message}`);
+          for (const id of ids) {
+            this.failed.add(id);
+            this.lastSeen.delete(id);
+          }
+        } finally {
+          for (const id of ids) {
+            this.inFlight.delete(id);
+          }
         }
-      }
-      while (this.pending.length > 0) {
-        const batch: PendingFetch[] = this.pending.splice(0, ReadYouFullContentPrefetcher.PARSE_CONCURRENCY);
-        const tasks: Array<Promise<void>> = [];
-        for (const item of batch) {
-          this.inFlight.add(item.id);
-          tasks.push(this.fetchOne(item.id));
-        }
-        await Promise.all(tasks);
       }
     } finally {
       this.running = false;
-    }
-  }
-
-  private async fetchOne(id: string): Promise<void> {
-    try {
-      // First make sure the remote body is cached (read-only articles may not have it).
-      let article: Article | undefined = await rssRepository.ensureArticleContent(id);
-      if (article) {
-        // List rows are lightweight (no full text), so pass the loaded article
-        // straight through instead of re-reading it from the database.
-        article = await rssRepository.ensureFullContentFor(article) ?? article;
-      }
-      if (article && article.fullContent.length > 0) {
-        this.done.add(id);
-      } else {
-        // One attempt per id: avoid hammering the origin site on every scroll event.
-        this.failed.add(id);
-      }
-    } catch (error) {
-      Logger.error(`Prefetch full content failed for ${id}: ${(error as Error).message}`);
-      // Without this, lastSeen keeps an entry that trimTracking never visits
-      // (it only evicts ids present in done/failed), so a permanently failing
-      // origin slowly grows the tracking map.
-      this.failed.add(id);
-      this.lastSeen.delete(id);
-    } finally {
-      this.inFlight.delete(id);
     }
   }
 }
