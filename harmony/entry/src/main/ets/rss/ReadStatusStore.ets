@@ -1,7 +1,7 @@
 import { common } from '@kit.AbilityKit';
 import { fileIo as fs } from '@kit.CoreFileKit';
 import { buffer } from '@kit.ArkTS';
-import { rssRepository } from './RssRepository';
+import { StatusCommitter } from './StatusCommitter';
 import { pendingStatusRegistry } from './PendingStatusRegistry';
 import { StatusDiffs, ReadDiff, StarDiff, ReadIdPartition, StarIdPartition, PendingFilterIds } from './StatusDiffs';
 import { Article } from '../model/Models';
@@ -39,6 +39,20 @@ class ReadStatusStore {
   private retryingRemote: boolean = false;
   private cacheDirty: boolean = false;
   private context: common.Context | undefined = undefined;
+  // Injected by RssRepository at construction (breaks the import cycle).
+  private committer: StatusCommitter | undefined = undefined;
+
+  /** Wire the write surface. Called once by the repository singleton. */
+  setCommitter(committer: StatusCommitter): void {
+    this.committer = committer;
+  }
+
+  private writes(): StatusCommitter {
+    if (this.committer === undefined) {
+      throw new Error('ReadStatusStore 未绑定 StatusCommitter');
+    }
+    return this.committer;
+  }
 
   init(context: common.Context): void {
     this.context = context;
@@ -351,25 +365,25 @@ class ReadStatusStore {
       };
       if (read.readIds.length > 0) {
         const ids: string[] = read.readIds;
-        addTask(rssRepository.markReadBatch(ids, true).then((done: string[]) => {
+        addTask(this.writes().markReadBatch(ids, true).then((done: string[]) => {
           this.commitRead(ids, done);
         }));
       }
       if (read.unreadIds.length > 0) {
         const ids: string[] = read.unreadIds;
-        addTask(rssRepository.markReadBatch(ids, false).then((done: string[]) => {
+        addTask(this.writes().markReadBatch(ids, false).then((done: string[]) => {
           this.commitRead(ids, done);
         }));
       }
       if (star.starredIds.length > 0) {
         const ids: string[] = star.starredIds;
-        addTask(rssRepository.markStarredBatch(ids, true).then((done: string[]) => {
+        addTask(this.writes().markStarredBatch(ids, true).then((done: string[]) => {
           this.commitStar(ids, done);
         }));
       }
       if (star.unstarredIds.length > 0) {
         const ids: string[] = star.unstarredIds;
-        addTask(rssRepository.markStarredBatch(ids, false).then((done: string[]) => {
+        addTask(this.writes().markStarredBatch(ids, false).then((done: string[]) => {
           this.commitStar(ids, done);
         }));
       }
@@ -478,22 +492,22 @@ class ReadStatusStore {
       const read: ReadIdPartition = this.remoteReads.readIdsByState();
       const star: StarIdPartition = this.remoteStars.starIdsByState();
       if (read.readIds.length > 0) {
-        const done: string[] = await rssRepository.markReadBatch(read.readIds, true);
+        const done: string[] = await this.writes().markReadBatch(read.readIds, true);
         highest = Math.max(highest, this.remoteReads.resolve(read.readIds, done, ReadStatusStore.MAX_ATTEMPTS));
         for (const id of done) { this.releaseRegistry(id); }
       }
       if (read.unreadIds.length > 0) {
-        const done: string[] = await rssRepository.markReadBatch(read.unreadIds, false);
+        const done: string[] = await this.writes().markReadBatch(read.unreadIds, false);
         highest = Math.max(highest, this.remoteReads.resolve(read.unreadIds, done, ReadStatusStore.MAX_ATTEMPTS));
         for (const id of done) { this.releaseRegistry(id); }
       }
       if (star.starredIds.length > 0) {
-        const done: string[] = await rssRepository.markStarredBatch(star.starredIds, true);
+        const done: string[] = await this.writes().markStarredBatch(star.starredIds, true);
         highest = Math.max(highest, this.remoteStars.resolve(star.starredIds, done, ReadStatusStore.MAX_ATTEMPTS));
         for (const id of done) { this.releaseRegistry(id); }
       }
       if (star.unstarredIds.length > 0) {
-        const done: string[] = await rssRepository.markStarredBatch(star.unstarredIds, false);
+        const done: string[] = await this.writes().markStarredBatch(star.unstarredIds, false);
         highest = Math.max(highest, this.remoteStars.resolve(star.unstarredIds, done, ReadStatusStore.MAX_ATTEMPTS));
         for (const id of done) { this.releaseRegistry(id); }
       }

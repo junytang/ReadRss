@@ -76,7 +76,10 @@ class ReadYouFullContentPrefetcher {
   }
 
   /** Drop queued entries that have scrolled far away, keeping only the ones
-   *  nearest the viewport. inFlight tasks are already running and untouched. */
+   *  nearest the viewport. inFlight tasks are already running and untouched.
+   *  Also drop their lastSeen entries: a pending id that is discarded here
+   *  never reaches done/failed, so otherwise its lastSeen record would leak
+   *  and grow without bound over a long scrolling session. */
   private trimPending(currentIndex: number): void {
     while (this.pending.length > ReadYouFullContentPrefetcher.MAX_PENDING) {
       let worst: number = 0;
@@ -88,7 +91,9 @@ class ReadYouFullContentPrefetcher {
           worst = i;
         }
       }
+      const dropped: PendingFetch = this.pending[worst];
       this.pending.splice(worst, 1);
+      this.lastSeen.delete(dropped.id);
     }
   }
 

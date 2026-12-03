@@ -1,5 +1,5 @@
 import { common, ConfigurationConstant } from '@kit.AbilityKit';
-import { FontManager } from '../common/FontManager';
+import { uiFontSize, uiFont } from '../common/UiKit';
 import { goBack, openFontPicker } from '../common/NavigationService';
 import { settingsStore } from '../data/SettingsStore';
 import {
@@ -12,7 +12,7 @@ import {
 export struct SystemStyleView {
   @StorageProp('fontScale') uiFontScale: number = 1;
   // Scale fixed UI font sizes with the system font size setting.
-  private fs(size: number): number { return size * this.uiFontScale; }
+  private fs(size: number): number { return uiFontSize(size, this.uiFontScale); }
 
   @StorageLink('darkMode') darkMode: boolean = false;
   @StorageProp('themeIndex') themeIndex: number = 0;
@@ -35,8 +35,7 @@ export struct SystemStyleView {
 
   /** UI chrome follows the system-wide font selection. */
   private appFont(): string {
-    return this.fontDataTick >= 0
-      ? FontManager.familyFor(this.fontKeyProp) : 'sans-serif';
+    return uiFont(this.fontDataTick, this.fontKeyProp);
   }
 
   private textColor(): string {

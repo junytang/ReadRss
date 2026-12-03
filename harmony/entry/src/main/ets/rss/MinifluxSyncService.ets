@@ -20,6 +20,7 @@ import { XmlParser } from './XmlParser';
 import { parseEntryPublishedAt } from './EntryPublishedTime';
 import { normalizeFeedText } from '../model/FeedDisplay';
 import { HtmlText } from './HtmlText';
+import { resolveTitle } from './SubscribeSupport';
 
 const DEFAULT_GROUP_TITLE: string = 'Defaults';
 /** Miniflux caps /v1/entries at 1000; 100 keeps responses small and is stable
@@ -80,22 +81,32 @@ export class MinifluxSyncService implements FeedSyncService {
     return categories.length > 0 ? categories[0].id : 0;
   }
 
-  async subscribe(account: Account, url: string): Promise<Feed> {
+  async subscribe(account: Account, url: string, title?: string, groupId?: string): Promise<Feed> {
     const api: MinifluxApi = this.api(account);
-    const categories: MinifluxCategory[] = await api.getCategories();
-    let categoryId: number = this.defaultCategoryId(categories);
-    if (categoryId === 0) {
-      // A real category is required by POST /v1/feeds; only a user-initiated
-      // subscribe may create one (sync itself never mutates the server).
-      categoryId = await api.createCategory(DEFAULT_GROUP_TITLE);
+    let categoryId: number;
+    if (groupId !== undefined && groupId.length > 0) {
+      categoryId = this.remoteNumber(groupId);
+    } else {
+      const categories: MinifluxCategory[] = await api.getCategories();
+      categoryId = this.defaultCategoryId(categories);
+      if (categoryId === 0) {
+        // A real category is required by POST /v1/feeds; only a user-initiated
+        // subscribe may create one (sync itself never mutates the server).
+        categoryId = await api.createCategory(DEFAULT_GROUP_TITLE);
+      }
     }
     const remoteFeedId: number = await api.createFeed(url, categoryId);
-    const groupId: string = dbId(account.id, String(categoryId));
+    // Miniflux's createFeed takes no title; rename in a second request when
+    // the user provided one (or leave the server-discovered name alone).
+    const finalTitle: string = resolveTitle(title, url);
+    if (finalTitle !== url) {
+      await api.updateFeed(remoteFeedId, finalTitle);
+    }
     const feed: Feed = {
       id: dbId(account.id, String(remoteFeedId)),
-      title: url,
+      title: finalTitle,
       url: url,
-      groupId: groupId,
+      groupId: dbId(account.id, String(categoryId)),
       iconUrl: '',
       sortOrder: 0,
       unreadCount: 0,
@@ -105,7 +116,7 @@ export class MinifluxSyncService implements FeedSyncService {
     return feed;
   }
 
-  async addGroup(account: Account, name: string): Promise<FeedGroup> {
+  async addGroup(account: Account, name: string, destFeed?: Feed): Promise<FeedGroup> {
     const id: number = await this.api(account).createCategory(name);
     const group: FeedGroup = { id: dbId(account.id, String(id)), name: name, sortOrder: 0 };
     await database.upsertGroup(group, account.id);
@@ -125,6 +136,22 @@ export class MinifluxSyncService implements FeedSyncService {
   async moveFeed(account: Account, originGroupId: string, feed: Feed): Promise<void> {
     await this.api(account).updateFeed(this.remoteNumber(feed.id), undefined, this.remoteNumber(feed.groupId));
     await database.upsertFeed(feed, account.id);
+  }
+
+  /** Rename + move in ONE PUT /v1/feeds/{id} (title + category_id together),
+   *  instead of two round trips. `feed` is not mutated until the server accepts. */
+  async updateFeed(
+    account: Account, feed: Feed, newTitle: string, newGroupId: string
+  ): Promise<void> {
+    await this.api(account).updateFeed(
+      this.remoteNumber(feed.id), newTitle, this.remoteNumber(newGroupId)
+    );
+    const updated: Feed = {
+      id: feed.id, title: newTitle, url: feed.url, groupId: newGroupId,
+      iconUrl: feed.iconUrl, sortOrder: feed.sortOrder,
+      unreadCount: feed.unreadCount, starredCount: feed.starredCount,
+    };
+    await database.upsertFeed(updated, account.id);
   }
 
   async deleteGroup(account: Account, group: FeedGroup): Promise<void> {
@@ -646,9 +673,22 @@ export class MinifluxSyncService implements FeedSyncService {
     const feeds: Feed[] = (await database.listFeeds(account.id)).filter(
       (feed: Feed): boolean => feed.groupId === groupId
     );
+    // Aggregate every feed's ids first, then a single markRead (internally
+    // chunked to WRITE_CHUNK_SIZE). The old per-feed loop issued one
+    // updateEntries PUT per feed — N round trips for one "mark group read".
+    const ids: string[] = [];
     for (const feed of feeds) {
-      await this.markReadFeed(account, feed.id, read, before);
+      const feedIds: string[] = await database.listArticleIds(
+        account.id, 'all', feed.id, undefined, before
+      );
+      for (const id of feedIds) {
+        ids.push(id);
+      }
     }
+    if (ids.length === 0) {
+      return;
+    }
+    await this.markRead(account, ids, read, before);
   }
 
   async markReadFeed(

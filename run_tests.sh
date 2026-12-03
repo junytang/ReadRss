@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Unified test runner for ReadRss HarmonyOS port.
-# Runs ArkTS unit tests (via hvigor) and the full-text extraction fixture cases
-# (verify.py), which exercise the Python reference of HtmlDom/FullContentFetcher.
+# Runs ArkTS unit tests (via hvigor), the full-text extraction fixture cases
+# (verify.py), and the list notification discipline guard
+# (list_notifications.py, source-scan architecture test for the LazyForEach
+# notification wiring that Hypium cannot reach inside @Component structs).
 set -u
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
@@ -14,7 +16,7 @@ HVIGOR="$DEVECO/tools/hvigor/bin/hvigorw.js"
 
 FAIL=0
 
-echo "========== [1/2] ArkTS unit tests =========="
+echo "========== [1/3] ArkTS unit tests =========="
 if [ ! -x "$NODE" ]; then
   echo "SKIP: DevEco node not found at $NODE"
   FAIL=1
@@ -40,11 +42,20 @@ else
 fi
 
 echo ""
-echo "========== [2/2] Full-text extraction fixtures (verify.py) =========="
+echo "========== [2/3] Full-text extraction fixtures (verify.py) =========="
 if ! command -v python3 >/dev/null 2>&1; then
   echo "SKIP: python3 not found"
 else
   (cd "$ROOT/testcases" && python3 verify.py)
+  [ $? -ne 0 ] && FAIL=1
+fi
+
+echo ""
+echo "========== [3/3] List notification discipline (list_notifications.py) =========="
+if ! command -v python3 >/dev/null 2>&1; then
+  echo "SKIP: python3 not found"
+else
+  (cd "$ROOT/testcases" && python3 list_notifications.py)
   [ $? -ne 0 ] && FAIL=1
 fi
 

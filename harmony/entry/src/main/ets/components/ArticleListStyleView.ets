@@ -1,4 +1,4 @@
-import { FontManager } from '../common/FontManager';
+import { uiFontSize, uiFont } from '../common/UiKit';
 import { goBack, openFontPicker } from '../common/NavigationService';
 import { settingsStore } from '../data/SettingsStore';
 import { Article } from '../model/Models';
@@ -23,7 +23,7 @@ export struct ArticleListStyleView {
   @StorageProp('systemFontFamily') systemFontFamily: string = 'sans-serif';
   @StorageProp('fontScale') fontScale: number = 1;
   // Scale fixed UI font sizes with the system font size setting.
-  private fs(size: number): number { return size * this.fontScale; }
+  private fs(size: number): number { return uiFontSize(size, this.fontScale); }
   @StorageProp('articleFontFamily') @Watch('onFontChanged') fontKeyProp: string = 'sans-serif';
   // Read from the same AppStorage keys as the real article rows, so the preview
   // can never drift from what the list actually renders.
@@ -60,8 +60,7 @@ export struct ArticleListStyleView {
 
   /** UI chrome follows the system-wide font selection. */
   private appFont(): string {
-    return this.fontDataTick >= 0
-      ? FontManager.familyFor(this.systemFontFamily) : 'sans-serif';
+    return uiFont(this.fontDataTick, this.systemFontFamily);
   }
 
   private fontLabel(): string {

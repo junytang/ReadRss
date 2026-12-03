@@ -1,5 +1,5 @@
-import { FontManager } from '../common/FontManager';
-import { themeSurface, themeText, SCRIM_COLOR } from '../common/ThemePalette';
+import { uiFontSize, uiFont } from '../common/UiKit';
+import { themeSecondary, themeSurface, themeText, SCRIM_COLOR } from '../common/ThemePalette';
 
 /** One row of the centered popup menu. `icon`/`iconColor` are optional; rows
  *  without an icon render as a centred text-only row. */
@@ -29,6 +29,8 @@ export class CenterMenuItem {
  *  the exit transition runs. Row taps call onDismiss() first, then action(). */
 @Component
 export struct CenterMenuView {
+  /** Optional non-interactive header shown above the rows ('' = none). */
+  title: string = '';
   items: CenterMenuItem[] = [];
   onDismiss: () => void = () => {};
   @StorageLink('darkMode') darkMode: boolean = false;
@@ -38,12 +40,10 @@ export struct CenterMenuView {
   @StorageProp('topInset') topInset: number = 0;
   @StorageProp('fontScale') fontScale: number = 1;
 
-  private fs(size: number): number { return size * this.fontScale; }
+  private fs(size: number): number { return uiFontSize(size, this.fontScale); }
 
   private appFont(): string {
-    // Reading the tick here makes font changes trigger a component rebuild.
-    return this.fontDataTick >= 0
-      ? FontManager.familyFor(this.systemFontFamily) : 'sans-serif';
+    return uiFont(this.fontDataTick, this.systemFontFamily);
   }
 
   private surfaceColor(): string {
@@ -52,6 +52,10 @@ export struct CenterMenuView {
 
   private textColor(): string {
     return themeText(this.themeIndex, this.darkMode);
+  }
+
+  private secondaryColor(): string {
+    return themeSecondary(this.themeIndex, this.darkMode);
   }
 
   build() {
@@ -65,6 +69,11 @@ export struct CenterMenuView {
         .onClick(() => { this.onDismiss(); })
 
       Column() {
+        if (this.title.length > 0) {
+          Text(this.title).fontFamily(this.appFont())
+            .fontSize(this.fs(15)).fontColor(this.secondaryColor())
+            .padding({ top: 12, bottom: 4 })
+        }
         ForEach(this.items, (item: CenterMenuItem) => {
           Row({ space: 10 }) {
             if (item.icon !== undefined) {

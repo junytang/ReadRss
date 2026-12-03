@@ -3,13 +3,13 @@ import { rssRepository } from '../rss/RssRepository';
 import {
   goBack, openAccounts, openArticleListStyle, openReaderStyle, openSystemStyle,
 } from '../common/NavigationService';
-import { FontManager } from '../common/FontManager';
+import { uiFontSize, uiFont } from '../common/UiKit';
 import { bundleManager } from '@kit.AbilityKit';
 import { Logger } from '../common/Logger';
 import { ToastUtil } from '../common/ToastUtil';
 import {
   themePrimary, themeBackground, themeSurface, themeText, themeSecondary,
-  themeDivider, DANGER_COLOR,
+  themeDivider, DANGER_COLOR, SCRIM_COLOR,
 } from '../common/ThemePalette';
 import { CenterMenuView, CenterMenuItem } from './CenterMenuView';
 
@@ -24,7 +24,7 @@ const MENU_CACHE: string = 'cache';
 export struct SettingsView {
   @StorageProp('fontScale') uiFontScale: number = 1;
   // Scale fixed UI font sizes with the system font size setting.
-  private fs(size: number): number { return size * this.uiFontScale; }
+  private fs(size: number): number { return uiFontSize(size, this.uiFontScale); }
 
   @StorageLink('darkMode') darkMode: boolean = false;
   @StorageProp('themeIndex') themeIndex: number = 0;
@@ -39,6 +39,7 @@ export struct SettingsView {
   @State fetchBatchSize: number = 100;
   @State versionLabel: string = 'v1.0.0';
   @State openMenu: string = MENU_NONE;
+  @State confirmingClearArticles: boolean = false;
 
   private surfaceColor(): string {
     return themeSurface(this.themeIndex, this.darkMode);
@@ -110,20 +111,28 @@ export struct SettingsView {
       ToastUtil.show(this.getUIContext(), '本账号全文缓存已清除');
     }));
     items.push(new CenterMenuItem('清除本账号所有文章', undefined, undefined, () => {
-      this.getUIContext().showAlertDialog({
-        message: '清除当前账号的本地文章并重置其同步游标？下次下拉刷新将重新下载该账号的内容。',
-        confirm: {
-          value: '清除',
-          // Destructive action: tint the confirm button like the danger rows.
-          fontColor: DANGER_COLOR,
-          action: async () => {
-            const count: number = await rssRepository.debugClearAllArticles();
-            ToastUtil.show(this.getUIContext(), `已清除本账号 ${count} 篇文章`);
-          },
-        },
-      });
+      // Destructive: ask for the in-app second confirmation first (the system
+      // showAlertDialog used here did not follow appFont/font scaling).
+      this.setConfirmingClearArticles(true);
     }));
     return items;
+  }
+
+  /** Mount/unmount the clear-articles confirmation inside animateTo so the
+   *  layer's .transition() runs for BOTH enter and exit. */
+  private setConfirmingClearArticles(visible: boolean): void {
+    this.getUIContext().animateTo({ duration: 220, curve: Curve.EaseInOut }, () => {
+      this.confirmingClearArticles = visible;
+    });
+  }
+
+  private async doClearArticles(): Promise<void> {
+    try {
+      const count: number = await rssRepository.debugClearAllArticles();
+      ToastUtil.show(this.getUIContext(), `已清除本账号 ${count} 篇文章`);
+    } catch (error) {
+      ToastUtil.show(this.getUIContext(), (error as Error).message);
+    }
   }
 
   private openMenuItems(): CenterMenuItem[] {
@@ -155,9 +164,7 @@ export struct SettingsView {
 
 
   private appFont(): string {
-    // Reading the tick here makes font changes trigger a component rebuild.
-    return this.fontDataTick >= 0
-      ? FontManager.familyFor(this.systemFontFamily) : 'sans-serif';
+    return uiFont(this.fontDataTick, this.systemFontFamily);
   }
 
   /** Thin divider between items inside a grouped settings card. */
@@ -171,6 +178,50 @@ export struct SettingsView {
     }
     .width('100%')
     .padding({ left: 16 })
+  }
+
+  /** In-app second confirmation for "清除本账号所有文章" — same layout as the
+   *  FeedEditDialog unsubscribe confirm and the AccountsView delete confirm:
+   *  scrim + 82% card + -topInset/2 + 220ms, appFont/fs everywhere, the
+   *  destructive action tinted DANGER_COLOR. */
+  @Builder
+  confirmClearArticlesCard(): void {
+    Column() {
+      Text('清除所有文章').fontFamily(this.appFont())
+        .fontSize(this.fs(18))
+        .fontWeight(FontWeight.Medium)
+        .fontColor(this.textColor())
+      Text('清除当前账号的本地文章并重置其同步游标？下次下拉刷新将重新下载该账号的内容。')
+        .fontFamily(this.appFont())
+        .fontSize(this.fs(14))
+        .fontColor(this.secondaryColor())
+        .margin({ top: 12 })
+      Row() {
+        Text('取消').fontFamily(this.appFont())
+          .fontSize(this.fs(15))
+          .fontColor(this.secondaryColor())
+          .layoutWeight(1)
+          .textAlign(TextAlign.Center)
+          .onClick(() => { this.setConfirmingClearArticles(false); })
+        Text('清除').fontFamily(this.appFont())
+          .fontSize(this.fs(15))
+          .fontColor(DANGER_COLOR)
+          .layoutWeight(1)
+          .textAlign(TextAlign.Center)
+          .onClick(() => {
+            this.setConfirmingClearArticles(false);
+            this.doClearArticles();
+          })
+      }
+      .width('100%')
+      .margin({ top: 24 })
+    }
+    .width('82%')
+    .padding(24)
+    .backgroundColor(this.surfaceColor())
+    .borderRadius(16)
+    .offset({ y: -this.topInset / 2 })
+    .transition(TransitionEffect.OPACITY.combine(TransitionEffect.scale({ x: 0.92, y: 0.92 })))
   }
 
   build() {
@@ -453,6 +504,19 @@ export struct SettingsView {
           })
             .width('100%')
             .height('100%')
+        }
+
+        // Declared after the menu overlay so the confirmation stays on top.
+        if (this.confirmingClearArticles) {
+          Column()
+            .width('100%')
+            .height('100%')
+            .backgroundColor(SCRIM_COLOR)
+            .transition(TransitionEffect.OPACITY)
+            .animation({ duration: 220, curve: Curve.EaseInOut })
+            .onClick(() => { this.setConfirmingClearArticles(false); })
+
+          this.confirmClearArticlesCard()
         }
       }
       .width('100%')

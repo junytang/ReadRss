@@ -7,12 +7,21 @@ import { syncServiceFor } from './SyncServiceFactory';
 import { Logger } from '../common/Logger';
 import { FullContentFetcher, FULL_CONTENT_VERSION_MARKER } from './FullContentFetcher';
 import { readStatusStore } from './ReadStatusStore';
+import { StatusCommitter } from './StatusCommitter';
 import { articleBodyInFlight, fullContentInFlight } from './SyncRuntime';
 import { notifySyncFinal } from './SyncProgress';
 import { bumpTick } from '../common/AppTicks';
 
 /** Facade used by the UI; always operates on the active account. */
-class FeedRepository {
+class FeedRepository implements StatusCommitter {
+
+  constructor() {
+    // Break the ReadStatusStore ↔ RssRepository import cycle: inject the write
+    // surface so the store depends on the StatusCommitter interface, not on
+    // this singleton. Module load order guarantees the store singleton exists
+    // before this constructor runs (ReadStatusStore no longer imports us).
+    readStatusStore.setCommitter(this);
+  }
 
   async activeAccount(): Promise<Account> {
     const account: Account | undefined = await accountRepository.active();
@@ -335,13 +344,16 @@ class FeedRepository {
     }
   }
 
-  async subscribe(url: string): Promise<Feed> {
+  /** Subscribe to `url` under the active account. `title` overrides the
+   *  discovered feed name; `groupId` places the feed in a chosen group (both
+   *  optional — protocol defaults apply). Every protocol implements this. */
+  async subscribe(url: string, title?: string, groupId?: string): Promise<Feed> {
     const account: Account = await this.activeAccount();
     const service: FeedSyncService = syncServiceFor(account);
     if (!service.canAddSubscription) {
       throw new Error('Unsupported');
     }
-    return service.subscribe(account, url);
+    return service.subscribe(account, url, title, groupId);
   }
 
   async removeFeed(id: string): Promise<void> {
@@ -351,6 +363,77 @@ class FeedRepository {
       throw new Error('Unsupported');
     }
     await service.deleteFeed(account, id);
+  }
+
+  /** Rename and/or move a feed. When the protocol can do both in one request
+   *  (Miniflux) that path is used; otherwise rename then move. The stored row
+   *  is never mutated until the server accepts (a failed call leaves it clean). */
+  async updateFeed(feedId: string, title: string, groupId: string): Promise<void> {
+    const account: Account = await this.activeAccount();
+    const service: FeedSyncService = syncServiceFor(account);
+    if (!service.canUpdateSubscription) {
+      throw new Error('当前账号协议不支持编辑订阅源');
+    }
+    const feed: Feed | undefined = await database.getFeedById(feedId);
+    if (!feed) {
+      throw new Error('订阅源不存在');
+    }
+    const trimmedTitle: string = title.trim();
+    if (trimmedTitle.length === 0) {
+      throw new Error('名称不能为空');
+    }
+    const originGroupId: string = feed.groupId;
+    const rename: boolean = trimmedTitle !== feed.title;
+    const move: boolean = groupId !== originGroupId;
+    if (!rename && !move) {
+      return;
+    }
+    // Atomic path (single request): the service builds the updated row itself.
+    if (service.updateFeed !== undefined) {
+      await service.updateFeed(account, feed, trimmedTitle, groupId);
+      return;
+    }
+    // Generic two-step: operate on explicit copies so `feed` stays pristine.
+    let working: Feed = this.editedFeed(feed, trimmedTitle, originGroupId);
+    if (rename) {
+      if (service.renameFeed === undefined) {
+        throw new Error('当前账号协议不支持重命名');
+      }
+      await service.renameFeed(account, working);
+    }
+    if (move) {
+      if (service.moveFeed === undefined) {
+        throw new Error('当前账号协议不支持移动分组');
+      }
+      working = this.editedFeed(feed, trimmedTitle, groupId);
+      await service.moveFeed(account, originGroupId, working);
+    }
+  }
+
+  /** Explicit copy of a feed row with edited title/group (ArkTS-safe, no spread). */
+  private editedFeed(feed: Feed, title: string, groupId: string): Feed {
+    return {
+      id: feed.id, title: title, url: feed.url, groupId: groupId,
+      iconUrl: feed.iconUrl, sortOrder: feed.sortOrder,
+      unreadCount: feed.unreadCount, starredCount: feed.starredCount,
+    };
+  }
+
+  /** Create a group on the server (local protocol: DB-only) and return it.
+   *  The caller then moves feeds into it via updateFeed. Read-only protocols
+   *  (Fever) reject this, mirroring Android's addGroup flow. `destFeed` is the
+   *  feed being edited — GReader builds the request from it. */
+  async addGroup(name: string, destFeed?: Feed): Promise<FeedGroup> {
+    const account: Account = await this.activeAccount();
+    const service: FeedSyncService = syncServiceFor(account);
+    const trimmed: string = name.trim();
+    if (trimmed.length === 0) {
+      throw new Error('名称不能为空');
+    }
+    if (service.addGroup === undefined) {
+      throw new Error('当前账号协议不支持新建分组');
+    }
+    return await service.addGroup(account, trimmed, destFeed);
   }
 
   async markRead(id: string, read: boolean, before?: number): Promise<string[]> {

@@ -1,6 +1,6 @@
 import { Article } from '../model/Models';
 import { DESC_LONG, DESC_NONE, DESC_SHORT } from '../common/Constants';
-import { FontManager } from '../common/FontManager';
+import { uiFontSize, uiFont } from '../common/UiKit';
 import {
   themeStar, themeText, themeSecondary, themeReadText, themeSurface,
 } from '../common/ThemePalette';
@@ -40,16 +40,14 @@ export struct ArticleRowView {
   @StorageProp('showFeedName') showFeedName: boolean = true;
   @StorageProp('showArticleImage') showArticleImage: boolean = true;
 
-  private fs(size: number): number { return size * this.fontScale; }
+  private fs(size: number): number { return uiFontSize(size, this.fontScale); }
 
   private listFont(): string {
-    return this.fontDataTick >= 0
-      ? FontManager.familyFor(this.articleFontFamily) : 'sans-serif';
+    return uiFont(this.fontDataTick, this.articleFontFamily);
   }
 
   private appFont(): string {
-    return this.fontDataTick >= 0
-      ? FontManager.familyFor(this.systemFontFamily) : 'sans-serif';
+    return uiFont(this.fontDataTick, this.systemFontFamily);
   }
 
   private textColor(): string { return themeText(this.themeIndex, this.darkMode); }
@@ -57,6 +55,14 @@ export struct ArticleRowView {
   private readColor(): string { return themeReadText(this.themeIndex, this.darkMode); }
   private surfaceColor(): string { return themeSurface(this.themeIndex, this.darkMode); }
   private starColor(): string { return themeStar(this.themeIndex, this.darkMode); }
+
+  // Cache-miss icons fall back to the raw network URL; syncLoad(true) on a
+  // network source makes ArkUI download it synchronously on the main thread
+  // during list layout, which freezes the app when the server is slow or
+  // unreachable (APP_INPUT_BLOCK). Only local file/data sources may sync-load.
+  private isRemoteIconSrc(): boolean {
+    return this.feedIconSrc.startsWith('http://') || this.feedIconSrc.startsWith('https://');
+  }
 
   private formatDate(timestamp: number): string {
     if (timestamp <= 0) {
@@ -125,7 +131,9 @@ export struct ArticleRowView {
         if (this.showFeedIcon) {
           if (this.feedIconSrc.length > 0) {
             Image(this.feedIconSrc)
-              .width(14).height(14).borderRadius(3).syncLoad(true).margin({ right: 4 })
+              .width(14).height(14).borderRadius(3)
+              .syncLoad(!this.isRemoteIconSrc())
+              .margin({ right: 4 })
           } else {
             Image($r('app.media.app_icon'))
               .width(14).height(14).borderRadius(3).syncLoad(true).margin({ right: 4 })

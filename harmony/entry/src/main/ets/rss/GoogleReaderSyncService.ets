@@ -38,6 +38,7 @@ import {
 import { gReaderPublishedAt } from './EntryPublishedTime';
 import { normalizeFeedText } from '../model/FeedDisplay';
 import { HtmlText } from './HtmlText';
+import { resolveTitle, resolveGroupId } from './SubscribeSupport';
 
 const READING_LIST_STREAM: string = 'user/-/state/com.google/reading-list';
 const READ_TAG: string = 'user/-/state/com.google/read';
@@ -88,37 +89,56 @@ export class GoogleReaderSyncService implements FeedSyncService {
     // Each sync creates a fresh API instance in this port.
   }
 
-  async subscribe(account: Account, rawUrl: string): Promise<Feed> {
+  async subscribe(account: Account, rawUrl: string, title?: string, groupId?: string): Promise<Feed> {
     const api: GoogleReaderApi = this.api(account);
     const added: QuickAddDto = await api.quickAdd(rawUrl);
     if (!added.streamId) {
       throw new Error('无法订阅该地址');
     }
     const id: string = feedIdFromStreamId(added.streamId);
-    const title: string = added.streamName && added.streamName.trim().length > 0
+    const discoveredTitle: string = added.streamName && added.streamName.trim().length > 0
       ? added.streamName
       : id;
-    const groupId: string = dbId(account.id, DEFAULT_GROUP_SUFFIX);
+    const finalTitle: string = resolveTitle(title, discoveredTitle);
+    const finalGroupId: string = resolveGroupId(
+      groupId, dbId(account.id, DEFAULT_GROUP_SUFFIX)
+    );
     const feed: Feed = {
       id: dbId(account.id, id),
-      title: title,
+      title: finalTitle,
       url: rawUrl,
-      groupId: groupId,
+      groupId: finalGroupId,
       iconUrl: '',
       sortOrder: Date.now(),
       unreadCount: 0,
       starredCount: 0,
     };
-    await api.subscriptionEdit('edit', added.streamId, categoryStreamId(remoteId(groupId)), '', title);
+    await api.subscriptionEdit('edit', added.streamId, categoryStreamId(remoteId(finalGroupId)), '', finalTitle);
     await database.upsertFeed(feed, account.id);
     return feed;
   }
 
-  async addGroup(account: Account, newGroupName: string): Promise<FeedGroup> {
+  async addGroup(account: Account, newGroupName: string, destFeed?: Feed): Promise<FeedGroup> {
     const api: GoogleReaderApi = this.api(account);
-    const groupId: string = dbId(account.id, categoryStreamId(newGroupName));
+    // Plain name as the remote id — the same format sync uses when it stores
+    // categories (categoryIdFromStreamId). Storing the full stream id here
+    // made the follow-up moveFeed apply categoryStreamId twice, creating a
+    // server category literally named "user/-/label/xxx".
+    const groupId: string = dbId(account.id, newGroupName);
     const group: FeedGroup = { id: groupId, name: newGroupName, sortOrder: Date.now() };
-    await api.subscriptionEdit('edit', '', categoryStreamId(newGroupName), '', '');
+    // GReader has no "create category" endpoint: creating a label is a
+    // subscription/edit on the destination feed (Android parity). Without a
+    // feed the request is skipped — the label materializes server-side on
+    // first assignment anyway.
+    if (destFeed) {
+      await api.subscriptionEdit(
+        'edit',
+        feedStreamId(remoteId(destFeed.id)),
+        categoryStreamId(newGroupName),
+        '',
+        ''
+      );
+    }
     await database.upsertGroup(group, account.id);
     return group;
   }

@@ -1,5 +1,6 @@
 import { common } from '@kit.AbilityKit';
 import { FontManager } from '../common/FontManager';
+import { uiFontSize, uiFont } from '../common/UiKit';
 import { goBack } from '../common/NavigationService';
 import { settingsStore } from '../data/SettingsStore';
 import { bumpTick } from '../common/AppTicks';
@@ -21,7 +22,7 @@ const SYSTEM_FONTS: SystemFontOption[] = [
 export struct FontPickerView {
   @StorageProp('fontScale') uiFontScale: number = 1;
   // Scale fixed UI font sizes with the system font size setting.
-  private fs(size: number): number { return size * this.uiFontScale; }
+  private fs(size: number): number { return uiFontSize(size, this.uiFontScale); }
 
   @Prop target: string = 'article';
   @StorageLink('darkMode') darkMode: boolean = false;
@@ -97,8 +98,7 @@ export struct FontPickerView {
 
   /** UI chrome follows the system-wide font selection. */
   private appFont(): string {
-    return this.fontDataTick >= 0
-      ? FontManager.familyFor(this.systemFontFamily) : 'sans-serif';
+    return uiFont(this.fontDataTick, this.systemFontFamily);
   }
 
   private textColor(): string {

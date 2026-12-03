@@ -1,7 +1,7 @@
 import { Account, accountTypeName } from '../account/AccountModels';
 import { accountRepository } from '../account/AccountRepository';
 import { goBack, openAccountEditor } from '../common/NavigationService';
-import { FontManager } from '../common/FontManager';
+import { uiFontSize, uiFont } from '../common/UiKit';
 import { ToastUtil } from '../common/ToastUtil';
 import { bumpTick } from '../common/AppTicks';
 import { clearSyncCachesForAccount } from '../rss/SyncServiceFactory';
@@ -15,7 +15,7 @@ import {
 export struct AccountsView {
   @StorageProp('fontScale') uiFontScale: number = 1;
   // Scale fixed UI font sizes with the system font size setting.
-  private fs(size: number): number { return size * this.uiFontScale; }
+  private fs(size: number): number { return uiFontSize(size, this.uiFontScale); }
 
   @StorageLink('darkMode') darkMode: boolean = false;
   @StorageProp('themeIndex') themeIndex: number = 0;
@@ -86,9 +86,7 @@ export struct AccountsView {
 
 
   private appFont(): string {
-    // Reading the tick here makes font changes trigger a component rebuild.
-    return this.fontDataTick >= 0
-      ? FontManager.familyFor(this.systemFontFamily) : 'sans-serif';
+    return uiFont(this.fontDataTick, this.systemFontFamily);
   }
 
   build() {

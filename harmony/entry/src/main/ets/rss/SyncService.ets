@@ -41,7 +41,11 @@ export interface FeedSyncService {
   readonly canUpdateSubscription: boolean;
 
   sync(account: Account): Promise<SyncResult>;
-  subscribe(account: Account, url: string): Promise<Feed>;
+  /** Subscribe to a feed. `title` overrides the discovered feed title when
+   *  non-empty; `groupId` places the feed in a chosen group (both optional —
+   *  the service falls back to its protocol default). All protocols implement
+   *  this; Fever (read-only protocol) does a local fetch+parse. */
+  subscribe(account: Account, url: string, title?: string, groupId?: string): Promise<Feed>;
   markRead(account: Account, articleIds: string[], read: boolean, before?: number): Promise<string[]>;
   /** Protocol-level bulk mark for a whole feed/group/all scope. When present,
    *  markAllRead() uses it instead of one request per article id. */
@@ -64,10 +68,19 @@ export interface FeedSyncService {
    *  the prefetcher can fill dozens of bodies in one request; everyone else
    *  leaves it undefined and callers fall back to per-article fetchContent. */
   fetchContents?(account: Account, ids: string[]): Promise<Map<string, string>>;
-  addGroup?(account: Account, name: string): Promise<FeedGroup>;
+  /** Create a group. `destFeed` is the feed being edited when the call comes
+   *  from the feed-options dialog; GReader expresses "create category" as a
+   *  subscription/edit on that feed, so the param is required there to avoid
+   *  an empty `s` (HTTP 400). Android's addGroup(destFeed, name) parity. */
+  addGroup?(account: Account, name: string, destFeed?: Feed): Promise<FeedGroup>;
   renameGroup?(account: Account, group: FeedGroup): Promise<void>;
   renameFeed?(account: Account, feed: Feed): Promise<void>;
   moveFeed?(account: Account, originGroupId: string, feed: Feed): Promise<void>;
+  /** Atomic rename+move in a single server request. When present the facade
+   *  uses this instead of separate renameFeed/moveFeed calls (Miniflux can
+   *  send title + category_id in one PUT). `feed` is the stored row; the
+   *  new values are passed explicitly so a failure never mutates it. */
+  updateFeed?(account: Account, feed: Feed, newTitle: string, newGroupId: string): Promise<void>;
   deleteGroup?(account: Account, group: FeedGroup): Promise<void>;
   validCredentials(account: Account): Promise<boolean>;
   clearAuthorization(): void;

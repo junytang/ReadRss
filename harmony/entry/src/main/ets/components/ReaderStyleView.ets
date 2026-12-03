@@ -1,6 +1,7 @@
 import { webview } from '@kit.ArkWeb';
 import { buffer } from '@kit.ArkTS';
 import { FontManager } from '../common/FontManager';
+import { uiFontSize, uiFont } from '../common/UiKit';
 import { goBack, openFontPicker } from '../common/NavigationService';
 import { settingsStore } from '../data/SettingsStore';
 import { HtmlBuilder } from '../rss/HtmlBuilder';
@@ -23,7 +24,7 @@ import {
 export struct ReaderStyleView {
   @StorageProp('fontScale') uiFontScale: number = 1;
   // Scale fixed UI font sizes with the system font size setting.
-  private fs(size: number): number { return size * this.uiFontScale; }
+  private fs(size: number): number { return uiFontSize(size, this.uiFontScale); }
 
   @StorageLink('darkMode') @Watch('onPreviewChanged') darkMode: boolean = false;
   @StorageProp('themeIndex') @Watch('onPreviewChanged') themeIndex: number = 0;
@@ -90,8 +91,7 @@ export struct ReaderStyleView {
 
   /** UI chrome follows the system-wide font selection. */
   private appFont(): string {
-    return this.fontDataTick >= 0
-      ? FontManager.familyFor(this.systemFontFamily) : 'sans-serif';
+    return uiFont(this.fontDataTick, this.systemFontFamily);
   }
 
   private fontLabel(): string {

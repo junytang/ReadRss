@@ -1,14 +1,16 @@
-import { http } from '@kit.NetworkKit';
 import { Account, dbId } from '../account/AccountModels';
 import { database } from '../data/Database';
 import { settingsStore } from '../data/SettingsStore';
-import { Article, Feed } from '../model/Models';
+import { Article, Feed, FeedGroup } from '../model/Models';
 import { beginSync, notifySyncBatch, notifyContentReady } from './SyncProgress';
 import { ParsedFeed, RssParser } from './RssParser';
 import { FeedSyncService, SyncResult } from './SyncService';
 import { Logger } from '../common/Logger';
 import { forEachLimited, SYNC_CONCURRENCY } from './SyncRuntime';
 import { normalizeFeedText } from '../model/FeedDisplay';
+import {
+  normalizeFeedUrl, fetchFeedText, resolveTitle, resolveGroupId,
+} from './SubscribeSupport';
 
 /** Direct RSS/Atom fetching. Equivalent to Android's LocalRssService. */
 export class LocalSyncService implements FeedSyncService {
@@ -20,41 +22,13 @@ export class LocalSyncService implements FeedSyncService {
 
   private parser: RssParser = new RssParser();
 
-  async fetch(url: string): Promise<string> {
-    const request: http.HttpRequest = http.createHttp();
-    try {
-      const response: http.HttpResponse = await request.request(url, {
-        method: http.RequestMethod.GET,
-        expectDataType: http.HttpDataType.STRING,
-        connectTimeout: 15000,
-        readTimeout: 15000,
-        header: {
-          'User-Agent': 'ReadYou-Harmony/0.1 (+RSS reader)',
-          'Accept': 'application/rss+xml, application/atom+xml, application/xml, text/xml, */*',
-        },
-      });
-      if (response.responseCode !== 200) {
-        throw new Error(`HTTP ${response.responseCode}`);
-      }
-      return response.result as string;
-    } catch (error) {
-      // request() is @throws; keep the failure visible to the caller.
-      throw error as Error;
-    } finally {
-      request.destroy();
-    }
+  /** Thin seam over the shared fetch so tests can stub the network. */
+  private fetch(url: string): Promise<string> {
+    return fetchFeedText(url);
   }
 
-  /** Mirrors String.formatUrl(): "//x" → https://x, other schemes untouched. */
-  private normalize(url: string): string {
-    if (url.startsWith('//')) {
-      return `https:${url}`;
-    }
-    return /^(https?|ftp|file).*/.test(url) ? url : `https://${url}`;
-  }
-
-  async subscribe(account: Account, rawUrl: string): Promise<Feed> {
-    const url: string = this.normalize(rawUrl);
+  async subscribe(account: Account, rawUrl: string, title?: string, groupId?: string): Promise<Feed> {
+    const url: string = normalizeFeedUrl(rawUrl);
     const existing: Feed | undefined = await database.getFeedByUrl(account.id, url);
     if (existing) {
       return existing;
@@ -66,9 +40,9 @@ export class LocalSyncService implements FeedSyncService {
     const parsed: ParsedFeed = this.parser.parse(await this.fetch(url), feedId, url);
     const feed: Feed = {
       id: feedId,
-      title: normalizeFeedText(parsed.title),
+      title: resolveTitle(title, normalizeFeedText(parsed.title)),
       url: normalizeFeedText(url),
-      groupId: '',
+      groupId: resolveGroupId(groupId, ''),
       iconUrl: '',
       sortOrder: Date.now(),
       unreadCount: parsed.articles.length,
@@ -165,6 +139,28 @@ export class LocalSyncService implements FeedSyncService {
 
   async deleteFeed(account: Account, feedId: string): Promise<void> {
     await database.deleteFeedById(feedId);
+  }
+
+  // Local feeds have no server state; rename/move are DB-only updates
+  // (parity with Android's AbstractRssRepository defaults).
+  async renameFeed(account: Account, feed: Feed): Promise<void> {
+    await database.upsertFeed(feed, account.id);
+  }
+
+  async moveFeed(account: Account, originGroupId: string, feed: Feed): Promise<void> {
+    await database.upsertFeed(feed, account.id);
+  }
+
+  // Local groups have no server state; DB-only insert with an account-scoped
+  // random id (parity with Android's AbstractRssRepository.addGroup UUID id).
+  async addGroup(account: Account, name: string, destFeed?: Feed): Promise<FeedGroup> {
+    const groupId: string = dbId(
+      account.id,
+      `${Date.now().toString()}-${Math.floor(Math.random() * 1e9).toString()}`
+    );
+    const group: FeedGroup = { id: groupId, name: name, sortOrder: Date.now() };
+    await database.upsertGroup(group, account.id);
+    return group;
   }
 
   async validCredentials(account: Account): Promise<boolean> {

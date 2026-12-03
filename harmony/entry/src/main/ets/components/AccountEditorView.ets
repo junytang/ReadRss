@@ -15,7 +15,7 @@ import { syncServiceFor } from '../rss/SyncServiceFactory';
 import { bumpTick } from '../common/AppTicks';
 import { goBack } from '../common/NavigationService';
 import { Logger } from '../common/Logger';
-import { FontManager } from '../common/FontManager';
+import { uiFontSize, uiFont } from '../common/UiKit';
 import { ToastUtil } from '../common/ToastUtil';
 import { MinifluxSyncService } from '../rss/MinifluxSyncService';
 import {
@@ -41,7 +41,7 @@ const TYPES: TypeChoice[] = [
 export struct AccountEditorView {
   @StorageProp('fontScale') uiFontScale: number = 1;
   // Scale fixed UI font sizes with the system font size setting.
-  private fs(size: number): number { return size * this.uiFontScale; }
+  private fs(size: number): number { return uiFontSize(size, this.uiFontScale); }
 
   @Prop accountId: string = '';
   @StorageLink('darkMode') darkMode: boolean = false;
@@ -218,9 +218,7 @@ export struct AccountEditorView {
 
 
   private appFont(): string {
-    // Reading the tick here makes font changes trigger a component rebuild.
-    return this.fontDataTick >= 0
-      ? FontManager.familyFor(this.systemFontFamily) : 'sans-serif';
+    return uiFont(this.fontDataTick, this.systemFontFamily);
   }
 
   build() {

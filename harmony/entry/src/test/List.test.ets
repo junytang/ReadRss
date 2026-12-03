@@ -29,6 +29,9 @@ import firstScreenTest from './FirstScreen.test';
 import themePaletteTest from './ThemePalette.test';
 import htmlTextTest from './HtmlText.test';
 import fullContentPrefetcherTest from './FullContentPrefetcher.test';
+import subscribeTest from './Subscribe.test';
+import articleDataSourceTest from './ArticleDataSource.test';
+import markDirectionTest from './MarkDirection.test';
 
 export default function testsuite(): void {
   parserTest();
@@ -62,4 +65,7 @@ export default function testsuite(): void {
   themePaletteTest();
   htmlTextTest();
   fullContentPrefetcherTest();
+  subscribeTest();
+  articleDataSourceTest();
+  markDirectionTest();
 }

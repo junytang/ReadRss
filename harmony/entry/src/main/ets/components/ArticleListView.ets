@@ -4,6 +4,7 @@ import { uniformTypeDescriptor as utd } from '@kit.ArkData';
 import { Article, Feed, FeedGroup, filterFeedsByDrawer } from '../model/Models';
 import { remapSelectionToAccount } from '../model/AccountSelection';
 import { articleRowKey } from '../model/RowIdentity';
+import { selectMarkDirectionIds } from '../model/MarkDirection';
 import { rssRepository } from '../rss/RssRepository';
 import { ArticleCounts } from '../data/Database';
 import { fullContentPrefetcher } from '../rss/FullContentPrefetcher';
@@ -17,19 +18,26 @@ import {
   SWIPE_NONE, SWIPE_TOGGLE_READ, SWIPE_TOGGLE_STARRED,
 } from '../common/Constants';
 import { FilterBarView } from './FilterBarView';
-import { FontManager } from '../common/FontManager';
+import { uiFontSize, uiFont } from '../common/UiKit';
 import { FeedIcon } from '../common/FeedIcon';
 import { accountRepository } from '../account/AccountRepository';
 import { accountTypeShortName, AccountType, Account } from '../account/AccountModels';
 import { FeedListView } from './FeedListView';
 import { ArticleRowView } from './ArticleRowView';
+import { ArticleDataSource } from './ArticleDataSource';
 import { CenterMenuView, CenterMenuItem } from './CenterMenuView';
+import { FeedEditDialog } from './FeedEditDialog';
+import { FeedSubscribeDialog } from './FeedSubscribeDialog';
 import { ToastUtil } from '../common/ToastUtil';
 import { bumpTick } from '../common/AppTicks';
 import {
   themePrimary, themeStar, themeBackground, themeSurface, themeText,
-  themeSecondary, themeDivider, themeSelectedBg, SCRIM_COLOR,
+  themeSecondary, themeDivider, themeSelectedBg,
 } from '../common/ThemePalette';
+
+/** Drawer panel width. The article page is pushed right by the same amount,
+ *  so the drawer and the page sit side by side instead of overlaying. */
+const DRAWER_WIDTH: string = '66%';
 
 /** Offscreen distance (vp) used by the filter/feed slide transition. */
 const DISTANCE: number = 1000;
@@ -69,7 +77,7 @@ export struct ArticleListView {
   private windowHeightVp: number = 800;
   @StorageProp('fontScale') @Watch('onFontSizeChanged') fontScale: number = 1;
   // Scale fixed UI font sizes with the system font size setting.
-  private fs(size: number): number { return size * this.fontScale; }
+  private fs(size: number): number { return uiFontSize(size, this.fontScale); }
   @StorageProp('articleTitleFontSize') articleTitleFontSize: number = 17;
   @StorageProp('articleSummaryFontSize') articleSummaryFontSize: number = 15;
   @StorageProp('articleMetaFontSize') articleMetaFontSize: number = 13;
@@ -114,7 +122,6 @@ export struct ArticleListView {
   @State firstVisibleIndex: number = 0;
   private visibleCount: number = 0;
   private lastMarkedIndex: number = 0;
-  private scrollMarksPending: boolean = false;
   // Pagination state machine (stale-result guards / hasMore / dedupe) is a pure
   // class so it can be unit-tested; the component adds DB/UI side effects.
   private paging: ArticlePaging = new ArticlePaging();
@@ -123,6 +130,14 @@ export struct ArticleListView {
   private feedRefreshSeq: number = 0;
   // Guards against an older refreshCounts resolving after a newer one.
   private countsSeq: number = 0;
+  // LazyForEach data source mirroring `articles` (single source of truth is
+  // still `articles`; every replacement goes through setArticles below).
+  private dataSource: ArticleDataSource = new ArticleDataSource((article: Article) => articleRowKey(article));
+  // Last DB aggregates (scoped + global). Cached so a purely local diff change
+  // (readStatusTick) can re-derive counts instantly without two DB round trips;
+  // the DB path (load / onReadStatusFlushed / onSyncBatch) refreshes the cache.
+  private cachedScoped: ArticleCounts | undefined = undefined;
+  private cachedGlobal: ArticleCounts | undefined = undefined;
   // AppStorage-backed so toggling it in Settings updates this always-mounted
   // list immediately, without relying on load()/onShown refresh timing.
   @StorageProp('markReadOnScroll') markReadOnScroll: boolean = false;
@@ -185,8 +200,9 @@ export struct ArticleListView {
   @State menuArticleId: string = '';
   @State menuArticleRead: boolean = false;
   @State menuArticleStarred: boolean = false;
-  @State menuArticleTime: number = 0;
   @State showMarkReadMenu: boolean = false;
+  @State editFeed: Feed | undefined = undefined;
+  @State showSubscribe: boolean = false;
 
   private surfaceColor(): string {
     return themeSurface(this.themeIndex, this.darkMode);
@@ -208,12 +224,25 @@ export struct ArticleListView {
     return themeStar(this.themeIndex, this.darkMode);
   }
 
+  /** Canonical setter: keep `articles` and the LazyForEach source in sync. */
+  private setArticles(items: Article[]): void {
+    this.articles = items;
+    this.dataSource.replace(items);
+  }
+
   onReadStatusChanged(): void {
     // The store is the single source of truth. Re-project its diffs onto the
     // loaded rows (keeping read rows gray in the list) and re-derive counts.
     readStatusStore.applyTo(this.articles);
-    this.articles = this.articles.slice();
-    this.refreshCounts();
+    // Rows were mutated in place (applyTo) or swapped (markScrolledArticles);
+    // notify ONLY the rows whose articleRowKey changed. The unconditional
+    // replace() here fired onDataReloaded on every optimistic mark — that
+    // re-keyed and re-anchored the whole list, and the screen blinked the
+    // moment unread rows scrolled out and markScrolledArticles ran on finger
+    // release.
+    this.dataSource.notifyKeysChanged();
+    // Purely local diff change: re-derive counts from the cached DB baseline.
+    this.applyCountsDelta();
   }
 
   /** The store committed a batch to the DB: re-read per-feed unread badges so
@@ -232,16 +261,29 @@ export struct ArticleListView {
       rssRepository.articleCounts(this.currentFeedId, this.currentGroupId),
       rssRepository.articleCounts(),
     ]);
-    const scoped: ArticleCounts = pairs[0];
-    const global: ArticleCounts = pairs[1];
     if (seq !== this.countsSeq) {
       return;
+    }
+    // Cache the authoritative baseline; applyCountsDelta derives the shown
+    // values from it so readStatusTick (local-only) needs no DB round trip.
+    this.cachedScoped = pairs[0];
+    this.cachedGlobal = pairs[1];
+    this.applyCountsDelta();
+  }
+
+  /** Re-derive the displayed counts from the cached DB baseline + local delta.
+   *  No DB access — safe to call on every optimistic mark. */
+  private applyCountsDelta(): void {
+    const scoped: ArticleCounts | undefined = this.cachedScoped;
+    const global: ArticleCounts | undefined = this.cachedGlobal;
+    if (scoped === undefined || global === undefined) {
+      return; // baseline not loaded yet; the DB path will populate it
     }
     const scopedUnreadDelta: number =
       readStatusStore.unreadDelta(this.currentFeedId, this.currentGroupId, false);
     this.unreadCount = Math.max(0, scoped.unread + scopedUnreadDelta);
-    // Scope the delta to the current feed, like the DB aggregate above; using
-    // '' inflated every other feed's starred count after one local star.
+    // Scope the delta to the feed, like the DB aggregate above; using ''
+    // inflated every other feed's starred count after one local star.
     this.starredCount = scoped.starred + readStatusStore.starredDelta(this.currentFeedId);
     this.allCount = scoped.total;
     // Global totals for the drawer top row, never scoped by feed/group.
@@ -396,7 +438,7 @@ export struct ArticleListView {
 
   onFeedIconChanged(): void {
     this.rebuildIconMap();
-    this.articles = this.articles.slice();
+    this.dataSource.replace(this.articles);
     this.feeds = this.feeds.slice();
     this.iconFeeds = this.iconFeeds.slice();
   }
@@ -457,7 +499,7 @@ export struct ArticleListView {
     // name while the switch's account-scoped reads are still in flight (the
     // account header updates in loadAccount below, the list only in load()).
     // Clear the rows up front; load() fills in the new account's list.
-    this.articles = [];
+    this.setArticles([]);
     // Account identity, feed lists and group lists are all account-scoped reads
     // with no dependency between them (remapSelectionToAccount runs after all
     // four are ready). Fetch them together instead of stacking six serial DB
@@ -551,7 +593,6 @@ export struct ArticleListView {
       clearTimeout(this.searchInputTimer);
       this.searchInputTimer = 0;
     }
-    this.flushScrollMarks();
     readStatusStore.flush();
   }
 
@@ -577,8 +618,9 @@ export struct ArticleListView {
       const article: Article = this.articles[i];
       if (!article.isRead) {
         // Local diff is the source of truth; the store publishes a tick that
-        // re-projects rows and re-derives counts. Mutate in place now and slice
-        // once on Idle (flushScrollMarks) to avoid per-frame ForEach rebuilds.
+        // re-projects rows and re-derives counts. markRead is silent so the
+        // batch publishes ONE tick (notifyChanged below) -> one LazyForEach
+        // reload instead of a reload per marked row.
         this.articles[i] = ArticleListView.withReadState(article, true);
         readStatusStore.markRead(article.id, false, true, article.feedId, this.currentGroupId, true);
         markedCount++;
@@ -589,16 +631,7 @@ export struct ArticleListView {
     }
     this.lastMarkedIndex = start;
     if (markedCount > 0) {
-      this.scrollMarksPending = true;
       Logger.info(`Marked ${markedCount} articles read on scroll`);
-    }
-  }
-
-  /** Apply deferred visual updates once, after scrolling stops. */
-  private flushScrollMarks(): void {
-    if (this.scrollMarksPending) {
-      this.scrollMarksPending = false;
-      this.articles = this.articles.slice();
     }
   }
 
@@ -651,7 +684,7 @@ export struct ArticleListView {
       next.push(targets.has(article.id)
         ? ArticleListView.withReadState(article, read) : article);
     }
-    this.articles = next;
+    this.setArticles(next);
   }
 
   private setLocalStarred(id: string, starred: boolean): void {
@@ -660,7 +693,7 @@ export struct ArticleListView {
       next.push(article.id === id
         ? ArticleListView.withStarredState(article, starred) : article);
     }
-    this.articles = next;
+    this.setArticles(next);
   }
 
   private async load(
@@ -707,8 +740,10 @@ export struct ArticleListView {
         throw error;
       });
     // 首装不再自动创建账号：没有账号时直接呈现空列表，避免 activeAccount()
-    // 抛出「没有可用账号」，此时引导页正在让用户添加远程账号。
-    if ((await accountRepository.list()).length === 0) {
+    // 抛出「没有可用账号」，此时引导页正在让用户添加远程账号。用已缓存的
+    // activeAccountId 判空（ensureDefault 之后即权威），省掉每次 load 的一次
+    // listAccounts() 查询。
+    if (settingsStore.get().activeAccountId.length === 0) {
       // The feed/group reads started above may still be in flight; settle them
       // before returning so an early exit never leaves an unhandled rejection
       // (they normally resolve to [] via the narrowed catches above, but a
@@ -719,7 +754,7 @@ export struct ArticleListView {
         // With no account the empty list below is correct regardless of what
         // these account-scoped reads returned, so any rejection is swallowed.
       }
-      this.articles = [];
+      this.setArticles([]);
       this.unreadCount = 0;
       this.starredCount = 0;
       this.allCount = 0;
@@ -758,7 +793,7 @@ export struct ArticleListView {
     // Re-project local diffs onto DB rows so locally-changed read/star state
     // survives a reload (the DB commit is still pending in the store).
     readStatusStore.applyTo(articles);
-    this.articles = articles;
+    this.setArticles(articles);
     this.paging.updateHasMore(articles.length, this.paging.getDisplayLimit());
     this.finishSlide();
     if (resetPaging) {
@@ -766,7 +801,6 @@ export struct ArticleListView {
     }
     this.scheduleExpand(seq);
     this.lastMarkedIndex = 0;
-    this.scrollMarksPending = false;
     if (seq !== this.paging.getLoadSeq()) return false;
     // Derive counts from DB + local diff (refreshCounts does both queries).
     await this.refreshCounts();
@@ -782,6 +816,12 @@ export struct ArticleListView {
   private async reloadForFilterSwitch(): Promise<void> {
     const seq: number = this.paging.beginLoad(this.firstPageSize(), this.computeOrderKey(), true);
     this.beginContextSwitch();
+    // The drawer banner count is published PER FILTER (drawerTotalCount()).
+    // Republish immediately from the cached baselines + local deltas (no DB):
+    // skipping this — as this fast path originally did — left the drawer
+    // banner showing the previous filter's count after a filter switch until
+    // the next mark/sync event happened to re-derive it.
+    this.applyCountsDelta();
     // Re-derive BOTH feeds and groups from the cached unfiltered lists. Leaving
     // groups stale here is what shows empty groups when switching to starred.
     this.applyFeedFilter();
@@ -791,10 +831,9 @@ export struct ArticleListView {
     );
     if (seq !== this.paging.getLoadSeq()) return;
     readStatusStore.applyTo(articles);
-    this.articles = articles;
+    this.setArticles(articles);
     this.paging.updateHasMore(articles.length, this.paging.getDisplayLimit());
     this.lastMarkedIndex = 0;
-    this.scrollMarksPending = false;
     this.finishSlide();
     this.finishContextSwitch();
     fullContentPrefetcher.ensureWindow(this.articles, this.firstVisibleIndex, this.visibleCount);
@@ -842,7 +881,20 @@ export struct ArticleListView {
       return false;
     }
     const merged: AppendResult = this.paging.mergeAppend(this.articles, rows);
-    this.articles = merged.articles;
+    const addedCount: number = merged.articles.length - this.articles.length;
+    if (addedCount > 0) {
+      // mergeAppend keeps every existing row and appends the deduped tail, so
+      // push the new rows into the SAME array (dataSource holds it by
+      // reference) and notify per-index onDataAdd. A full replace() here fired
+      // onDataReloaded mid-scroll and made the list blink whenever loadMore or
+      // an expand chunk landed during a fling.
+      for (let i: number = this.articles.length; i < merged.articles.length; i++) {
+        this.articles.push(merged.articles[i]);
+      }
+      this.dataSource.notifyAppended(addedCount);
+    }
+    // addedCount === 0: mergeAppend returned this.articles unchanged — no
+    // reload needed (the cursor simply did not advance).
     this.paging.setDisplayLimit(merged.articles.length);
     // If every row was a duplicate the cursor did not advance; stop paging
     // instead of re-issuing the same keyset query forever. Otherwise a short
@@ -1136,30 +1188,18 @@ export struct ArticleListView {
         this.menuArticleId = article.id;
         this.menuArticleRead = article.isRead;
         this.menuArticleStarred = article.isStarred;
-        this.menuArticleTime = article.publishedAt;
         this.setArticleMenuVisible(true);
       },
     })
   }
 
-  /** Android ArticleListReaderViewModel.markAsReadFromListByDate. "Above" and
-   *  "below" follow the visible sort direction: with the default newest-first
-   *  order above = newer; with oldest-first above = older. */
+  /** Android ArticleListReaderViewModel.markAsReadFromListByDate. The actual
+   *  selection lives in model/MarkDirection.ets (pure, unit-tested): positional
+   *  on the loaded snapshot, ties included — Android's strict date comparison
+   *  skips rows whose publishedAt equals the pressed row, which left the row
+   *  directly below immune to "标记下面为已读". */
   private menuMarkByDate(above: boolean): void {
-    const ids: string[] = [];
-    // In ASC order "above" is older; in DESC (default) "above" is newer.
-    const aboveIsOlder: boolean = this.sortAscending();
-    const wantOlder: boolean = above ? aboveIsOlder : !aboveIsOlder;
-    for (const article of this.articles) {
-      if (article.id === this.menuArticleId || article.isRead) {
-        continue;
-      }
-      if (wantOlder
-            ? article.publishedAt < this.menuArticleTime
-            : article.publishedAt > this.menuArticleTime) {
-        ids.push(article.id);
-      }
-    }
+    const ids: string[] = selectMarkDirectionIds(this.articles, this.menuArticleId, above);
     if (ids.length === 0) {
       return;
     }
@@ -1283,10 +1323,9 @@ export struct ArticleListView {
     );
     if (seq !== this.paging.getLoadSeq()) return;
     readStatusStore.applyTo(articles);
-    this.articles = articles;
+    this.setArticles(articles);
     this.paging.updateHasMore(articles.length, this.paging.getDisplayLimit());
     this.lastMarkedIndex = 0;
-    this.scrollMarksPending = false;
     this.finishSlide();
     this.finishContextSwitch();
     fullContentPrefetcher.ensureWindow(this.articles, this.firstVisibleIndex, this.visibleCount);
@@ -1413,16 +1452,59 @@ export struct ArticleListView {
     this.load(true, this.isSyncing);
   }
 
+  private openEditFeed(feed: Feed): void {
+    this.getUIContext().animateTo({ duration: 220, curve: Curve.EaseInOut }, () => {
+      this.editFeed = feed;
+    });
+  }
+
+  private closeEditFeed(): void {
+    this.getUIContext().animateTo({ duration: 220, curve: Curve.EaseInOut }, () => {
+      this.editFeed = undefined;
+    });
+  }
+
+  /** Rename/move saved: reload rows + feeds/groups/badges so both the drawer
+   *  and the article rows (feed name when showFeedName) reflect the change
+   *  immediately. resetPaging=false keeps the user's scroll depth. */
+  private onFeedEdited(): void {
+    this.closeEditFeed();
+    this.load(false, this.isSyncing, false);
+  }
+
+  /** Unsubscribed from the edit dialog: same reload path as a drawer delete. */
+  private onFeedUnsubscribed(): void {
+    this.closeEditFeed();
+    this.onDrawerDeletedFeed();
+  }
+
+  private openSubscribeDialog(): void {
+    this.getUIContext().animateTo({ duration: 220, curve: Curve.EaseInOut }, () => {
+      this.showSubscribe = true;
+    });
+  }
+
+  private closeSubscribeDialog(): void {
+    this.getUIContext().animateTo({ duration: 220, curve: Curve.EaseInOut }, () => {
+      this.showSubscribe = false;
+    });
+  }
+
+  /** Subscribed from the add dialog: reload feeds, groups, badges and the
+   *  article list so the new feed shows up in the drawer immediately. */
+  private onFeedSubscribed(): void {
+    this.closeSubscribeDialog();
+    this.onDrawerDeletedFeed();
+  }
+
   private appFont(): string {
-    // Reading the tick here makes font changes trigger a component rebuild.
-    return this.fontDataTick >= 0
-      ? FontManager.familyFor(this.systemFontFamily) : 'sans-serif';
+    return uiFont(this.fontDataTick, this.systemFontFamily);
   }
 
   /** Force the row list to rebuild when an article font size changes. */
   onFontSizeChanged(): void {
     if (this.articles.length > 0) {
-      this.articles = this.articles.slice();
+      this.dataSource.replace(this.articles);
     }
   }
 
@@ -1644,7 +1726,7 @@ export struct ArticleListView {
 
             // Current list slides in from the opposite edge.
             List({ scroller: this.listScroller }) {
-              ForEach(this.articles, (article: Article) => {
+              LazyForEach(this.dataSource, (article: Article) => {
                 ListItem() {
                   this.articleItem(article)
                 }
@@ -1674,6 +1756,10 @@ export struct ArticleListView {
             .width('100%')
             .height('100%')
             .translate({ y: this.curOffset })
+            // Pre-build a few off-screen rows around the viewport so a fast
+            // fling does not flash blank rows (only takes effect with
+            // LazyForEach; 4 balances first-frame cost against fling readiness).
+            .cachedCount(4)
             .divider({ strokeWidth: 1, color: themeDivider(this.themeIndex, this.darkMode) })
             .onReachEnd(() => { this.loadMore(); })
             .onScrollIndex((start: number, end: number) => {
@@ -1722,16 +1808,16 @@ export struct ArticleListView {
               // Idle below) and on list load/expand.
               // Scroll marking runs only on Idle (see onScroll below), not every frame.
             })
-            // Flush the deferred row rebuilds when scrolling settles, so the
-            // ForEach is rebuilt once instead of on every scroll frame.
+            // Scroll-settle hook: the scroll marking and full-content prefetch
+            // below run once on Idle instead of on every scroll frame.
             .onDidScroll((offset: number, scrollState: ScrollState) => {
               this.scrollOffset = offset;
               if (scrollState === ScrollState.Idle) {
                 // Mark everything scrolled past in one pass when scrolling
-                // stops, then rebuild rows once. lastMarkedIndex guards against
-                // a stale large jump being mistaken for genuine scrolling.
+                // stops (single readStatusTick -> one LazyForEach reload).
+                // lastMarkedIndex guards against a stale large jump being
+                // mistaken for genuine scrolling.
                 this.markScrolledArticles(this.firstVisibleIndex);
-                this.flushScrollMarks();
                 // Scrolling settled: now fill the full-content window for the
                 // rows the user is likely to tap next.
                 fullContentPrefetcher.ensureWindow(this.articles, this.firstVisibleIndex, this.visibleCount);
@@ -1750,6 +1836,10 @@ export struct ArticleListView {
       .width('100%')
       .height('100%')
       .backgroundColor(themeBackground(this.themeIndex, this.darkMode))
+      // Side-by-side drawer: opening pushes the whole article page right by
+      // the drawer width. The translate animates inside the same animateTo
+      // that flips showFeedDrawer, so page and panel move as one unit.
+      .translate({ x: this.showFeedDrawer ? DRAWER_WIDTH : '0%' })
 
       if (this.isRoot) {
         FilterBarView({
@@ -1768,7 +1858,26 @@ export struct ArticleListView {
             this.reloadForFilterSwitch();
           },
         })
+          // The floating filter capsule belongs to the pushed article page.
+          .translate({ x: this.showFeedDrawer ? DRAWER_WIDTH : '0%' })
       }
+
+      // Dim layer over the pushed article page (Android modal-drawer scrim).
+      // It rides the same DRAWER_WIDTH translate as the page and its opacity
+      // flips inside the same animateTo, so the page darkens as it is pushed
+      // and clears as it returns. A rendered full-screen node joins touch
+      // dispatch by default (HitTestMode.Default blocks lower siblings even
+      // with no event handlers), which made every button on the page dead.
+      // HitTestMode.None keeps the layer purely visual: taps fall through to
+      // the article page, and when the drawer is open the catcher above
+      // (zIndex 30) still consumes them first.
+      Column()
+        .width('100%')
+        .height('100%')
+        .backgroundColor('#000000')
+        .opacity(this.showFeedDrawer ? 0.32 : 0)
+        .translate({ x: this.showFeedDrawer ? DRAWER_WIDTH : '0%' })
+        .hitTestBehavior(HitTestMode.None)
 
       if (this.showArticleMenu) {
         CenterMenuView({
@@ -1784,6 +1893,7 @@ export struct ArticleListView {
 
       if (this.showMarkReadMenu) {
         CenterMenuView({
+          title: '标记为已读',
           items: this.markReadMenuItems(),
           onDismiss: () => { this.setMarkReadMenuVisible(false); },
         })
@@ -1794,13 +1904,17 @@ export struct ArticleListView {
 
       if (this.showFeedDrawer) {
         Stack() {
+          // Transparent catcher: the drawer no longer dims the page (the
+          // article page is pushed right, see the translate on the main
+          // Column), so this layer closes the drawer on any outside tap and
+          // blocks interaction with the pushed page while the drawer is open.
           Column()
             .width('100%')
             .height('100%')
-            .backgroundColor(SCRIM_COLOR)
-            .transition(TransitionEffect.OPACITY)
-            .animation({ duration: 240, curve: Curve.EaseInOut })
-            .onClick(() => { this.getUIContext().animateTo({ duration: 240, curve: Curve.EaseInOut }, () => { this.showFeedDrawer = false; }); })
+            // Fade with the panel so the catcher keeps blocking taps to the
+            // pushed page during the whole 240ms close animation.
+            .transition(TransitionEffect.OPACITY.animation({ duration: 240, curve: Curve.EaseInOut }))
+            .onClick(() => { this.closeDrawer(); })
 
           FeedListView({
             feeds: this.feeds,
@@ -1816,12 +1930,18 @@ export struct ArticleListView {
             onSelectGroup: (groupId: string) => this.onDrawerSelectGroup(groupId),
             onSelectGlobal: () => this.onDrawerSelectGlobal(),
             onClose: () => this.closeDrawer(),
-            onDeletedFeed: () => this.onDrawerDeletedFeed(),
+            onEditFeed: (feed: Feed) => this.openEditFeed(feed),
+            onAddFeed: () => this.openSubscribeDialog(),
           })
-          .width('66%')
+          .width(DRAWER_WIDTH)
           .height('100%')
-          .transition(TransitionEffect.translate({ x: -240 }))
-          .animation({ duration: 240, curve: Curve.EaseInOut })
+          // '-100%' (the panel's own width, i.e. the same distance the page
+          // travels) keeps the panel's right edge flush with the page's left
+          // edge through the whole animation on every screen width. The old
+          // fixed -240 left a mismatch strip that flashed the bare page
+          // background (white) during open/close.
+          .transition(TransitionEffect.translate({ x: '-100%' })
+            .animation({ duration: 240, curve: Curve.EaseInOut }))
 
         }
         .width('100%')
@@ -1829,9 +1949,41 @@ export struct ArticleListView {
         .alignContent(Alignment.Start)
         .zIndex(30)
       }
+
+      if (this.editFeed !== undefined) {
+        FeedEditDialog({
+          feed: this.editFeed!,
+          groups: this.allGroups,
+          onSaved: () => this.onFeedEdited(),
+          onDeleted: () => this.onFeedUnsubscribed(),
+          onClose: () => this.closeEditFeed(),
+        })
+          // A custom component has no implicit size; without 100%x100% the
+          // internal percentage sizes collapse to a content-sized wrapper.
+          .width('100%')
+          .height('100%')
+          .zIndex(50)
+      }
+
+      if (this.showSubscribe) {
+        FeedSubscribeDialog({
+          groups: this.allGroups,
+          onSubscribed: () => this.onFeedSubscribed(),
+          onClose: () => this.closeSubscribeDialog(),
+        })
+          // A custom component has no implicit size; without 100%x100% the
+          // internal percentage sizes collapse to a content-sized wrapper.
+          .width('100%')
+          .height('100%')
+          .zIndex(50)
+      }
       }
       .width('100%')
       .height('100%')
+      // Paint the page root so any region the pushed page vacates during the
+      // drawer animation shows the theme background instead of the bare
+      // window background (white in light mode).
+      .backgroundColor(themeBackground(this.themeIndex, this.darkMode))
       .alignContent(Alignment.Bottom)
       .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
     }

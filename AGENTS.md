@@ -41,7 +41,7 @@
   ```
   产物 `harmony/entry/build/default/outputs/default/ReadRss-unsigned.hap`（unsigned，`signingConfigs` 为空，装真机需配签名）。`--incremental` 会吃缓存，全量重编去掉它。
 - 构建会通过 `hvigorfile.ts` 自动递增 `AppScope/app.json5` 的 `versionCode` —— **不要回退该文件**。
-- 全部测试：`./run_tests.sh`（Hypium 单测 + `testcases/verify.py` 全文 fixture）。新增单测文件必须同时在 `harmony/entry/src/test/List.test.ets` 加 import 和调用；根 `.gitignore` 的 `/test/` 已锚定，勿改回未锚定的 `test/`。
+- 全部测试：`./run_tests.sh`（Hypium 单测 + `testcases/verify.py` 全文 fixture + `testcases/list_notifications.py` 列表通知纪律守卫——源码扫描断言 `onReadStatusChanged`→`notifyKeysChanged`、`fetchAppend`→`notifyAppended`、`onDataReloaded` 只出自 `replace()`，防止 LazyForEach 滚动闪烁回归；改这些方法时若守卫报错，先想清楚是不是又要引入全量重载，不要为了过测试删守卫）。新增单测文件必须同时在 `harmony/entry/src/test/List.test.ets` 加 import 和调用；根 `.gitignore` 的 `/test/` 已锚定，勿改回未锚定的 `test/`。
 
 ## 5. 关键文件索引
 

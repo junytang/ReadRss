@@ -23,13 +23,21 @@ import {
 } from './FeverFirstSync';
 import { reconcileRemoteStates, LocalRowState } from './RemoteStateResolver';
 import { HtmlText } from './HtmlText';
+import { ParsedFeed, RssParser } from './RssParser';
+import {
+  normalizeFeedUrl, fetchFeedText, resolveTitle, resolveGroupId,
+} from './SubscribeSupport';
 
 const MAX_TIMESTAMP: number = 9223372036854775; // Date(Long.MAX_VALUE).time / 1000
 
 /** Port of FeverRssService.kt. */
 export class FeverSyncService implements FeedSyncService {
   readonly canImportSubscription: boolean = false;
-  readonly canAddSubscription: boolean = false;
+  // The Fever protocol has no subscribe endpoint, but a user-initiated
+  // subscribe still works locally (direct fetch + parse + insert, like the
+  // local protocol). Articles arrive from the initial parse only; the
+  // server-side id streams never cover locally-added feeds.
+  readonly canAddSubscription: boolean = true;
   readonly canMoveSubscription: boolean = false;
   readonly canDeleteSubscription: boolean = false;
   readonly canUpdateSubscription: boolean = false;
@@ -59,8 +67,40 @@ export class FeverSyncService implements FeedSyncService {
     // No shared token cache in this port.
   }
 
-  async subscribe(account: Account, url: string): Promise<Feed> {
-    throw new Error('Unsupported');
+  /** Local-only subscribe: the Fever protocol cannot push a feed to the
+   *  server, so fetch the URL directly, parse it and insert the feed plus its
+   *  current articles (same flow as the local protocol). */
+  private parser: RssParser = new RssParser();
+
+  /** Thin seam over the shared fetch so tests can stub the network. */
+  private fetch(url: string): Promise<string> {
+    return fetchFeedText(url);
+  }
+
+  async subscribe(account: Account, rawUrl: string, title?: string, groupId?: string): Promise<Feed> {
+    const url: string = normalizeFeedUrl(rawUrl);
+    const existing: Feed | undefined = await database.getFeedByUrl(account.id, url);
+    if (existing) {
+      return existing;
+    }
+    const feedId: string = dbId(
+      account.id,
+      `${Date.now().toString()}-${Math.floor(Math.random() * 1e9).toString()}`
+    );
+    const parsed: ParsedFeed = this.parser.parse(await this.fetch(url), feedId, url);
+    const feed: Feed = {
+      id: feedId,
+      title: resolveTitle(title, normalizeFeedText(parsed.title)),
+      url: url,
+      groupId: resolveGroupId(groupId, ''),
+      iconUrl: '',
+      sortOrder: Date.now(),
+      unreadCount: parsed.articles.length,
+      starredCount: 0,
+    };
+    await database.upsertFeed(feed, account.id);
+    await database.insertArticles(parsed.articles, account.id, true);
+    return feed;
   }
 
   async sync(account: Account): Promise<SyncResult> {

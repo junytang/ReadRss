@@ -57,7 +57,7 @@ export struct FilterBarView {
     .vertical(false)
     .scrollable(false)
     .barFloatingStyle({
-      barBottomMargin: 64,
+      barBottomMargin: 64 + this.bottomInset,
 
       // System immersive material: adapts to system color/appearance settings.
       // gradientMask and animation parameters are intentionally left at system defaults.

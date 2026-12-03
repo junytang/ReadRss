@@ -1,7 +1,7 @@
 import { FeedSuggestion, SUGGESTED_FEEDS } from '../common/Constants';
 import { rssRepository } from '../rss/RssRepository';
 import { goBack } from '../common/NavigationService';
-import { FontManager } from '../common/FontManager';
+import { uiFontSize, uiFont } from '../common/UiKit';
 import { ToastUtil } from '../common/ToastUtil';
 import { DANGER_COLOR, themeBackground, themeOnPrimary, themePrimary, themeSecondary, themeSurface, themeText } from '../common/ThemePalette';
 
@@ -10,7 +10,7 @@ import { DANGER_COLOR, themeBackground, themeOnPrimary, themePrimary, themeSecon
 export struct SubscribeView {
   @StorageProp('fontScale') uiFontScale: number = 1;
   // Scale fixed UI font sizes with the system font size setting.
-  private fs(size: number): number { return size * this.uiFontScale; }
+  private fs(size: number): number { return uiFontSize(size, this.uiFontScale); }
 
   @StorageLink('darkMode') darkMode: boolean = false;
   @StorageProp('themeIndex') themeIndex: number = 0;
@@ -56,9 +56,7 @@ export struct SubscribeView {
 
 
   private appFont(): string {
-    // Reading the tick here makes font changes trigger a component rebuild.
-    return this.fontDataTick >= 0
-      ? FontManager.familyFor(this.systemFontFamily) : 'sans-serif';
+    return uiFont(this.fontDataTick, this.systemFontFamily);
   }
 
   build() {

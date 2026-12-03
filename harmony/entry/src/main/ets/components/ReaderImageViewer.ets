@@ -6,7 +6,7 @@ import { display } from '@kit.ArkUI';
 import { photoAccessHelper } from '@kit.MediaLibraryKit';
 import { ArticleImageConverter } from '../common/ArticleImageConverter';
 import { Logger } from '../common/Logger';
-import { FontManager } from '../common/FontManager';
+import { uiFontSize, uiFont } from '../common/UiKit';
 import { ToastUtil } from '../common/ToastUtil';
 import { ImageRect } from '../common/ImageFit';
 
@@ -65,11 +65,10 @@ export struct ReaderImageViewer {
   // while the gallery dialog is shown.
   private longPressHandled: boolean = false;
 
-  private fs(size: number): number { return size * this.uiFontScale; }
+  private fs(size: number): number { return uiFontSize(size, this.uiFontScale); }
 
   private appFont(): string {
-    return this.fontDataTick >= 0
-      ? FontManager.familyFor(this.systemFontFamily) : 'sans-serif';
+    return uiFont(this.fontDataTick, this.systemFontFamily);
   }
 
   aboutToAppear(): void {

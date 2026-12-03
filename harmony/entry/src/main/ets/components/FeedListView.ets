@@ -1,12 +1,11 @@
 import { Feed, FeedGroup } from '../model/Models';
-import { rssRepository } from '../rss/RssRepository';
 import { openAccounts } from '../common/NavigationService';
-import { FontManager } from '../common/FontManager';
+import { uiFontSize, uiFont } from '../common/UiKit';
 import { FeedIcon } from '../common/FeedIcon';
 import { FILTER_ALL, FILTER_STARRED } from '../common/Constants';
 import { readStatusStore } from '../rss/ReadStatusStore';
 import {
-  themeSelectedBg, themeSurface, themeText, themeSecondary, DANGER_COLOR,
+  themeSelectedBg, themeSurface, themeText, themeSecondary, themePrimary,
 } from '../common/ThemePalette';
 
 interface FeedListRow {
@@ -44,8 +43,13 @@ export struct FeedListView {
   // timer and cancel it when the drawer closes.
   private scrollTimer: number = -1;
 
-  @Prop feeds: Feed[] = [];
-  @Prop groups: FeedGroup[] = [];
+  // @Link (not @Prop): a @Prop deep-copies on parent reassignment, but this
+  // ArkUI build does not reliably re-sync array props into an already-mounted
+  // child — the drawer went stale after an edit-dialog save/unsubscribe until
+  // it was closed and reopened (remount). @Link shares the parent's @State
+  // reference, so listFeeds/refreshFeeds reassignments propagate live.
+  @Link feeds: Feed[];
+  @Link groups: FeedGroup[];
   @Prop @Watch('onSelectionChanged') currentFilter: string = FILTER_ALL;
   @Prop accountName: string = '';
   @Prop accountTypeLabel: string = '';
@@ -72,7 +76,8 @@ export struct FeedListView {
   onSelectGroup: (groupId: string) => void = () => {};
   onSelectGlobal: () => void = () => {};
   onClose: () => void = () => {};
-  onDeletedFeed: () => void = () => {};
+  onEditFeed: (feed: Feed) => void = () => {};
+  onAddFeed: () => void = () => {};
 
   aboutToAppear(): void {
     this.displayBannerCount = AppStorage.get<number>('drawerBannerCount') ?? 0;
@@ -128,11 +133,10 @@ export struct FeedListView {
     }
   }
 
-  private fs(size: number): number { return size * this.uiFontScale; }
+  private fs(size: number): number { return uiFontSize(size, this.uiFontScale); }
 
   private appFont(): string {
-    return this.fontDataTick >= 0
-      ? FontManager.familyFor(this.systemFontFamily) : 'sans-serif';
+    return uiFont(this.fontDataTick, this.systemFontFamily);
   }
 
   private surfaceColor(): string {
@@ -149,6 +153,10 @@ export struct FeedListView {
 
   private selectedBg(): string {
     return themeSelectedBg(this.themeIndex, this.darkMode);
+  }
+
+  private primaryColor(): string {
+    return themePrimary(this.themeIndex, this.darkMode);
   }
 
   private badgeCount(feed: Feed): number {
@@ -177,16 +185,19 @@ export struct FeedListView {
       if (members.length === 0) {
         continue;
       }
-      rows.push({ key: `g:${group.id}:${members.length}`, groupName: group.name, groupId: group.id });
+      // Keys carry the mutable display fields (articleRowKey pattern): a
+      // reused same-key node is frozen by this ArkUI build, so a renamed feed
+      // or a moved/renamed group would otherwise keep rendering stale text.
+      rows.push({ key: `g:${group.id}:${group.name}:${members.length}`, groupName: group.name, groupId: group.id });
       for (const feed of members) {
-        rows.push({ key: `f:${feed.id}`, feed: feed });
+        rows.push({ key: `f:${feed.id}:${feed.title}:${feed.groupId}`, feed: feed });
       }
     }
     const ungrouped: Feed[] = this.ungroupedFeeds();
     if (ungrouped.length > 0) {
-      rows.push({ key: 'g:ungrouped', groupName: '未分组' });
+      rows.push({ key: `g:ungrouped:${ungrouped.length}`, groupName: '未分组' });
       for (const feed of ungrouped) {
-        rows.push({ key: `f:${feed.id}`, feed: feed });
+        rows.push({ key: `f:${feed.id}:${feed.title}:${feed.groupId}`, feed: feed });
       }
     }
     return rows;
@@ -223,23 +234,34 @@ export struct FeedListView {
       .layoutWeight(1)
       .onClick(() => openAccounts())
 
-      // Add-subscription button temporarily disabled (kept for later).
-      // Button() {
-      //   Image($r('app.media.ic_add'))
-      //     .width(19).height(19).fillColor('#1A1C1E')
-      // }
-      // .type(ButtonType.Circle)
-      // .width(34).height(34)
-      // .backgroundColor(Color.White)
-      // .margin({ right: 8 })
-      // .onClick(() => openSubscribe())
+      // Add-subscription entry. Both header actions use matched vector icons
+      // (same 24dp viewBox, same 14dp ink box) in identical 28vp tappable
+      // boxes — text glyphs ("＋" is fullwidth, "✕" is narrow) rendered at
+      // visibly different sizes and could not be made to look even.
+      Row() {
+        Image($r('app.media.ic_add'))
+          .width(20)
+          .height(20)
+          .fillColor(this.secondaryColor())
+      }
+      .width(28)
+      .height(28)
+      .justifyContent(FlexAlign.Center)
+      .alignItems(VerticalAlign.Center)
+      .margin({ right: 6 })
+      .onClick(() => this.onAddFeed())
 
-      Text('✕')
-        .fontFamily(this.appFont())
-        .fontSize(this.fs(18))
-        .fontColor(this.secondaryColor())
-        .padding({ left: 4, right: 4 })
-        .onClick(() => this.onClose())
+      Row() {
+        Image($r('app.media.ic_close'))
+          .width(20)
+          .height(20)
+          .fillColor(this.secondaryColor())
+      }
+      .width(28)
+      .height(28)
+      .justifyContent(FlexAlign.Center)
+      .alignItems(VerticalAlign.Center)
+      .onClick(() => this.onClose())
     }
     .width('100%')
     .padding({ left: 16, right: 16, top: 10, bottom: 10 })
@@ -309,23 +331,25 @@ export struct FeedListView {
     }
   }
 
+  /** Icon-only edit button shown by a feed row swipe. Mirrors the article
+   *  list's swipeActionButton: fixed 52x52 circle, soft selected background,
+   *  22px primary-colored icon. */
   @Builder
-  deleteAction(feedId: string): void {
+  editAction(feed: Feed): void {
     Row() {
-      Button('取消订阅')
-        .fontFamily(this.appFont())
-        .fontSize(this.fs(15))
-        .backgroundColor(DANGER_COLOR)
-        .fontColor(Color.White)
-        .onClick(async () => {
-          try {
-            await rssRepository.removeFeed(feedId);
-            this.onDeletedFeed();
-          } catch (error) {
-            // Deletion failure is reported by the parent via reload.
-          }
-        })
+      Image($r('app.media.ic_edit'))
+        .width(22)
+        .height(22)
+        .fillColor(this.primaryColor())
     }
+    .width(40)
+    .height(40)
+    .justifyContent(FlexAlign.Center)
+    .alignItems(VerticalAlign.Center)
+    .margin({ left: 8, right: 8 })
+    .backgroundColor(this.selectedBg())
+    .borderRadius(26)
+    .onClick(() => this.onEditFeed(feed))
   }
 
   @Builder
@@ -350,7 +374,7 @@ export struct FeedListView {
       .onClick(() => this.onSelectFeed(row.feed!.id))
       .swipeAction({
         end: {
-          builder: () => { this.deleteAction(row.feed!.id); },
+          builder: () => { this.editAction(row.feed!); },
         },
       })
     } else {

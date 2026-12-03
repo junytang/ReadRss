@@ -13,6 +13,7 @@ import { neighborIdsFromList } from '../model/AccountSelection';
 import { settingsStore } from '../data/SettingsStore';
 import { Logger } from '../common/Logger';
 import { FontManager } from '../common/FontManager';
+import { uiFontSize, uiFont } from '../common/UiKit';
 import { FeedIcon } from '../common/FeedIcon';
 import { ArticleImageConverter } from '../common/ArticleImageConverter';
 import { ReaderWebSupport } from '../common/ReaderWebSupport';
@@ -77,7 +78,7 @@ class ReaderBridgeHandler {
 export struct ReadingView {
   @StorageProp('fontScale') uiFontScale: number = 1;
   // Scale fixed UI font sizes with the system font size setting.
-  private fs(size: number): number { return size * this.uiFontScale; }
+  private fs(size: number): number { return uiFontSize(size, this.uiFontScale); }
 
   @Prop articleId: string = '';
   // Scope of the list this article was opened from; prev/next follow it.
@@ -722,9 +723,7 @@ export struct ReadingView {
   }
 
   private appFont(): string {
-    // Reading the tick here makes font changes trigger a component rebuild.
-    return this.fontDataTick >= 0
-      ? FontManager.familyFor(this.systemFontFamily) : 'sans-serif';
+    return uiFont(this.fontDataTick, this.systemFontFamily);
   }
 
   private starColor(): string {
