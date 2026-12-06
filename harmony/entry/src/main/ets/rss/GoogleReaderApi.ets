@@ -250,7 +250,8 @@ export class GoogleReaderApi {
     method: http.RequestMethod,
     body: string,
     contentType: string,
-    authorization?: string
+    authorization?: string,
+    readTimeoutMs: number = 10000
   ): Promise<string> {
     const request: http.HttpRequest = http.createHttp();
     // ArkTS forbids indexed access on fields, so build the header object explicitly.
@@ -267,7 +268,7 @@ export class GoogleReaderApi {
       header: header,
       expectDataType: http.HttpDataType.STRING,
       connectTimeout: 10000,
-      readTimeout: 10000,
+      readTimeout: readTimeoutMs,
     };
     if (body.length > 0) {
       options.body = body;
@@ -374,9 +375,12 @@ export class GoogleReaderApi {
       const bodyParts: string[] = ids.map((id: string) => `i=${encodeURIComponent(id)}`);
       bodyParts.push(`T=${encodeURIComponent(this.actionToken)}`);
       const url: string = `${this.serverUrl}reader/api/0/stream/items/contents?output=json`;
+      // A full batch (fetchBatchSize, default 100) of article bodies can be
+      // several MB; the default 10s read timeout dropped exactly these large
+      // batches while small requests succeeded, so allow a longer read window.
       const text: string = await this.rawRequest(
         url, http.RequestMethod.POST, bodyParts.join('&'), FORM_CONTENT_TYPE,
-        `GoogleLogin auth=${this.loginToken}`
+        `GoogleLogin auth=${this.loginToken}`, 30000
       );
       let dto: ItemsContentsDto;
       try {

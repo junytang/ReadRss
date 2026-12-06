@@ -9,7 +9,8 @@ import {
 } from './SyncProgress';
 import { forEachLimited, SYNC_CONCURRENCY, UI_WINDOW_SIZE } from './SyncRuntime';
 import {
-  MinifluxApi, MinifluxCategory, MinifluxEntry, MinifluxEntryParams, MinifluxFeed, MinifluxFeedIcon,
+  MinifluxApi, MinifluxCategory, MinifluxEntries, MinifluxEntry, MinifluxEntryParams,
+  MinifluxFeed, MinifluxFeedIcon,
   iconDataUrl, isUnsupportedStarFieldError, isNotFoundError, errorText,
 } from './MinifluxApi';
 import { FeedNotify, FeedSyncService, SyncResult, addFeedNotify } from './SyncService';
@@ -37,6 +38,20 @@ export const MAX_FRESH_BODY_PAGES: number = 30;
  *  (OFFSET paging gets progressively slower on a big entries table). */
 const ID_LIST_PAGE_SIZE: number = 10000;
 const WRITE_CHUNK_SIZE: number = 500;
+
+/** Adaptive floor for entry page limits: a failing page is halved down to
+ *  this size before the fetch gives up. Smaller pages are slower but still
+ *  multi-MB-free, which is what size-limited servers can serve. */
+export const MINIFLUX_PAGE_SPLIT_MIN: number = 50;
+
+/** Next page limit after a failed entries request, or undefined when the
+ *  current limit is already at the floor and the caller must give up.
+ *  Halving (instead of jumping straight to the floor) keeps fast servers on
+ *  large pages: only the failing size is abandoned. Pure, for unit tests. */
+export function nextShrunkPageLimit(current: number): number | undefined {
+  const next: number = Math.max(Math.floor(current / 2), MINIFLUX_PAGE_SPLIT_MIN);
+  return next < current ? next : undefined;
+}
 
 interface IconFetch {
   iconId: number;
@@ -387,13 +402,29 @@ export class MinifluxSyncService implements FeedSyncService {
         // stable even if new entries arrive mid-sync (unlike offset paging).
         let before: number | undefined = undefined;
         let pages: number = 0;
+        // Shrinks on page failure (server size caps / read timeouts on a
+        // multi-MB page) instead of failing the whole sync after the
+        // first-screen window — same failure class the GReader batch split
+        // guards against. The loop's termination compares against THIS value.
+        let pageLimit: number = pageSize;
         for (;;) {
-          pages++;
           const options: MinifluxEntryParams = {
             status: status, starred: starred, afterEntryId: startCursor,
-            beforeEntryId: before, limit: pageSize, order: 'id', direction: 'desc',
+            beforeEntryId: before, limit: pageLimit, order: 'id', direction: 'desc',
           };
-          const page = await api.getEntries(options);
+          let page: MinifluxEntries;
+          try {
+            page = await api.getEntries(options);
+          } catch (error) {
+            const shrunk: number | undefined = nextShrunkPageLimit(pageLimit);
+            if (shrunk === undefined) {
+              throw error as Error;
+            }
+            pageLimit = shrunk;
+            Logger.warn(`Miniflux entries page failed; retrying with limit ${pageLimit}: ${(error as Error).message}`);
+            continue;
+          }
+          pages++;
           const items: MinifluxEntry[] = page.entries ?? [];
           for (const entry of items) {
             if (entry.id > maxEntryId) maxEntryId = entry.id;
@@ -404,7 +435,7 @@ export class MinifluxSyncService implements FeedSyncService {
             addNew(entry);
           }
           await insertPending();
-          if (items.length < pageSize) break;
+          if (items.length < pageLimit) break;
           if (freshSync && pages >= MAX_FRESH_BODY_PAGES) break;
           before = items[items.length - 1].id;
         }

@@ -1,6 +1,6 @@
 import { Article } from './Models';
 
-/** Ids to mark read for the long-press menu's "标记上面/下面为已读".
+/** Ids to mark read for the long-press menu's "标记以上/以下为已读".
  *
  *  Selection is POSITIONAL on the loaded list snapshot (the same philosophy
  *  as the reading neighbors via ReadingParam.listIds): "above"/"below" are
@@ -10,7 +10,7 @@ import { Article } from './Models';
  *  deviation is deliberate for ties: Android's strict `date < article.date`
  *  skips adjacent rows whose publishedAt EQUALS the pressed row (same-feed
  *  sync batches share timestamps easily), which left the row directly below
- *  immune to "标记下面为已读". Ties follow the menu label instead.
+ *  immune to "标记以下为已读". Ties follow the menu label instead.
  *
  *  Pure function so the tie behavior is unit-testable. */
 export function selectMarkDirectionIds(articles: Article[], pressedId: string, above: boolean): string[] {

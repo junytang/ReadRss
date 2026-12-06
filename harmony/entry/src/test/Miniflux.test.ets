@@ -1,5 +1,5 @@
 import { describe, it, expect, MockKit, when } from '@ohos/hypium';
-import { MinifluxSyncService } from '../main/ets/rss/MinifluxSyncService';
+import { MinifluxSyncService, nextShrunkPageLimit, MINIFLUX_PAGE_SPLIT_MIN } from '../main/ets/rss/MinifluxSyncService';
 import {
   MinifluxApi, MinifluxEntryParams, MinifluxEntry, iconDataUrl, isUnsupportedStarFieldError,
 } from '../main/ets/rss/MinifluxApi';
@@ -45,6 +45,22 @@ export default function minifluxTest(): void {
       const svc: MinifluxSyncService = new MinifluxSyncService();
       expect((await svc.markRead(account(), [], true)).length).assertEqual(0);
       expect((await svc.markStarredBatch(account(), [], true)).length).assertEqual(0);
+    });
+  });
+
+  describe('nextShrunkPageLimit adaptive page shrink', () => {
+    it('halves a failing page limit down to the floor', 0, () => {
+      // 300 -> 150 -> 75 -> 50, then gives up at the floor.
+      expect(nextShrunkPageLimit(300)).assertEqual(150);
+      expect(nextShrunkPageLimit(150)).assertEqual(75);
+      expect(nextShrunkPageLimit(75)).assertEqual(50);
+      expect(nextShrunkPageLimit(MINIFLUX_PAGE_SPLIT_MIN)).assertUndefined();
+    });
+
+    it('never shrinks below the floor or below the current limit', 0, () => {
+      expect(nextShrunkPageLimit(60)).assertEqual(MINIFLUX_PAGE_SPLIT_MIN);
+      expect(nextShrunkPageLimit(20)).assertUndefined();
+      expect(MINIFLUX_PAGE_SPLIT_MIN).assertEqual(50);
     });
   });
 

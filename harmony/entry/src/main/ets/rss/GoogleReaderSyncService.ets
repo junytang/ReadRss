@@ -64,6 +64,48 @@ interface ItemIdPage {
 }
 /** Bounded parallelism for content batches, shared with every other protocol. */
 
+/** Adaptive split floor for content batches: a failing chunk at or below this
+ *  size is reported through onDeadEnd instead of being split further. The
+ *  first-screen window proves ~20-id requests work on servers that reject
+ *  larger ones, so 10 leaves a safety margin below that. */
+export const CONTENT_SPLIT_MIN: number = 10;
+
+/** Fetch one content batch, halving it on failure down to CONTENT_SPLIT_MIN.
+ *  A whole-batch failure usually means the server rejects the REQUEST SIZE
+ *  (an `i`-param cap, a response/body limit, or a read timeout on a multi-MB
+ *  response), not every item in it: one user's GReader server failed every
+ *  fetchBatchSize(100)-id batch while the 20-id first-screen window
+ *  succeeded, so each pull landed only 20 articles and reported the rest as
+ *  failed sources. Splitting keeps the sync moving; only a MIN-size chunk
+ *  that still fails is counted (isolating a genuinely bad item to one
+ *  chunk). Never throws — dead ends return an empty result. */
+export async function fetchItemsContentsResilient(
+  batch: string[],
+  fetch: (ids: string[]) => Promise<ItemsContentsResult>,
+  onDeadEnd: () => void
+): Promise<ItemsContentsResult> {
+  let contents: ItemsContentsResult;
+  try {
+    contents = await fetch(batch);
+  } catch (error) {
+    if (batch.length <= CONTENT_SPLIT_MIN) {
+      Logger.warn(`GReader contents chunk failed (${batch.length} ids): ${(error as Error).message}`);
+      onDeadEnd();
+      return { items: [], updated: undefined };
+    }
+    const mid: number = Math.floor(batch.length / 2);
+    const left: ItemsContentsResult =
+      await fetchItemsContentsResilient(batch.slice(0, mid), fetch, onDeadEnd);
+    const right: ItemsContentsResult =
+      await fetchItemsContentsResilient(batch.slice(mid), fetch, onDeadEnd);
+    return {
+      items: left.items.concat(right.items),
+      updated: left.updated !== undefined ? left.updated : right.updated,
+    };
+  }
+  return contents;
+}
+
 /** Port of GoogleReaderRssService.kt (also handles FreshRSS). */
 export class GoogleReaderSyncService implements FeedSyncService {
   readonly canImportSubscription: boolean = false;
@@ -423,16 +465,14 @@ export class GoogleReaderSyncService implements FeedSyncService {
       // every remaining batch then updates badges silently.
       await forEachLimited(batchIndexes, async (index: number): Promise<void> => {
         const batch: string[] = toFetch.slice(index * batchSize, (index + 1) * batchSize);
-        let contents: ItemsContentsResult;
-        try {
-          contents = await api.getItemsContents(batch);
-        } catch (error) {
-          // A failed batch must not abort the sync, but a fully broken content
-          // endpoint must not be reported as success either.
-          Logger.warn(`GReader contents batch failed: ${(error as Error).message}`);
-          result.failed++;
-          return;
-        }
+        // Adaptive: a failing batch is halved and retried down to
+        // CONTENT_SPLIT_MIN instead of being dropped whole (server request
+        // size caps / read timeouts on large batches).
+        const contents: ItemsContentsResult = await fetchItemsContentsResilient(
+          batch,
+          (ids: string[]): Promise<ItemsContentsResult> => api.getItemsContents(ids),
+          (): void => { result.failed++; }
+        );
         const articles: Article[] = [];
         for (const item of contents.items) {
           if (!isValidItemId(item.id)) {
@@ -736,15 +776,13 @@ export class GoogleReaderSyncService implements FeedSyncService {
       remoteIds.push(remote);
     }
     for (const batch of chunk(remoteIds, batchSize)) {
-      let contents: ItemsContentsResult;
-      try {
-        contents = await api.getItemsContents(batch);
-      } catch (error) {
-        // A failed batch must not fail the whole backfill; the per-article
-        // fallback in ensureArticleContent still covers these on open.
-        Logger.warn(`GReader batch body fetch failed: ${(error as Error).message}`);
-        continue;
-      }
+      // Same adaptive split as the sync's content phase: the prefetch backfill
+      // must not lose a whole batch to a server request-size limit either.
+      const contents: ItemsContentsResult = await fetchItemsContentsResilient(
+        batch,
+        (ids: string[]): Promise<ItemsContentsResult> => api.getItemsContents(ids),
+        (): void => { }
+      );
       for (const item of contents.items) {
         if (!isValidItemId(item.id)) {
           continue;

@@ -186,6 +186,16 @@ export struct ArticleListView {
   // Set on disappear so multi-step async work (expandToFullPage) stops issuing
   // DB queries and touching state after the component is gone.
   private disposed: boolean = false;
+  // A sync-batch list reload is in flight: scroll marking defers to the
+  // reload's re-anchor so the mid-reload lastMarkedIndex reset cannot sweep
+  // freshly inserted rows into a scroll mark.
+  private syncListRefreshInFlight: boolean = false;
+  // Coalesces a tick that arrived while a sync list reload was committing;
+  // the in-flight pass re-runs once so the newer committed rows are shown.
+  private syncReloadQueued: boolean = false;
+  // An account switch rebuilds the list from another account's rows; a sync
+  // reload in that window would resurrect the old account's rows mid-switch.
+  private accountSwitchInFlight: boolean = false;
   @State showSearch: boolean = false;
   // Android FlowPage scrolls to the top before revealing the search bar. This
   // flag defers showing it until onScrollIndex reports index 0, so the list
@@ -424,7 +434,12 @@ export struct ArticleListView {
   /** Lightweight mid-sync refresh: per-source badges come from the feed rows,
    *  so they must be re-read on every batch. Groups and the filter projection
    *  are untouched (a sync never renames a feed or changes its group), which
-   *  avoids rebuilding the whole drawer four times a second. */
+   *  avoids rebuilding the whole drawer four times a second. Counts are NOT
+   *  aggregated here: onSyncBatch's reloadSyncList() -> load() ends in
+   *  refreshCounts(), so a second refreshCounts in the same tick would double
+   *  the two articleCounts queries every 800ms batch. When reloadSyncList is
+   *  gated (context/account switch in flight), that switch's own load also
+   *  runs refreshCounts, so the counts never go stale beyond one tick. */
   private async refreshFeedBadges(): Promise<void> {
     const seq: number = ++this.feedRefreshSeq;
     const feeds: Feed[] = await rssRepository.listFeeds();
@@ -432,8 +447,6 @@ export struct ArticleListView {
     this.iconFeeds = feeds;
     this.rebuildIconMap();
     this.feeds = filterFeedsByDrawer(this.iconFeeds, this.currentFilter);
-    // Also refreshes the global banner counts/drawer tick.
-    await this.refreshCounts();
   }
 
   onFeedIconChanged(): void {
@@ -445,21 +458,22 @@ export struct ArticleListView {
 
   /** First content batch landed: stop the spinner AND reload the list so the
    *  new articles appear at once (the batch is already committed). The "同步完成"
-   *  toast still comes at sync end; later batches only refresh counts/badges. */
+   *  toast still comes at sync end. */
   onSyncFirstBatch(): void {
     if (this.isSyncing) {
       this.isRefreshing = false;
     }
-    // Reload now with the first batch committed, preserving paging depth. Without
-    // this the list would keep showing stale data until onSyncFinished, so the UI
-    // would jump only when the final toast appears.
-    this.load(false, true);
+    // Reload now with the first batch committed, preserving paging depth and
+    // the reader's anchor. Without this the list would keep showing stale data
+    // until onSyncFinished, so the UI would jump only when the final toast
+    // appears.
+    this.reloadSyncList();
   }
 
   /** The whole sync has ended. Reload once with everything committed; only
    *  startup syncs (no page-level pull) show their toast here. */
   onSyncFinished(): void {
-    this.load(false, true);
+    this.reloadSyncList();
     // Read the authoritative AppStorage values: @StorageProp may not have
     // propagated yet, which could otherwise show a stale "success" or miss the
     // toast entirely. Page-level sync() claims the same tick, so this only
@@ -483,18 +497,94 @@ export struct ArticleListView {
     this.load(false, true);
   }
 
-  /** A sync batch was committed: refresh unread counts/badges live. The list
-   *  itself is reloaded once by onSyncFirstBatch and again by onSyncFinished;
-   *  reloading on every batch would interrupt reading. */
+  /** A sync batch was committed: refresh unread counts/badges live AND pull
+   *  the newly committed rows into the visible list. feedDataTick is throttled
+   *  to NOTIFY_INTERVAL_MS (800ms) by the sync services, so the reload stays
+   *  bounded. Android parity: Room invalidates the article PagingSource on
+   *  every DB write, so its list also updates per batch, not once at the end. */
   onSyncBatch(): void {
     // Hard requirement: unread badges/counts refresh live during sync, not only
     // at the end. Feed rows are the source of per-feed badges, so re-read them;
-    // group/filter state is left alone (a sync never renames feeds or changes
+    // group/filter state is left alone (a sync never renames a feed or changes
     // groups) to avoid rebuilding the drawer on every 800ms batch.
     this.refreshFeedBadges();
+    // Rows too: each committed batch lands in the list immediately, anchored to
+    // what the reader is looking at (see reloadSyncList).
+    this.reloadSyncList();
+  }
+
+  /** Sync-driven list reload that preserves the reader's anchor: captures the
+   *  top visible article before the reload, then realigns scroll and the
+   *  scroll-mark cursor to it afterwards. Rows a batch inserted above the
+   *  viewport are therefore never mistaken for "scrolled past" and cannot be
+   *  mass-marked read by the next scroll settle. At the top no realignment is
+   *  needed: the newly inserted head rows are what the user should see next. */
+  private async reloadSyncList(): Promise<void> {
+    if (this.disposed) {
+      return;
+    }
+    // A context switch / slide / account switch owns the list right now; its
+    // own load is authoritative and a beginLoad here would supersede it and
+    // strand its guards. The next tick retries after it settles.
+    if (this.suppressScrollMark || this.slideAnimating || this.accountSwitchInFlight) {
+      return;
+    }
+    // Coalesce a tick that arrived while a reload was still committing: the
+    // in-flight pass re-runs once with the newer rows.
+    if (this.syncListRefreshInFlight) {
+      this.syncReloadQueued = true;
+      return;
+    }
+    const anchorIndex: number = this.firstVisibleIndex;
+    const anchorArticle: Article | undefined =
+      anchorIndex > 0 && anchorIndex < this.articles.length
+        ? this.articles[anchorIndex] : undefined;
+    this.syncListRefreshInFlight = true;
+    try {
+      if (!(await this.load(false, true))) {
+        return;
+      }
+      if (anchorArticle === undefined) {
+        // At the top (or the list was empty): lastMarkedIndex = 0 from load()
+        // is already correct.
+        return;
+      }
+      const newIndex: number = this.articles.findIndex(
+        (item: Article): boolean => item.id === anchorArticle.id
+      );
+      if (newIndex < 0) {
+        // The anchor row left the current filter (e.g. reconciliation marked
+        // it read on the UNREAD tab). Keep the List's reported position as
+        // the mark cursor; any residual jump is still caught by the
+        // MAX_SCROLL_MARK_STEP re-anchor.
+        this.lastMarkedIndex = this.firstVisibleIndex;
+        return;
+      }
+      if (newIndex !== anchorIndex) {
+        try {
+          this.listScroller.scrollToIndex(newIndex, false);
+        } catch (error) {
+          // List may not have laid out the new rows yet; the anchor shifts by
+          // the inserted count and the next scroll settle re-anchors safely.
+        }
+      }
+      this.firstVisibleIndex = newIndex;
+      this.lastMarkedIndex = newIndex;
+    } finally {
+      this.syncListRefreshInFlight = false;
+      if (this.syncReloadQueued) {
+        this.syncReloadQueued = false;
+        this.reloadSyncList();
+      }
+    }
   }
 
   async onAccountSwitched(): Promise<void> {
+    // Block sync-batch list reloads for the whole switch: they read the OLD
+    // account's rows and would resurrect them between the clear below and the
+    // new account's load().
+    this.accountSwitchInFlight = true;
+    try {
     // The old account's rows must not stay on screen under the new account's
     // name while the switch's account-scoped reads are still in flight (the
     // account header updates in loadAccount below, the list only in load()).
@@ -533,6 +623,9 @@ export struct ArticleListView {
     // per-source badges and the banner never stay on the previous account.
     if (!loadCompleted) {
       await this.refreshFeeds();
+    }
+    } finally {
+      this.accountSwitchInFlight = false;
     }
   }
 
@@ -603,6 +696,13 @@ export struct ArticleListView {
   private markScrolledArticles(start: number): void {
     if (!this.markReadOnScroll || this.currentFilter !== FILTER_UNREAD
       || start <= this.lastMarkedIndex) {
+      return;
+    }
+    // A sync-batch reload is mid-flight: load() already reset the mark cursor
+    // and the re-anchor has not run yet, so an Idle here would sweep the rows
+    // the batch just inserted above the viewport. Defer to the reload's own
+    // re-anchor; the next scroll settle marks normally.
+    if (this.syncListRefreshInFlight) {
       return;
     }
     // Normal scrolling advances `start` by only a few rows per frame. A large
@@ -1133,10 +1233,10 @@ export struct ArticleListView {
       '分享此篇文章', $r('app.media.ic_share'), undefined, () => this.menuShare(),
     ));
     items.push(new CenterMenuItem(
-      '标记上面为已读', $r('app.media.ic_arrow_up'), undefined, () => this.menuMarkByDate(true),
+      '标记以上为已读', $r('app.media.ic_arrow_up'), undefined, () => this.menuMarkByDate(true),
     ));
     items.push(new CenterMenuItem(
-      '标记下面为已读', $r('app.media.ic_arrow_down'), undefined, () => this.menuMarkByDate(false),
+      '标记以下为已读', $r('app.media.ic_arrow_down'), undefined, () => this.menuMarkByDate(false),
     ));
     return items;
   }
@@ -1197,7 +1297,7 @@ export struct ArticleListView {
    *  selection lives in model/MarkDirection.ets (pure, unit-tested): positional
    *  on the loaded snapshot, ties included — Android's strict date comparison
    *  skips rows whose publishedAt equals the pressed row, which left the row
-   *  directly below immune to "标记下面为已读". */
+   *  directly below immune to "标记以下为已读". */
   private menuMarkByDate(above: boolean): void {
     const ids: string[] = selectMarkDirectionIds(this.articles, this.menuArticleId, above);
     if (ids.length === 0) {

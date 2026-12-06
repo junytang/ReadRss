@@ -81,7 +81,8 @@ export default function protocolApiTest(): void {
         .afterReturn(Promise.resolve(idsBody));
       when(requestFn)(ArgumentMatchers.any, 'entries/101')
         .afterReturn(Promise.resolve(entry));
-      when(requestFn)(ArgumentMatchers.any, 'entries', undefined, ArgumentMatchers.any)
+      // getEntries passes the 5th arg (30s read timeout for large pages).
+      when(requestFn)(ArgumentMatchers.any, 'entries', undefined, ArgumentMatchers.any, ArgumentMatchers.any)
         .afterReturn(Promise.resolve(entriesBody));
 
       const ids: number[] = await api.getEntryIds({ status: 'unread', limit: 100 });
@@ -148,13 +149,14 @@ export default function protocolApiTest(): void {
         .afterReturn(Promise.resolve(subscriptionsBody));
       when(getFn)('reader/api/0/stream/items/ids', ArgumentMatchers.any)
         .afterReturn(Promise.resolve(itemRefsBody));
-      // getItemsContents uses rawRequest directly rather than get().
+      // getItemsContents uses rawRequest directly rather than get(). The 6th
+      // matcher is the contents read-timeout override (large batches get 30s).
       const authFn = mock.mockPrivateFunc(api, 'ensureAuth');
       when(authFn)().afterReturn(Promise.resolve());
       const rawFn = mock.mockPrivateFunc(api, 'rawRequest');
       when(rawFn)(
         ArgumentMatchers.any, ArgumentMatchers.any, ArgumentMatchers.any,
-        ArgumentMatchers.any, ArgumentMatchers.any
+        ArgumentMatchers.any, ArgumentMatchers.any, ArgumentMatchers.any
       ).afterReturn(Promise.resolve(JSON.stringify(contentsBody)));
 
       const gotSubs: GReaderSubscription[] = await api.getSubscriptionList();

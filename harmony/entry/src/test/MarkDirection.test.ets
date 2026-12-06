@@ -3,7 +3,7 @@ import { Article } from '../main/ets/model/Models';
 import { selectMarkDirectionIds } from '../main/ets/model/MarkDirection';
 
 /**
- * Regression tests for the "标记上面/下面为已读" selection: the row DIRECTLY
+ * Regression tests for the "标记以上/以下为已读" selection: the row DIRECTLY
  * below the pressed row must be included even when its publishedAt equals the
  * pressed row (Android's strict date comparison skipped it — the reported bug
  * where only the second-to-last row stayed unread and "could not be marked"),

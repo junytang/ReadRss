@@ -1,6 +1,10 @@
 import { describe, it, expect, MockKit, when } from '@ohos/hypium';
-import { GoogleReaderSyncService } from '../main/ets/rss/GoogleReaderSyncService';
-import { GoogleReaderApi, ApiParams, ItemIdsDto } from '../main/ets/rss/GoogleReaderApi';
+import {
+  GoogleReaderSyncService, fetchItemsContentsResilient, CONTENT_SPLIT_MIN,
+} from '../main/ets/rss/GoogleReaderSyncService';
+import {
+  GoogleReaderApi, ApiParams, ItemIdsDto, ItemsContentsResult, GReaderItem,
+} from '../main/ets/rss/GoogleReaderApi';
 import { Account, AccountType } from '../main/ets/account/AccountModels';
 import { SyncResult, emptySyncResult } from '../main/ets/rss/SyncService';
 
@@ -22,6 +26,19 @@ function account(type: AccountType): Account {
     keepArchived: 2592000000, syncBlockList: '',
   };
   return a;
+}
+
+function itemsOf(ids: string[]): ItemsContentsResult {
+  const items: GReaderItem[] = ids.map((id: string): GReaderItem => ({ id: id }));
+  return { items: items, updated: 1 };
+}
+
+function idsOf(count: number): string[] {
+  const ids: string[] = [];
+  for (let i: number = 0; i < count; i++) {
+    ids.push(`id${i}`);
+  }
+  return ids;
 }
 
 export default function networkTest(): void {
@@ -96,6 +113,58 @@ export default function networkTest(): void {
       expect(result[0].length).assertEqual(2);
       expect(result[2].length).assertEqual(1);
       mock.clear(svc);
+    });
+  });
+
+  describe('fetchItemsContentsResilient adaptive split', () => {
+    it('succeeds without splitting when the batch works', 0, async () => {
+      let calls: number = 0;
+      const result: ItemsContentsResult = await fetchItemsContentsResilient(
+        ['a', 'b'],
+        (ids: string[]): Promise<ItemsContentsResult> => {
+          calls++;
+          return Promise.resolve(itemsOf(ids));
+        },
+        (): void => { }
+      );
+      expect(calls).assertEqual(1);
+      expect(result.items.length).assertEqual(2);
+    });
+
+    it('halves a failing batch down to the server-accepted size', 0, async () => {
+      // Regression: a server that rejects >30-id content requests made every
+      // fetchBatchSize(100) batch fail, so each sync only landed the 20-id
+      // first-screen window and reported the rest as failed sources.
+      let deadEnds: number = 0;
+      let oversizedAttempts: number = 0;
+      const result: ItemsContentsResult = await fetchItemsContentsResilient(
+        idsOf(100),
+        (request: string[]): Promise<ItemsContentsResult> => {
+          if (request.length > 30) {
+            oversizedAttempts++;
+            return Promise.reject(new Error('HTTP 414'));
+          }
+          return Promise.resolve(itemsOf(request));
+        },
+        (): void => { deadEnds++; }
+      );
+      expect(deadEnds).assertEqual(0);
+      expect(result.items.length).assertEqual(100);
+      expect(oversizedAttempts > 0).assertTrue();
+    });
+
+    it('reports dead-end chunks but never throws', 0, async () => {
+      let deadEnds: number = 0;
+      const result: ItemsContentsResult = await fetchItemsContentsResilient(
+        idsOf(24),
+        (request: string[]): Promise<ItemsContentsResult> => Promise.reject(new Error('HTTP 500')),
+        (): void => { deadEnds++; }
+      );
+      // 24 -> 12,12; each 12 (> CONTENT_SPLIT_MIN) splits into two dead-end 6s.
+      expect(CONTENT_SPLIT_MIN).assertEqual(10);
+      expect(deadEnds).assertEqual(4);
+      expect(result.items.length).assertEqual(0);
+      expect(result.updated).assertUndefined();
     });
   });
 }

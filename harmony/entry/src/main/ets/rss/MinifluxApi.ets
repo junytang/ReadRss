@@ -161,7 +161,8 @@ export class MinifluxApi {
    *  DNS hiccups). Mirrors GoogleReaderApi.withRetry; explicit HTTP status
    *  errors are surfaced immediately because retrying them cannot help. */
   private async request<T>(
-    method: http.RequestMethod, path: string, body?: string, query?: string
+    method: http.RequestMethod, path: string, body?: string, query?: string,
+    readTimeoutMs: number = 20000
   ): Promise<T> {
     let header: MinifluxHeaders = this.headers;
     if (body !== undefined) {
@@ -182,7 +183,7 @@ export class MinifluxApi {
       header: header,
       expectDataType: http.HttpDataType.STRING,
       connectTimeout: 15000,
-      readTimeout: 20000,
+      readTimeout: readTimeoutMs,
     };
     if (body !== undefined) {
       options.body = body;
@@ -307,8 +308,11 @@ export class MinifluxApi {
   }
 
   async getEntries(params: MinifluxEntryParams): Promise<MinifluxEntries> {
+    // A full page (ENTRY_PAGE_SIZE, up to 300) of entry bodies can be several
+    // MB; give it a longer read window than the default 20s so large pages
+    // are not dropped on slower servers (mirrors the GReader contents fix).
     const result = await this.request<MinifluxEntries | undefined>(
-      http.RequestMethod.GET, 'entries', undefined, this.entryQuery(params)
+      http.RequestMethod.GET, 'entries', undefined, this.entryQuery(params), 30000
     );
     return result ?? { entries: [] };
   }
