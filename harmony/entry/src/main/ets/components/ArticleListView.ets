@@ -95,6 +95,12 @@ export struct ArticleListView {
   @StorageProp('feedIconTick') @Watch('onFeedIconChanged') feedIconTick: number = 0;
   @StorageProp('accountSwitchTick') @Watch('onAccountSwitched') accountSwitchTick: number = 0;
   @StorageProp('feedDataTick') @Watch('onSyncBatch') syncBatchTick: number = 0;
+
+  // Per-commit rows/counts signal: bumped on EVERY inserted batch with no time
+  // throttle (the 800ms feedDataTick throttle let concurrently committing
+  // batches collapse into a single 20 -> 300 jump). Badges stay on the
+  // throttled tick; row reloads coalesce inside reloadSyncList.
+  @StorageProp('syncRowsTick') @Watch('onSyncRows') syncRowsTick: number = 0;
   @StorageProp('syncFirstBatchTick') @Watch('onSyncFirstBatch') firstBatchTick: number = 0;
   @StorageProp('syncFinishedTick') @Watch('onSyncFinished') syncFinishedTick: number = 0;
   @StorageProp('articleListClearTick') @Watch('onListCleared') listClearTick: number = 0;
@@ -497,19 +503,25 @@ export struct ArticleListView {
     this.load(false, true);
   }
 
-  /** A sync batch was committed: refresh unread counts/badges live AND pull
-   *  the newly committed rows into the visible list. feedDataTick is throttled
-   *  to NOTIFY_INTERVAL_MS (800ms) by the sync services, so the reload stays
-   *  bounded. Android parity: Room invalidates the article PagingSource on
-   *  every DB write, so its list also updates per batch, not once at the end. */
+  /** A sync batch was committed (throttled to NOTIFY_INTERVAL_MS by the sync
+   *  services): refresh unread badges live. Feed rows are the source of
+   *  per-feed badges, so re-read them; group/filter state is left alone (a
+   *  sync never renames a feed or changes groups) to avoid rebuilding the
+   *  whole drawer on every 800ms batch. Rows/counts are NOT refreshed here —
+   *  that is onSyncRows below, which fires per commit. */
   onSyncBatch(): void {
-    // Hard requirement: unread badges/counts refresh live during sync, not only
-    // at the end. Feed rows are the source of per-feed badges, so re-read them;
-    // group/filter state is left alone (a sync never renames a feed or changes
-    // groups) to avoid rebuilding the drawer on every 800ms batch.
     this.refreshFeedBadges();
-    // Rows too: each committed batch lands in the list immediately, anchored to
-    // what the reader is looking at (see reloadSyncList).
+  }
+
+  /** A committed batch's rows: reload the visible list immediately, anchored
+   *  to what the reader is looking at (see reloadSyncList). Unthrottled per
+   *  commit (Android parity: Room invalidates on every DB write); overlapping
+   *  ticks coalesce inside reloadSyncList, so clustered commits still cost at
+   *  most one extra reload. */
+  onSyncRows(): void {
+    // Keep the navigation unread badge (N) live per committed batch: re-derive
+    // counts from the cached DB baseline + local delta (no DB query).
+    this.applyCountsDelta();
     this.reloadSyncList();
   }
 
@@ -879,6 +891,10 @@ export struct ArticleListView {
     const allFeeds: Feed[] = lists[0];
     const allGroups: FeedGroup[] = lists[1];
     if (this.paging.isStale(seq, this.paging.getPageSeq(), this.paging.getOrderKey())) return false;
+    // Update the drawer sources even when the lists were prefetched (account
+    // switch): applyFeedFilter() alone keeps the PREVIOUS account's iconFeeds/
+    // allGroups, leaving the drawer's feed/group list empty under the new
+    // account (only the banner count showed).
     this.iconFeeds = allFeeds;
     this.rebuildIconMap();
     if (seq !== this.paging.getLoadSeq()) return false;
@@ -899,6 +915,12 @@ export struct ArticleListView {
     if (resetPaging) {
       this.finishContextSwitch(snapToTop);
     }
+    // Expand the window after every load (including sync-batch reloads):
+    // expandToFullPage is append-only and stale-guarded, so it grows the list
+    // toward FULL_PAGE_SIZE as batches commit (20 -> 120 -> 220 ...) and still
+    // reaches the full page after the sync ends. Gating on !isSyncing left the
+    // list stuck at firstPageSize when the final reload ran with isSyncing
+    // still true, and behaved differently for background syncs.
     this.scheduleExpand(seq);
     this.lastMarkedIndex = 0;
     if (seq !== this.paging.getLoadSeq()) return false;
