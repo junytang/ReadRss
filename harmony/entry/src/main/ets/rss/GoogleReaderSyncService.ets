@@ -70,6 +70,15 @@ interface ItemIdPage {
  *  larger ones, so 10 leaves a safety margin below that. */
 export const CONTENT_SPLIT_MIN: number = 10;
 
+/** Worker-start stagger for the content-batch loop. With batchCount <=
+ *  SYNC_CONCURRENCY every batch is claimed at t=0 and equal-size requests
+ *  finish in lockstep, so all inserts commit within a few hundred ms; the
+ *  per-batch reload then always reads past the whole cluster and the unread
+ *  count jumps 20 -> 300 instead of stepping 20 -> 120 -> 220 -> 300. Delaying
+ *  worker entry by this much separates the commits; later queue claims stay
+ *  immediate, so a large sync loses at most (SYNC_CONCURRENCY-1) periods. */
+export const CONTENT_START_STAGGER_MS: number = 800;
+
 /** Fetch one content batch, halving it on failure down to CONTENT_SPLIT_MIN.
  *  A whole-batch failure usually means the server rejects the REQUEST SIZE
  *  (an `i`-param cap, a response/body limit, or a read timeout on a multi-MB
@@ -522,7 +531,7 @@ export class GoogleReaderSyncService implements FeedSyncService {
         for (const article of articles) {
           addFeedNotify(notifyByFeed, article);
         }
-      }, SYNC_CONCURRENCY);
+      }, SYNC_CONCURRENCY, CONTENT_START_STAGGER_MS);
       Logger.info(`GReader sync meta+db+contents: ${Date.now() - phaseTime}ms`);
       phaseTime = Date.now();
       NotificationHelper.notifyAll(notifyByFeed);
