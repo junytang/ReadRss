@@ -15,17 +15,36 @@ export const SYNC_CONCURRENCY: number = 3;
  *  declared ready; the rest of the library is filled in silently afterwards. */
 export const UI_WINDOW_SIZE: number = 20;
 
+/** Resolve after `ms` milliseconds. */
+function delay(ms: number): Promise<void> {
+  return new Promise<void>((resolve: () => void): void => {
+    setTimeout(resolve, ms);
+  });
+}
+
 /** Run `worker` over `items` with at most `limit` tasks in flight. Items are
  *  claimed synchronously before each await, so no two workers take the same
- *  item. Used by every protocol's content-fetch phase. */
+ *  item. Used by every protocol's content-fetch phase.
+ *
+ *  `startStaggerMs` delays worker slot k's ENTRY into the pool by
+ *  k * startStaggerMs. Without it, when batchCount <= limit every batch is
+ *  claimed at t=0 and equal-size requests finish in lockstep, landing all DB
+ *  commits within a few hundred ms — the per-batch UI refresh then collapses
+ *  into a single jump (20 -> 300 instead of 20 -> 120 -> 220 -> 300). Once a
+ *  worker has entered, further claims are immediate, so a large sync loses at
+ *  most (limit-1) stagger periods in total. */
 export async function forEachLimited<T>(
-  items: T[], worker: (item: T) => Promise<void>, limit: number = SYNC_CONCURRENCY
+  items: T[], worker: (item: T) => Promise<void>, limit: number = SYNC_CONCURRENCY,
+  startStaggerMs: number = 0
 ): Promise<void> {
   if (items.length === 0) {
     return;
   }
   let next: number = 0;
-  const run = async (): Promise<void> => {
+  const run = async (slot: number): Promise<void> => {
+    if (startStaggerMs > 0 && slot > 0) {
+      await delay(slot * startStaggerMs);
+    }
     while (next < items.length) {
       const item: T = items[next++];
       await worker(item);
@@ -34,7 +53,7 @@ export async function forEachLimited<T>(
   const workers: Promise<void>[] = [];
   const count: number = Math.min(limit, items.length);
   for (let i: number = 0; i < count; i++) {
-    workers.push(run());
+    workers.push(run(i));
   }
   await Promise.all(workers);
 }

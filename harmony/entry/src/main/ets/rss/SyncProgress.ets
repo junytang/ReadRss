@@ -25,12 +25,18 @@ function signalFirstBatch(): void {
 }
 
 /**
- * Called after each content batch is inserted. Refreshes unread badges (throttled)
- * and stops the refresh spinner on the very first batch.
+ * Called after each content batch is inserted. The visible rows/counts reload
+ * is published on EVERY commit without a time throttle (Android parity: Room
+ * invalidates the PagingSource on every DB write): a pure time throttle let
+ * concurrent batches that commit within NOTIFY_INTERVAL_MS of each other
+ * collapse into one jump (20 -> 300 instead of 20 -> 120 -> 220 -> 300).
+ * Overlapping reloads are coalesced by the list itself. The heavier drawer
+ * badge refresh stays on the throttled feedDataTick.
  */
 export function notifySyncBatch(): void {
-  const now: number = Date.now();
   signalFirstBatch();
+  bumpTick('syncRowsTick');
+  const now: number = Date.now();
   if (now - lastNotify >= NOTIFY_INTERVAL_MS) {
     lastNotify = now;
     bumpTick('feedDataTick');

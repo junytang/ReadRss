@@ -152,6 +152,7 @@ export default class EntryAbility extends UIAbility {
       await gReaderTokenStore.init(context);
       AppStorage.setOrCreate<number>('accountSwitchTick', 0);
       AppStorage.setOrCreate<number>('feedDataTick', 0);
+      AppStorage.setOrCreate<number>('syncRowsTick', 0);
       AppStorage.setOrCreate<number>('syncFirstBatchTick', 0);
       AppStorage.setOrCreate<number>('syncFinishedTick', 0);
       AppStorage.setOrCreate<number>('navBackTick', 0);

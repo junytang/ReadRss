@@ -405,5 +405,41 @@ export default function utilityTest(): void {
       await registry.run('id1', action);
       expect(calls).assertEqual(2);
     });
+
+    it('start stagger separates lockstep worker entries', 0, async () => {
+      // batchCount <= limit: without a stagger every worker claims at t=0 and
+      // equal-duration batches commit in lockstep, collapsing the per-batch UI
+      // refresh into one jump. Slot k must wait k * startStaggerMs first.
+      // Workers block on an external gate until every staggered slot has
+      // claimed: a finishing slot 0 would legitimately re-claim the next item
+      // (fine in production, where commits then spread by batch duration) and
+      // would make the start gaps timing-dependent here.
+      const starts: number[] = [];
+      let release: () => void = (): void => {};
+      const gate: Promise<void> = new Promise<void>((resolve: () => void): void => {
+        release = resolve;
+      });
+      setTimeout((): void => { release(); }, 400);
+      await forEachLimited([0, 1, 2], async (item: number): Promise<void> => {
+        starts.push(Date.now());
+        await gate;
+      }, 3, 60);
+      expect(starts.length).assertEqual(3);
+      // 60ms requested; 40ms floor leaves margin for timer rounding. Timers
+      // never fire early, so load can only widen the gaps.
+      expect(starts[1] - starts[0] >= 40).assertTrue();
+      expect(starts[2] - starts[1] >= 40).assertTrue();
+    });
+
+    it('start stagger keeps single-item runs delay-free', 0, async () => {
+      const began: number = Date.now();
+      await forEachLimited([0], async (item: number): Promise<void> => {
+        await new Promise<void>((resolve: () => void): void => {
+          setTimeout(resolve, 1);
+        });
+      }, 3, 60000);
+      // Slot 0 is never delayed; a 60s stagger must not stall a 1-item run.
+      expect(Date.now() - began < 5000).assertTrue();
+    });
   });
 }
