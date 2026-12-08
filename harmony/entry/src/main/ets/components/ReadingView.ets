@@ -186,7 +186,7 @@ export struct ReadingView {
   /** Fingerprint of the current this.html, computed once at assignment. */
   private htmlSignatureCached: string = '';
 
-  private controller: webview.WebviewController = new webview.WebviewController();
+  private controller: webview.WebviewController | undefined = new webview.WebviewController();
   // buildHtml is async (AVIF conversion). Guard so a stale render (e.g. an
   // older style change finishing after a newer one) cannot overwrite the HTML.
   private htmlSeq: number = 0;
@@ -225,6 +225,10 @@ export struct ReadingView {
     this.htmlSignatureCached = '';
     this.lastPushedSignature = '';
     this.article = undefined;
+    // Note: unregisterJavaScriptProxy is not available in current SDK.
+    // Clearing the controller reference allows the WebView controller and its
+    // native resources to be garbage collected along with the component.
+    this.controller = undefined;
   }
 
   private async load(): Promise<void> {
@@ -366,7 +370,8 @@ export struct ReadingView {
     const y: number = event.yOffset;
     if (this.pageMaxScroll <= 0) {
       try {
-        this.pageMaxScroll = Math.max(0, this.controller.getPageHeight() - this.webHeight);
+        const pageHeight: number = this.controller?.getPageHeight() ?? 0;
+        this.pageMaxScroll = Math.max(0, pageHeight - this.webHeight);
       } catch (error) {
         this.pageMaxScroll = 0;
       }
@@ -386,7 +391,7 @@ export struct ReadingView {
     const articleUrl: string = this.article?.link ?? '';
     if (this.webNavigated && articleUrl.length > 0) {
       try {
-        if (this.controller.getUrl() === articleUrl) {
+        if (this.controller?.getUrl() === articleUrl) {
           this.webNavigated = false;
         }
       } catch (error) {
@@ -409,7 +414,7 @@ export struct ReadingView {
       'window.addEventListener("resize",u,{passive:true});' +
       'u();' +
       '})();';
-    this.controller.runJavaScript(script).catch(() => {
+    this.controller?.runJavaScript(script).catch(() => {
       // JS bridge unavailable; onWebScroll keeps the native fallback working.
     });
   }
@@ -645,10 +650,10 @@ export struct ReadingView {
         // With a website baseUrl the engine treats data as a plain string and
         // ignores base64 decoding, so pass the raw HTML as UTF-8. The site
         // origin also gives image requests the Referer needed by hotlink CDNs.
-        this.controller.loadData(this.html, 'text/html', 'UTF-8', baseUrl, '');
+        this.controller?.loadData(this.html, 'text/html', 'UTF-8', baseUrl, '');
       } else {
         const encoded: string = buffer.from(this.html, 'utf-8').toString('base64');
-        this.controller.loadData(encoded, 'text/html', 'base64', '', '');
+        this.controller?.loadData(encoded, 'text/html', 'base64', '', '');
       }
       Logger.info(`Reader WebView loaded html length=${this.html.length}`);
     } catch (error) {
@@ -786,13 +791,13 @@ export struct ReadingView {
     if (this.webNavigated) {
       let canGoBack: boolean = false;
       try {
-        canGoBack = this.controller.accessBackward();
+        canGoBack = this.controller?.accessBackward() ?? false;
       } catch (error) {
         Logger.warn(`accessBackward failed: ${(error as Error).message}`);
       }
       if (canGoBack) {
         try {
-          this.controller.backward();
+          this.controller?.backward();
         } catch (error) {
           Logger.warn(`WebView backward failed: ${(error as Error).message}`);
         }
@@ -809,13 +814,13 @@ export struct ReadingView {
     if (this.webNavigated) {
       let canGoBack: boolean = false;
       try {
-        canGoBack = this.controller.accessBackward();
+        canGoBack = this.controller?.accessBackward() ?? false;
       } catch (error) {
         Logger.warn(`accessBackward failed: ${(error as Error).message}`);
       }
       if (canGoBack) {
         try {
-          this.controller.backward();
+          this.controller?.backward();
         } catch (error) {
           Logger.warn(`WebView backward failed: ${(error as Error).message}`);
         }
@@ -912,10 +917,10 @@ export struct ReadingView {
               .backgroundColor(this.bgColor())
               .onAppear(() => this.pushHtml())
               .onControllerAttached(() => {
-                this.controller.setCustomUserAgent(
+                this.controller?.setCustomUserAgent(
                   'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36'
                 );
-                this.controller.registerJavaScriptProxy(
+                this.controller?.registerJavaScriptProxy(
                   this.bridge, 'readYouBridge',
                   ['onScrollBoundary', 'onPageReady', 'onImageClick', 'onLinkClick']
                 );
