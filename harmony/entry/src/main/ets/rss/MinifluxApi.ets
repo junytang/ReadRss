@@ -162,7 +162,7 @@ export class MinifluxApi {
    *  errors are surfaced immediately because retrying them cannot help. */
   private async request<T>(
     method: http.RequestMethod, path: string, body?: string, query?: string,
-    readTimeoutMs: number = 20000
+    readTimeoutMs: number = 20000, retry: boolean = true
   ): Promise<T> {
     let header: MinifluxHeaders = this.headers;
     if (body !== undefined) {
@@ -216,7 +216,7 @@ export class MinifluxApi {
         const message: string = errorText(error as Error);
         const isStatusError: boolean = message.startsWith('Miniflux HTTP ')
           || message.startsWith(NOT_FOUND);
-        if (isStatusError || attempt === 1) {
+        if (isStatusError || attempt === 1 || !retry) {
           throw error as Error;
         }
         // Transient timeout / network failure: retry once after a short pause.
@@ -309,10 +309,12 @@ export class MinifluxApi {
 
   async getEntries(params: MinifluxEntryParams): Promise<MinifluxEntries> {
     // A full page (ENTRY_PAGE_SIZE, up to 300) of entry bodies can be several
-    // MB; give it a longer read window than the default 20s so large pages
-    // are not dropped on slower servers (mirrors the GReader contents fix).
+    // MB; give it a longer read window than the default 20s. No inner retry:
+    // a failing page is retried by the caller's adaptive shrink
+    // (nextShrunkPageLimit), so an inner retry would multiply requests on a
+    // size-limited server.
     const result = await this.request<MinifluxEntries | undefined>(
-      http.RequestMethod.GET, 'entries', undefined, this.entryQuery(params), 30000
+      http.RequestMethod.GET, 'entries', undefined, this.entryQuery(params), 30000, false
     );
     return result ?? { entries: [] };
   }

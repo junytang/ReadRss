@@ -89,7 +89,7 @@ export interface StateReconciliation {
 }
 
 export interface LocalRowState {
-  /** Local DB primary key (e.g. "1|abc"). Goes into the update arrays. */
+  /** Local DB primary key (e.g. "1$abc"). Goes into the update arrays. */
   localId: string;
   /** Remote short id (e.g. "abc"). Compared against the authoritative sets. */
   remoteId: string;

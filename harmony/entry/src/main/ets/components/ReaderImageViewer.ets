@@ -191,6 +191,8 @@ export struct ReaderImageViewer {
       this.pixelMap.release();
       this.pixelMap = undefined;
     }
+    // Release the multi-MB decode buffer immediately instead of waiting for GC.
+    this.imageBytes = undefined;
   }
 
   private cancelLongPress(): void {

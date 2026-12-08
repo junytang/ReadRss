@@ -95,6 +95,8 @@ export struct ArticleListView {
   @StorageProp('feedIconTick') @Watch('onFeedIconChanged') feedIconTick: number = 0;
   @StorageProp('accountSwitchTick') @Watch('onAccountSwitched') accountSwitchTick: number = 0;
   @StorageProp('feedDataTick') @Watch('onSyncBatch') syncBatchTick: number = 0;
+  // Global sync signal (page pull OR background): gates loadMore/expand.
+  @StorageProp('syncActive') syncActive: boolean = false;
 
   // Per-commit rows/counts signal: bumped on EVERY inserted batch with no time
   // throttle (the 800ms feedDataTick throttle let concurrently committing
@@ -196,6 +198,9 @@ export struct ArticleListView {
   // reload's re-anchor so the mid-reload lastMarkedIndex reset cannot sweep
   // freshly inserted rows into a scroll mark.
   private syncListRefreshInFlight: boolean = false;
+  // Coalesces row reloads during a commit storm into one replace (counts still
+  // update per commit via applyCountsDelta).
+  private syncRowsReloadTimer: number = -1;
   // Coalesces a tick that arrived while a sync list reload was committing;
   // the in-flight pass re-runs once so the newer committed rows are shown.
   private syncReloadQueued: boolean = false;
@@ -520,9 +525,16 @@ export struct ArticleListView {
    *  most one extra reload. */
   onSyncRows(): void {
     // Keep the navigation unread badge (N) live per committed batch: re-derive
-    // counts from the cached DB baseline + local delta (no DB query).
+    // counts from the cached DB baseline + local delta (no DB query). Row
+    // reloads are coalesced (below) so a commit storm does not re-anchor the
+    // whole list per batch.
     this.applyCountsDelta();
-    this.reloadSyncList();
+    if (this.syncRowsReloadTimer === -1) {
+      this.syncRowsReloadTimer = setTimeout((): void => {
+        this.syncRowsReloadTimer = -1;
+        this.reloadSyncList();
+      }, 300);
+    }
   }
 
   /** Sync-driven list reload that preserves the reader's anchor: captures the
@@ -530,7 +542,9 @@ export struct ArticleListView {
    *  scroll-mark cursor to it afterwards. Rows a batch inserted above the
    *  viewport are therefore never mistaken for "scrolled past" and cannot be
    *  mass-marked read by the next scroll settle. At the top no realignment is
-   *  needed: the newly inserted head rows are what the user should see next. */
+   *  needed: the newly inserted head rows are what the user should see next.
+   *  Called from a 300ms coalescing timer (onSyncRows) and on first/final
+   *  batch, so a commit storm costs at most one reload per window. */
   private async reloadSyncList(): Promise<void> {
     if (this.disposed) {
       return;
@@ -669,8 +683,10 @@ export struct ArticleListView {
   async aboutToAppear(): Promise<void> {
     this.disposed = false;
     this.currentFeedId = this.feedId;
-    // activeAccountId is needed by account-scoped count deltas; load it first.
-    await this.loadAccount();
+    // First paint must not wait on the account DB read: load() only needs the
+    // cached activeAccountId (settingsStore). Load account name/type in the
+    // background so the header fills in without blocking the list.
+    this.loadAccount();
     this.load();
   }
 
@@ -697,6 +713,10 @@ export struct ArticleListView {
     if (this.searchInputTimer !== 0) {
       clearTimeout(this.searchInputTimer);
       this.searchInputTimer = 0;
+    }
+    if (this.syncRowsReloadTimer !== -1) {
+      clearTimeout(this.syncRowsReloadTimer);
+      this.syncRowsReloadTimer = -1;
     }
     readStatusStore.flush();
   }
@@ -963,9 +983,17 @@ export struct ArticleListView {
   }
 
   /** Load the remaining (up to FULL_PAGE_SIZE) lightweight rows after the first
-   *  batch has painted and the slide finished. Keeps the tab switch snappy. */
+   *  batch has painted and the slide finished. Keeps the tab switch snappy.
+   *  During a sync (syncActive) do NOT defer: a pending timer from the first
+   *  batch would be cleared by every commit (< 220ms apart) and starve the
+   *  fill-in, leaving the list stuck at firstPageSize until sync end. Run
+   *  expandToFullPage directly (append-only, stale-guarded). */
   private scheduleExpand(seq: number): void {
     if (this.paging.getDisplayLimit() >= FULL_PAGE_SIZE) {
+      return;
+    }
+    if (this.syncActive) {
+      this.expandToFullPage(seq);
       return;
     }
     if (this.expandTimer !== 0) {
@@ -1057,7 +1085,7 @@ export struct ArticleListView {
     // While a sync is committing batches the DB holds an intermediate state;
     // loading another page now could mix partial rows into the list. Triggered
     // automatically by scrolling, so ignore silently (no toast) to avoid spam.
-    if (this.isSyncing || !this.paging.getHasMore()
+    if (this.isSyncing || this.syncActive || !this.paging.getHasMore()
       || this.paging.getDisplayLimit() >= MAX_LOADED_ARTICLES) {
       return;
     }

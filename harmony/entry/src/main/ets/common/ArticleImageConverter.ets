@@ -30,6 +30,9 @@ export class ArticleImageConverter {
    *  download so each URL hits the external proxy only once. */
   private static readonly fetchInFlight: Map<string, Promise<ArrayBuffer | undefined>> =
     new Map<string, Promise<ArrayBuffer | undefined>>();
+  /** Keys whose proxy fetch failed: skip re-fetching the external proxy on
+   *  re-render (font/dark/style change) within the session. */
+  private static readonly failedKeys: Set<string> = new Set<string>();
   private static cachedBytes: number = 0;
 
   static getBytes(key: string): ArrayBuffer | undefined {
@@ -116,9 +119,11 @@ export class ArticleImageConverter {
 
   private static async convertTag(tag: string, url: string): Promise<string> {
     const key: string = ArticleImageConverter.hash(url) + '.jpg';
+    const failKey: string = ArticleImageConverter.hashKey(url);
     // Reuse already converted bytes: re-rendering the same article (font size /
     // dark mode change) used to hit the proxy again for every AVIF image.
-    if (ArticleImageConverter.getBytes(key) === undefined) {
+    if (ArticleImageConverter.getBytes(key) === undefined
+      && !ArticleImageConverter.failedKeys.has(failKey)) {
       let pending: Promise<ArrayBuffer | undefined> | undefined =
         ArticleImageConverter.fetchInFlight.get(key);
       if (pending === undefined) {
@@ -132,6 +137,9 @@ export class ArticleImageConverter {
       try {
         const bytes: ArrayBuffer | undefined = await pending;
         if (bytes === undefined) {
+          // fetchBytes already blacklisted deterministic HTTP errors; a
+          // transient transport failure (undefined without blacklist) stays
+          // retryable.
           return tag;
         }
         ArticleImageConverter.putBytes(key, bytes);
@@ -159,11 +167,17 @@ export class ArticleImageConverter {
         readTimeout: 15000,
       });
       if (response.responseCode < 200 || response.responseCode >= 300) {
+        // Deterministic proxy error (4xx/5xx): blacklist so re-render does not
+        // re-hit the proxy. Transient transport errors (below) are NOT
+        // blacklisted — a network blip must not disable the image for the
+        // whole session.
+        ArticleImageConverter.failedKeys.add(ArticleImageConverter.hashKey(url));
         return undefined;
       }
       return response.result as ArrayBuffer;
     } catch (error) {
-      Logger.error(`AVIF proxy fetch failed: ${(error as Error).message}`);
+      // Timeout / DNS / connection reset: transient — leave retryable.
+      Logger.warn(`AVIF proxy fetch failed (transient): ${(error as Error).message}`);
       return undefined;
     } finally {
       request.destroy();
@@ -173,5 +187,10 @@ export class ArticleImageConverter {
   private static hash(value: string): string {
     // A 32-bit hash collides on long URL lists and would serve the wrong image.
     return md5Hex(value).substring(0, 24);
+  }
+
+  /** failedKeys is keyed by the original URL (not the .jpg cache key). */
+  private static hashKey(url: string): string {
+    return ArticleImageConverter.hash(url);
   }
 }

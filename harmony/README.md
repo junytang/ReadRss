@@ -27,30 +27,31 @@
 
 - **原生移植**：ArkTS + ArkUI 重写界面与数据层，不是套壳；行为尽量与 Android 版一致。
 - **多后端**：本地 RSS、Fever、Google Reader / FreshRSS、Miniflux（原生 REST）；凭据加密后本地保存，多账号数据隔离。
-- **本地优先**：RDB 持久化订阅、分组、文章与已读状态；同步期间徽标实时刷新，标记已读/星标即时生效。
-- **为长文阅读打磨**：全文抓取、上下篇连续阅读（手势翻页）、图片全屏、字体与排版细项、深色模式。
-- **可验证**：命令行可编译 HAP，`./run_tests.sh` 覆盖解析、状态机、同步与数据库等关键逻辑，另有 CI 自动构建与发版。
+- **本地优先**：RDB 持久化订阅、分组、文章与已读状态；同步期间列表逐批刷新、未读徽标/计数实时更新，标记已读/星标即时生效。
+- **为长文阅读打磨**：全文抓取、上下篇连续阅读（手势翻页）、图片全屏、字体与排版细项、深色模式与 16 种主题配色。
+- **可验证**：命令行可编译 HAP，`./run_tests.sh` 覆盖解析、状态机、同步、数据库与列表通知纪律，另有 CI 自动构建与发版。
 
 ## 📰 功能一览
 
 | 分类 | 已实现能力 |
 |---|---|
-| 账号与同步 | 四种后端多账号管理与切换；ID 流对账、批量正文抓取、标记状态双向同步；token 持久化（30 天）与 401 自动重登；离线已读状态批处理与重试。 |
-| 订阅与文章 | 多源与分组浏览、未读/星标筛选、搜索、排序切换、keyset 分页、下拉同步、批量按时间标记、左右滑动作可配、源图标/缩略图/摘要显示开关。 |
+| 账号与同步 | 四种后端多账号管理与切换；ID 流对账、批量正文抓取（大批自适应折半/缩页）、标记状态双向同步；token 持久化（30 天）与 401 自动重登；离线已读状态批处理与重试；同步期列表逐批刷新、未读徽标/计数实时更新。 |
+| 订阅与文章 | 多源与分组浏览、未读/星标筛选、搜索、排序切换、LazyForEach 长列表、keyset 分页、下拉同步、按上/下标记已读、左右滑动作可配、源图标/缩略图/摘要显示开关。 |
+| 订阅/分组管理 | 添加订阅（名称/地址/分组，四协议均支持，Fever 本地回退）、编辑订阅（重命名/移动分组/取消订阅）、新建分组、侧滑抽屉并排展示、二次确认删除。 |
 | 阅读体验 | WebView 全文渲染与内联样式、AVIF 图片代理、上/下篇手势翻页（顶/底拉且需越过阈值）、图片全屏缩放与保存、系统分享、点击标题栏回顶。 |
 | 个性化 | 系统字体与外部 TTF 导入、字号缩放、深色模式、**16 种预设主题配色**（横向滚动选择、全应用实时生效），列表/阅读器/系统三处样式设置（字号、行距、字间距、对齐、粗体、图片圆角等），设置页实时预览。 |
 | 数据安全 | 凭据 DES 加密（与 Android `DESUtils` 同密钥）、按账号作用域的数据隔离与清除。 |
 
-> 仍在推进的订阅/分组管理 UI、OPML 与通知见 [功能差距与路线图](#功能差距与路线图按优先级)。
+> 仍在推进的 OPML 与通知见 [功能差距与路线图](#功能差距与路线图按优先级)。
 
 ## 🔌 后端支持
 
 | 后端 | 支持情况 | 说明 |
 |---|---|---|
 | 本地源（Local） | ✅ | 直接抓取 RSS / Atom，自研轻量 XML 解析器，无需服务端；可添加订阅。 |
-| Fever | ✅ | 分组/订阅/图标、分页文章、未读与收藏状态对账、标记读写；按能力矩阵暂为只读管理。首装只导入未读/星标，避免一次性入库几千篇。 |
-| Google Reader / FreshRSS | ✅ | ClientLogin + Token、订阅与标签、ID 流对账、批量正文抓取、标记读写；已读 ID 只用于对账、不抓正文。 |
-| Miniflux | ✅ | 原生 REST（API Token / Basic Auth）、分类订阅、图标、分页文章、状态对账与订阅管理；增量走不过滤游标，避免漏掉跨客户端已读正文。 |
+| Fever | ✅ | 分组/订阅/图标、分页文章、未读与收藏状态对账、标记读写；协议无订阅端点，添加订阅走本地抓取回退（不随后续同步更新）。首装只导入未读+星标。 |
+| Google Reader / FreshRSS | ✅ | ClientLogin + Token、订阅与标签、ID 流对账、批量正文抓取（大批自适应折半）、标记读写；已读 ID 只用于对账。 |
+| Miniflux | ✅ | 原生 REST（API Token / Basic Auth）、分类订阅、图标、分页文章（页失败自适应缩页）、状态对账与订阅管理；增量走不过滤游标。 |
 | 其他服务 | ➖ | Feedly / Inoreader 沿用 Android 版禁用策略，不提供入口。 |
 
 四种协议的速度/正确性取舍与首装 vs 增量的差异，见 [`memory.md`](https://github.com/junytang/ReadRss/blob/main/memory.md)。
@@ -124,9 +125,10 @@ harmony/
 
 ### 载入 / 同步逻辑（速览）
 
-- 三个 tick：`syncFirstBatchTick`（首批，仅一次）、`feedDataTick`（每批，节流 800ms）、`syncFinishedTick`（`RssRepository.doSync()` 的 `finally` 统一发，成功失败都有）。
-- `ArticleListView`：首批 tick 停转圈并 `load(false,true)`；批次 tick 只刷计数/徽标不碰列表；结束 tick 最终 reload。同步期间 `loadMore`/外部 `load` 被忽略，避免读到中间状态。
-- 分页用 `(published_at, id)` keyset 游标 + `loadSeq` / `pageLoadSeq` / `orderKey` 三重护栏；列表 key 含读/星状态以保证乐观标记即时可见。
+- tick：`syncFirstBatchTick`（首批，仅一次）、`syncRowsTick`（每提交必发、无时间节流，驱动列表逐批刷新与计数）、`feedDataTick`（每批，节流 800ms，驱动抽屉徽标）、`syncFinishedTick`（`RssRepository.doSync()` 的 `finally` 统一发，成功失败都有）。
+- `ArticleListView`：首批 tick 停转圈并带锚点重载；`syncRowsTick` 每批 `reloadSyncList()`（保留阅读锚点、同步期也 expand，列表逐批增长）；`feedDataTick` 只刷抽屉徽标；结束 tick 最终 reload。同步期间外部 `load`/`loadMore` 被忽略，避免读到中间状态。
+- 列表用 `LazyForEach`（`ArticleDataSource`）：追加走 `notifyAppended`、乐观标记走 `notifyKeysChanged`、全量替换才 `onDataReloaded`，避免滚动闪烁；key 含读/星状态。
+- 分页用 `(published_at, id)` keyset 游标 + `loadSeq` / `pageLoadSeq` / `orderKey` 三重护栏。
 - 完整不变量与协议差异见 `memory.md`。
 
 ### 功能差距与路线图（按优先级）
@@ -134,8 +136,6 @@ harmony/
 > P0 = 基本可用/半成品；P1 = 行为对齐；P2 = 体验增强；P3 = 平台外围。已完成项见上文「功能一览」。
 
 **P0 — 优先补齐**
-- [ ] 订阅/分组管理：`FeedListView` 的「添加订阅」入口仍注释；`SubscribeView` 已实现但未接通完整配置流程。
-- [ ] 源/分组配置抽屉：favicon 重抓、重命名/改 URL/移组、清空文章、取消订阅、批量开关；分组删除等后端方法已有，缺 UI。
 - [ ] OPML 导入 / 导出（导出可选是否含附加配置）；落实能力矩阵：Local 全功能 / GReader 可管理不可导 OPML / Fever 只读。
 - [ ] 通知：申请权限、建渠道、点击直达文章，补 Local 同步通知；去重状态需持久化（现为内存 Map）。
 
@@ -149,7 +149,7 @@ harmony/
 
 ### 自动化测试
 
-- 统一入口 `./run_tests.sh`：Hypium 单测（`harmony/entry/src/test/`，27 个文件、254 项）+ 全文提取 fixture（`testcases/verify.py`）。
+- 统一入口 `./run_tests.sh`：Hypium 单测（`harmony/entry/src/test/`，28 个文件、331 项）+ 全文提取 fixture（`testcases/verify.py`）+ 列表通知纪律守卫（`testcases/list_notifications.py`，源码扫描防止 LazyForEach 滚动闪烁回归）。
 - 新增单测必须同时在 `harmony/entry/src/test/List.test.ets` 注册。
 - CI：推送 `harmonyos-*` tag 触发 macOS runner，跑单测+fixture、构建 unsigned HAP，并用上一个 tag 到当前 tag 的提交生成 Release notes。
 

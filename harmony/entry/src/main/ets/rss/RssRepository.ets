@@ -322,6 +322,10 @@ class FeedRepository implements StatusCommitter {
   private async doSync(): Promise<SyncResult> {
     let succeeded: boolean = false;
     let failedCount: number = 0;
+    // Global sync signal: true while ANY sync (page pull or background) is
+    // committing, so the list can gate loadMore / expand uniformly. Page-local
+    // isSyncing only covers pull-to-refresh.
+    AppStorage.setOrCreate<boolean>('syncActive', true);
     try {
       const account: Account = await this.activeAccount();
       // Push optimistic marks BEFORE reconciliation. Without this, the 10s
@@ -339,7 +343,8 @@ class FeedRepository implements StatusCommitter {
     } finally {
       // Single authoritative end signal for every protocol and every error
       // path. Services only signal first-batch readiness; the final reload and
-      // toast belong here, after all batches and reconciliation are committed.
+    // toast belong here, after all batches and reconciliation are committed.
+      AppStorage.setOrCreate<boolean>('syncActive', false);
       notifySyncFinal(succeeded, failedCount);
     }
   }

@@ -370,27 +370,29 @@ export class GoogleReaderApi {
   }
 
   async getItemsContents(ids: string[]): Promise<ItemsContentsResult> {
-    return withRetry<ItemsContentsResult>(async (): Promise<ItemsContentsResult> => {
-      await this.ensureAuth();
-      const bodyParts: string[] = ids.map((id: string) => `i=${encodeURIComponent(id)}`);
-      bodyParts.push(`T=${encodeURIComponent(this.actionToken)}`);
-      const url: string = `${this.serverUrl}reader/api/0/stream/items/contents?output=json`;
-      // A full batch (fetchBatchSize, default 100) of article bodies can be
-      // several MB; the default 10s read timeout dropped exactly these large
-      // batches while small requests succeeded, so allow a longer read window.
-      const text: string = await this.rawRequest(
-        url, http.RequestMethod.POST, bodyParts.join('&'), FORM_CONTENT_TYPE,
-        `GoogleLogin auth=${this.loginToken}`, 30000
-      );
-      let dto: ItemsContentsDto;
-      try {
-        dto = JSON.parse(text) as ItemsContentsDto;
-      } catch (error) {
-        Logger.error(`GReader contents JSON parse failed, response: ${text.substring(0, 300)}`);
-        throw error as Error;
-      }
-      return { items: dto.items ?? [], updated: dto.updated };
-    }, async () => this.clearAuth());
+    // No inner withRetry: a large batch that fails is retried by the caller's
+    // adaptive split (fetchItemsContentsResilient), which halves the batch.
+    // An inner retry stacked on top multiplied requests on a size-limited
+    // server (2 x (1+2+4+8) per original batch). A 401 still clears auth via
+    // the surrounding sync flow.
+    await this.ensureAuth();
+    const bodyParts: string[] = ids.map((id: string) => `i=${encodeURIComponent(id)}`);
+    bodyParts.push(`T=${encodeURIComponent(this.actionToken)}`);
+    const url: string = `${this.serverUrl}reader/api/0/stream/items/contents?output=json`;
+    // A full batch (fetchBatchSize, default 100) of article bodies can be
+    // several MB; allow a longer read window than the 10s default.
+    const text: string = await this.rawRequest(
+      url, http.RequestMethod.POST, bodyParts.join('&'), FORM_CONTENT_TYPE,
+      `GoogleLogin auth=${this.loginToken}`, 30000
+    );
+    let dto: ItemsContentsDto;
+    try {
+      dto = JSON.parse(text) as ItemsContentsDto;
+    } catch (error) {
+      Logger.error(`GReader contents JSON parse failed, response: ${text.substring(0, 300)}`);
+      throw error as Error;
+    }
+    return { items: dto.items ?? [], updated: dto.updated };
   }
 
   /** Android sends quickadd in BOTH the query string and the POST form. */

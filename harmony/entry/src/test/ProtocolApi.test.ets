@@ -81,8 +81,9 @@ export default function protocolApiTest(): void {
         .afterReturn(Promise.resolve(idsBody));
       when(requestFn)(ArgumentMatchers.any, 'entries/101')
         .afterReturn(Promise.resolve(entry));
-      // getEntries passes the 5th arg (30s read timeout for large pages).
-      when(requestFn)(ArgumentMatchers.any, 'entries', undefined, ArgumentMatchers.any, ArgumentMatchers.any)
+      // getEntries passes 5th (30s read timeout) + 6th (false = no inner
+      // retry; the caller's adaptive shrink handles failures).
+      when(requestFn)(ArgumentMatchers.any, 'entries', undefined, ArgumentMatchers.any, ArgumentMatchers.any, false)
         .afterReturn(Promise.resolve(entriesBody));
 
       const ids: number[] = await api.getEntryIds({ status: 'unread', limit: 100 });
