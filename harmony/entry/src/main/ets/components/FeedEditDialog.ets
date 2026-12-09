@@ -4,6 +4,7 @@ import { rssRepository } from '../rss/RssRepository';
 import { FeedIcon } from '../common/FeedIcon';
 import { ToastUtil } from '../common/ToastUtil';
 import { GroupPickerView, GroupPickerOption } from './GroupPickerView';
+import { ConfirmDialogView } from './ConfirmDialogView';
 import {
   SCRIM_COLOR, DANGER_COLOR,
 } from '../common/ThemePalette';
@@ -72,8 +73,6 @@ export struct FeedEditDialog {
     const inGroup: boolean = this.groups.some((group: FeedGroup): boolean => group.id === this.feed.groupId);
     return inGroup ? undefined : { key: 'g:ungrouped', name: '未分组', groupId: this.feed.groupId };
   }
-
-
 
   private async save(): Promise<void> {
     if (this.saving || this.deleting) {
@@ -232,48 +231,6 @@ export struct FeedEditDialog {
     .transition(TransitionEffect.OPACITY.combine(TransitionEffect.scale({ x: 0.92, y: 0.92 })))
   }
 
-  /** Second-confirmation card (AccountsView "删除账号" layout): title, feed
-   *  name question, plain-text Cancel/Confirm actions — Confirm keeps the
-   *  DANGER_COLOR so the destructive choice stays visually flagged. */
-  @Builder
-  confirmUnsubscribeCard(): void {
-    Column() {
-      Text('取消订阅').fontFamily(this.appFont())
-        .fontSize(this.fs(18))
-        .fontWeight(FontWeight.Medium)
-        .fontColor(this.textColor())
-      Text(`确定取消订阅「${this.feed.title}」吗？`).fontFamily(this.appFont())
-        .fontSize(this.fs(14))
-        .fontColor(this.secondaryColor())
-        .margin({ top: 12 })
-      Row() {
-        Text('取消').fontFamily(this.appFont())
-          .fontSize(this.fs(15))
-          .fontColor(this.secondaryColor())
-          .layoutWeight(1)
-          .textAlign(TextAlign.Center)
-          .onClick(() => { this.setConfirmingUnsubscribe(false); })
-        Text('确认').fontFamily(this.appFont())
-          .fontSize(this.fs(15))
-          .fontColor(DANGER_COLOR)
-          .layoutWeight(1)
-          .textAlign(TextAlign.Center)
-          .onClick(() => {
-            this.setConfirmingUnsubscribe(false);
-            this.unsubscribe();
-          })
-      }
-      .width('100%')
-      .margin({ top: 24 })
-    }
-    .width('82%')
-    .padding(24)
-    .backgroundColor(this.surfaceColor())
-    .borderRadius(16)
-    .offset({ y: -this.topInset / 2 })
-    .transition(TransitionEffect.OPACITY.combine(TransitionEffect.scale({ x: 0.92, y: 0.92 })))
-  }
-
   build() {
     Stack() {
       Column()
@@ -287,15 +244,17 @@ export struct FeedEditDialog {
       this.dialogCard()
 
       if (this.confirmingUnsubscribe) {
-        Column()
-          .width('100%')
-          .height('100%')
-          .backgroundColor(SCRIM_COLOR)
-          .transition(TransitionEffect.OPACITY)
-          .animation({ duration: 220, curve: Curve.EaseInOut })
-          .onClick(() => { this.setConfirmingUnsubscribe(false); })
-
-        this.confirmUnsubscribeCard()
+        ConfirmDialogView({
+          title: '取消订阅',
+          description: `确定取消订阅「${this.feed.title}」吗？`,
+          confirmLabel: '确认',
+          onCancel: () => { this.setConfirmingUnsubscribe(false); },
+          onConfirm: () => {
+            this.setConfirmingUnsubscribe(false);
+            this.unsubscribe();
+          },
+          onScrimClick: () => { this.setConfirmingUnsubscribe(false); },
+        })
       }
     }
     .width('100%')

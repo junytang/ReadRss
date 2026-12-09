@@ -10,8 +10,8 @@ import {
 import { bundleManager } from '@kit.AbilityKit';
 import { Logger } from '../common/Logger';
 import { ToastUtil } from '../common/ToastUtil';
-import { DANGER_COLOR, SCRIM_COLOR } from '../common/ThemePalette';
 import { CenterMenuView, CenterMenuItem } from './CenterMenuView';
+import { ConfirmDialogView } from './ConfirmDialogView';
 
 /** Which centered popup menu is open on the settings page ('' = none). */
 const MENU_NONE: string = '';
@@ -162,7 +162,6 @@ export struct SettingsView {
     return `${this.keepArticleDays}天`;
   }
 
-
   private appFont(): string {
     return uiFont(this.fontDataTick, this.systemFontFamily);
   }
@@ -178,50 +177,6 @@ export struct SettingsView {
     }
     .width('100%')
     .padding({ left: 16 })
-  }
-
-  /** In-app second confirmation for "清除本账号所有文章" — same layout as the
-   *  FeedEditDialog unsubscribe confirm and the AccountsView delete confirm:
-   *  scrim + 82% card + -topInset/2 + 220ms, appFont/fs everywhere, the
-   *  destructive action tinted DANGER_COLOR. */
-  @Builder
-  confirmClearArticlesCard(): void {
-    Column() {
-      Text('清除所有文章').fontFamily(this.appFont())
-        .fontSize(this.fs(18))
-        .fontWeight(FontWeight.Medium)
-        .fontColor(this.textColor())
-      Text('清除当前账号的本地文章并重置其同步游标？下次下拉刷新将重新下载该账号的内容。')
-        .fontFamily(this.appFont())
-        .fontSize(this.fs(14))
-        .fontColor(this.secondaryColor())
-        .margin({ top: 12 })
-      Row() {
-        Text('取消').fontFamily(this.appFont())
-          .fontSize(this.fs(15))
-          .fontColor(this.secondaryColor())
-          .layoutWeight(1)
-          .textAlign(TextAlign.Center)
-          .onClick(() => { this.setConfirmingClearArticles(false); })
-        Text('清除').fontFamily(this.appFont())
-          .fontSize(this.fs(15))
-          .fontColor(DANGER_COLOR)
-          .layoutWeight(1)
-          .textAlign(TextAlign.Center)
-          .onClick(() => {
-            this.setConfirmingClearArticles(false);
-            this.doClearArticles();
-          })
-      }
-      .width('100%')
-      .margin({ top: 24 })
-    }
-    .width('82%')
-    .padding(24)
-    .backgroundColor(this.surfaceColor())
-    .borderRadius(16)
-    .offset({ y: -this.topInset / 2 })
-    .transition(TransitionEffect.OPACITY.combine(TransitionEffect.scale({ x: 0.92, y: 0.92 })))
   }
 
   build() {
@@ -508,15 +463,17 @@ export struct SettingsView {
 
         // Declared after the menu overlay so the confirmation stays on top.
         if (this.confirmingClearArticles) {
-          Column()
-            .width('100%')
-            .height('100%')
-            .backgroundColor(SCRIM_COLOR)
-            .transition(TransitionEffect.OPACITY)
-            .animation({ duration: 220, curve: Curve.EaseInOut })
-            .onClick(() => { this.setConfirmingClearArticles(false); })
-
-          this.confirmClearArticlesCard()
+          ConfirmDialogView({
+            title: '清除所有文章',
+            description: '清除当前账号的本地文章并重置其同步游标？下次下拉刷新将重新下载该账号的内容。',
+            confirmLabel: '清除',
+            onCancel: () => { this.setConfirmingClearArticles(false); },
+            onConfirm: () => {
+              this.setConfirmingClearArticles(false);
+              this.doClearArticles();
+            },
+            onScrimClick: () => { this.setConfirmingClearArticles(false); },
+          })
         }
       }
       .width('100%')

@@ -8,7 +8,8 @@ import {
 import { ToastUtil } from '../common/ToastUtil';
 import { bumpTick } from '../common/AppTicks';
 import { clearSyncCachesForAccount } from '../rss/SyncServiceFactory';
-import { DANGER_COLOR, SCRIM_COLOR } from '../common/ThemePalette';
+import { ConfirmDialogView } from './ConfirmDialogView';
+import { DANGER_COLOR } from '../common/ThemePalette';
 
 /** Account list: switch, edit, add and remove accounts. */
 @Component
@@ -83,7 +84,6 @@ export struct AccountsView {
       ToastUtil.show(this.getUIContext(), (error as Error).message);
     }
   }
-
 
   private appFont(): string {
     return uiFont(this.fontDataTick, this.systemFontFamily);
@@ -211,44 +211,20 @@ export struct AccountsView {
           .padding(16)
 
         if (this.pendingDelete) {
-          Column() {
-            Column() {
-              Text('删除账号').fontFamily(this.appFont())
-                .fontSize(this.fs(18))
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.textColor())
-              // Text(`确定删除「${this.pendingDelete.name}」及其本地数据吗？`).fontFamily(this.appFont())
-              Text(`确定删除「${this.pendingDelete.name}」吗？`).fontFamily(this.appFont())
-                .fontSize(this.fs(14))
-                .fontColor(this.secondaryColor())
-                .margin({ top: 12 })
-              Row() {
-                Text('取消').fontFamily(this.appFont())
-                  .fontSize(this.fs(15))
-                  .fontColor(this.secondaryColor())
-                  .layoutWeight(1)
-                  .textAlign(TextAlign.Center)
-                  .onClick(() => { this.pendingDelete = undefined; })
-                Text('删除').fontFamily(this.appFont())
-                  .fontSize(this.fs(15))
-                  .fontColor(DANGER_COLOR)
-                  .layoutWeight(1)
-                  .textAlign(TextAlign.Center)
-                  .onClick(() => this.doDelete())
-              }
-              .width('100%')
-              .margin({ top: 24 })
-            }
-            .width('85%')
-            .padding(24)
-            .borderRadius(12)
-            .backgroundColor(this.surfaceColor())
-          }
-          .width('100%')
-          .height('100%')
-          .backgroundColor(SCRIM_COLOR)
-          .justifyContent(FlexAlign.Center)
-          .position({ x: 0, y: 0 })
+          ConfirmDialogView({
+            title: '删除账号',
+            description: `确定删除「${this.pendingDelete.name}」吗？`,
+            confirmLabel: '删除',
+            onCancel: () => { this.pendingDelete = undefined; },
+            onConfirm: () => { this.doDelete(); },
+            onScrimClick: () => { this.pendingDelete = undefined; },
+          })
+            // Absolute like the old inline overlay: takes the layer out of the
+            // Column flow, otherwise its full-height Stack collapses the
+            // layoutWeight(1) list and pushes the footer hint to the top.
+            .width('100%')
+            .height('100%')
+            .position({ x: 0, y: 0 })
         }
       }
       .width('100%')
