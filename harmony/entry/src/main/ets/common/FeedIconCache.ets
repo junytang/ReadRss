@@ -13,6 +13,11 @@ class FeedIconCacheImpl {
   private static readonly MAX_MEMORY_ICONS: number = 200;
   private memory: Map<string, string> = new Map<string, string>();
   private inFlight: Set<string> = new Set<string>();
+  /** URLs whose download got a deterministic HTTP error (4xx/5xx).
+   *  Blacklisted like ArticleImageConverter.failedKeys: the URL is never
+   *  retried for the rest of the session. Transient network failures
+   *  (thrown errors) stay retryable. */
+  private readonly failedUrls: Set<string> = new Set<string>();
   private tickTimer: number = -1;
 
   /** Touch an entry so frequently used icons survive LRU eviction. */
@@ -65,6 +70,9 @@ class FeedIconCacheImpl {
     if (!url.startsWith('http://') && !url.startsWith('https://')) {
       return '';
     }
+    if (this.failedUrls.has(url)) {
+      return '';
+    }
     const known: string = this.memory.get(url) ?? '';
     if (known.length > 0) {
       return known;
@@ -100,6 +108,11 @@ class FeedIconCacheImpl {
           header: { 'User-Agent': 'Mozilla/5.0 ReadYou-Harmony' },
         });
         if (response.responseCode !== 200) {
+          // Deterministic HTTP error (4xx/5xx): blacklist the URL so later
+          // ensure() calls skip the request instead of re-fetching forever.
+          if (response.responseCode >= 400 && response.responseCode < 600) {
+            this.failedUrls.add(url);
+          }
           return '';
         }
         const data: ArrayBuffer = response.result as ArrayBuffer;
