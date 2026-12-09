@@ -1,14 +1,14 @@
 import { Account, accountTypeName } from '../account/AccountModels';
 import { accountRepository } from '../account/AccountRepository';
 import { goBack, openAccountEditor } from '../common/NavigationService';
-import { uiFontSize, uiFont } from '../common/UiKit';
+import {
+  uiFontSize, uiFont, themeBackgroundColor, themeDividerColor, themeOnPrimaryColor,
+  themePrimaryColor, themeSecondaryColor, themeSurfaceColor, themeTextColor,
+} from '../common/UiKit';
 import { ToastUtil } from '../common/ToastUtil';
 import { bumpTick } from '../common/AppTicks';
 import { clearSyncCachesForAccount } from '../rss/SyncServiceFactory';
-import {
-  themePrimary, themeBackground, themeSurface, themeText, themeSecondary,
-  themeDivider, DANGER_COLOR, SCRIM_COLOR, themeOnPrimary,
-} from '../common/ThemePalette';
+import { DANGER_COLOR, SCRIM_COLOR } from '../common/ThemePalette';
 
 /** Account list: switch, edit, add and remove accounts. */
 @Component
@@ -31,19 +31,19 @@ export struct AccountsView {
   @State pendingDelete: Account | undefined = undefined;
 
   private surfaceColor(): string {
-    return themeSurface(this.themeIndex, this.darkMode);
+    return themeSurfaceColor(this.themeIndex, this.darkMode);
   }
 
   private textColor(): string {
-    return themeText(this.themeIndex, this.darkMode);
+    return themeTextColor(this.themeIndex, this.darkMode);
   }
 
   private secondaryColor(): string {
-    return themeSecondary(this.themeIndex, this.darkMode);
+    return themeSecondaryColor(this.themeIndex, this.darkMode);
   }
 
   private primaryColor(): string {
-    return themePrimary(this.themeIndex, this.darkMode);
+    return themePrimaryColor(this.themeIndex, this.darkMode);
   }
 
   aboutToAppear(): void {
@@ -142,7 +142,7 @@ export struct AccountsView {
                       if (this.activeAccountId === account.id) {
                         Text('当前').fontFamily(this.appFont())
                           .fontSize(this.fs(11))
-                          .fontColor(themeOnPrimary(this.darkMode))
+                          .fontColor(themeOnPrimaryColor(this.darkMode))
                           .backgroundColor(this.primaryColor())
                           .borderRadius(8)
                           .padding({ left: 6, right: 6, top: 2, bottom: 2 })
@@ -201,7 +201,7 @@ export struct AccountsView {
           }
           .width('100%')
           .layoutWeight(1)
-          .divider({ strokeWidth: 1, color: themeDivider(this.themeIndex, this.darkMode) })
+          .divider({ strokeWidth: 1, color: themeDividerColor(this.themeIndex, this.darkMode) })
         }
 
         // Text('本地账号直接抓取 RSS；Fever 与 Google Reader / FreshRSS 通过远程服务同步。').fontFamily(this.appFont())
@@ -253,7 +253,7 @@ export struct AccountsView {
       }
       .width('100%')
       .height('100%')
-      .backgroundColor(themeBackground(this.themeIndex, this.darkMode))
+      .backgroundColor(themeBackgroundColor(this.themeIndex, this.darkMode))
     }
     .hideTitleBar(true)
     .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])

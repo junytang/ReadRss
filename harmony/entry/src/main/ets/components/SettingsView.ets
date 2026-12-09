@@ -3,14 +3,14 @@ import { rssRepository } from '../rss/RssRepository';
 import {
   goBack, openAccounts, openArticleListStyle, openReaderStyle, openSystemStyle,
 } from '../common/NavigationService';
-import { uiFontSize, uiFont } from '../common/UiKit';
+import {
+  uiFontSize, uiFont, themeBackgroundColor, themeDividerColor, themePrimaryColor,
+  themeSecondaryColor, themeSurfaceColor, themeTextColor,
+} from '../common/UiKit';
 import { bundleManager } from '@kit.AbilityKit';
 import { Logger } from '../common/Logger';
 import { ToastUtil } from '../common/ToastUtil';
-import {
-  themePrimary, themeBackground, themeSurface, themeText, themeSecondary,
-  themeDivider, DANGER_COLOR, SCRIM_COLOR,
-} from '../common/ThemePalette';
+import { DANGER_COLOR, SCRIM_COLOR } from '../common/ThemePalette';
 import { CenterMenuView, CenterMenuItem } from './CenterMenuView';
 
 /** Which centered popup menu is open on the settings page ('' = none). */
@@ -42,19 +42,19 @@ export struct SettingsView {
   @State confirmingClearArticles: boolean = false;
 
   private surfaceColor(): string {
-    return themeSurface(this.themeIndex, this.darkMode);
+    return themeSurfaceColor(this.themeIndex, this.darkMode);
   }
 
   private textColor(): string {
-    return themeText(this.themeIndex, this.darkMode);
+    return themeTextColor(this.themeIndex, this.darkMode);
   }
 
   private secondaryColor(): string {
-    return themeSecondary(this.themeIndex, this.darkMode);
+    return themeSecondaryColor(this.themeIndex, this.darkMode);
   }
 
   private controlColor(): string {
-    return themePrimary(this.themeIndex, this.darkMode);
+    return themePrimaryColor(this.themeIndex, this.darkMode);
   }
 
   aboutToAppear(): void {
@@ -174,7 +174,7 @@ export struct SettingsView {
       Row()
         .width('100%')
         .height(1)
-        .backgroundColor(themeDivider(this.themeIndex, this.darkMode))
+        .backgroundColor(themeDividerColor(this.themeIndex, this.darkMode))
     }
     .width('100%')
     .padding({ left: 16 })
@@ -495,7 +495,7 @@ export struct SettingsView {
       }
       .width('100%')
       .height('100%')
-      .backgroundColor(themeBackground(this.themeIndex, this.darkMode))
+      .backgroundColor(themeBackgroundColor(this.themeIndex, this.darkMode))
 
         if (this.openMenu !== MENU_NONE) {
           CenterMenuView({

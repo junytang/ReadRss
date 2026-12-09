@@ -1,6 +1,6 @@
 import { HdsTabs, hdsMaterial } from '@kit.UIDesignKit';
 import { FILTER_ALL, FILTER_STARRED, FILTER_UNREAD } from '../common/Constants';
-import { themePrimary } from '../common/ThemePalette';
+import { themePrimaryColor } from '../common/UiKit';
 
 interface FilterTab {
   key: string;
@@ -24,7 +24,7 @@ export struct FilterBarView {
   onFilterChange: (filter: string) => void = () => {};
 
   private accentColor(): string {
-    return themePrimary(this.themeIndex, this.darkMode);
+    return themePrimaryColor(this.themeIndex, this.darkMode);
   }
 
   private tabBar(tab: FilterTab): BottomTabBarStyle {

@@ -15,13 +15,10 @@ import { syncServiceFor } from '../rss/SyncServiceFactory';
 import { bumpTick } from '../common/AppTicks';
 import { goBack } from '../common/NavigationService';
 import { Logger } from '../common/Logger';
-import { uiFontSize, uiFont } from '../common/UiKit';
+import { uiFontSize, uiFont, themePrimaryColor, themeBackgroundColor, themeSurfaceColor, themeTextColor, themeSecondaryColor, themeOnPrimaryColor } from '../common/UiKit';
+import { DANGER_COLOR } from '../common/ThemePalette';
 import { ToastUtil } from '../common/ToastUtil';
 import { MinifluxSyncService } from '../rss/MinifluxSyncService';
-import {
-  themePrimary, themeBackground, themeSurface, themeText, themeSecondary,
-  DANGER_COLOR, themeOnPrimary,
-} from '../common/ThemePalette';
 
 interface TypeChoice {
   type: AccountType;
@@ -64,19 +61,23 @@ export struct AccountEditorView {
   }
 
   private textColor(): string {
-    return themeText(this.themeIndex, this.darkMode);
+    return themeTextColor(this.themeIndex, this.darkMode);
   }
 
   private secondaryColor(): string {
-    return themeSecondary(this.themeIndex, this.darkMode);
+    return themeSecondaryColor(this.themeIndex, this.darkMode);
   }
 
   private surfaceColor(): string {
-    return themeSurface(this.themeIndex, this.darkMode);
+    return themeSurfaceColor(this.themeIndex, this.darkMode);
   }
 
   private primaryColor(): string {
-    return themePrimary(this.themeIndex, this.darkMode);
+    return themePrimaryColor(this.themeIndex, this.darkMode);
+  }
+
+  private bgColor(): string {
+    return themeBackgroundColor(this.themeIndex, this.darkMode);
   }
 
   aboutToAppear(): void {
@@ -216,7 +217,6 @@ export struct AccountEditorView {
     }
   }
 
-
   private appFont(): string {
     return uiFont(this.fontDataTick, this.systemFontFamily);
   }
@@ -252,8 +252,8 @@ export struct AccountEditorView {
               ForEach(TYPES, (choice: TypeChoice) => {
                 Text(choice.label).fontFamily(this.appFont())
                   .fontSize(this.fs(13))
-                  .fontColor(this.type === choice.type ? themeOnPrimary(this.darkMode) : this.textColor())
-                  .backgroundColor(this.type === choice.type ? this.primaryColor() : themeSurface(this.themeIndex, this.darkMode))
+                  .fontColor(this.type === choice.type ? themeOnPrimaryColor(this.darkMode) : this.textColor())
+                  .backgroundColor(this.type === choice.type ? this.primaryColor() : themeSurfaceColor(this.themeIndex, this.darkMode))
                   .borderRadius(16)
                   .padding({ left: 12, right: 12, top: 7, bottom: 7 })
                   .margin({ right: 8 })
@@ -267,7 +267,7 @@ export struct AccountEditorView {
               Text('名称').fontFamily(this.appFont()).fontSize(this.fs(13)).fontColor(this.secondaryColor()).alignSelf(ItemAlign.Start)
               TextInput({ text: this.name, placeholder: '可选' })
                 .width('100%').height(44).margin({ top: 8 }).fontSize(this.fs(15)).fontFamily(this.appFont())
-                .backgroundColor(themeSurface(this.themeIndex, this.darkMode))
+                .backgroundColor(themeSurfaceColor(this.themeIndex, this.darkMode))
                 .fontColor(this.textColor())
                 .placeholderColor(this.secondaryColor())
                 .caretColor(this.primaryColor())
@@ -287,7 +287,7 @@ export struct AccountEditorView {
                       : 'https://demo.freshrss.org/api/greader.php',
                 })
                   .width('100%').height(44).margin({ top: 8 }).fontSize(this.fs(15)).fontFamily(this.appFont())
-                  .backgroundColor(themeSurface(this.themeIndex, this.darkMode))
+                  .backgroundColor(themeSurfaceColor(this.themeIndex, this.darkMode))
                   .fontColor(this.textColor())
                   .placeholderColor(this.secondaryColor())
                   .caretColor(this.primaryColor())
@@ -300,7 +300,7 @@ export struct AccountEditorView {
                   .fontFamily(this.appFont()).fontSize(this.fs(13)).fontColor(this.secondaryColor()).alignSelf(ItemAlign.Start)
                 TextInput({ text: this.username })
                   .width('100%').height(44).margin({ top: 8 }).fontSize(this.fs(15)).fontFamily(this.appFont())
-                  .backgroundColor(themeSurface(this.themeIndex, this.darkMode))
+                  .backgroundColor(themeSurfaceColor(this.themeIndex, this.darkMode))
                   .fontColor(this.textColor())
                   .placeholderColor(this.secondaryColor())
                   .caretColor(this.primaryColor())
@@ -313,7 +313,7 @@ export struct AccountEditorView {
                 TextInput({ text: this.password })
                   .width('100%').height(44).margin({ top: 8 }).fontSize(this.fs(15)).fontFamily(this.appFont())
                   .type(InputType.Password)
-                  .backgroundColor(themeSurface(this.themeIndex, this.darkMode))
+                  .backgroundColor(themeSurfaceColor(this.themeIndex, this.darkMode))
                   .fontColor(this.textColor())
                   .placeholderColor(this.secondaryColor())
                   .caretColor(this.primaryColor())
@@ -334,7 +334,7 @@ export struct AccountEditorView {
                   .alignSelf(ItemAlign.Start)
                 TextInput({ text: this.clientCertificateAlias })
                   .width('100%').height(44).margin({ top: 8 }).fontSize(this.fs(15)).fontFamily(this.appFont())
-                  .backgroundColor(themeSurface(this.themeIndex, this.darkMode))
+                  .backgroundColor(themeSurfaceColor(this.themeIndex, this.darkMode))
                   .fontColor(this.textColor())
                   .placeholderColor(this.secondaryColor())
                   .caretColor(this.primaryColor())
@@ -358,7 +358,7 @@ export struct AccountEditorView {
               .height(44)
               .margin({ top: 28 })
               .backgroundColor(this.primaryColor())
-              .fontColor(themeOnPrimary(this.darkMode))
+              .fontColor(themeOnPrimaryColor(this.darkMode))
               .enabled(!this.isSaving)
               .onClick(() => this.save())
 
@@ -375,7 +375,7 @@ export struct AccountEditorView {
       }
       .width('100%')
       .height('100%')
-      .backgroundColor(themeBackground(this.themeIndex, this.darkMode))
+      .backgroundColor(themeBackgroundColor(this.themeIndex, this.darkMode))
     }
     .hideTitleBar(true)
     .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])

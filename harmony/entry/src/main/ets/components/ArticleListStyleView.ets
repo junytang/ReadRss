@@ -1,4 +1,7 @@
-import { uiFontSize, uiFont } from '../common/UiKit';
+import {
+  uiFontSize, uiFont, themeBackgroundColor, themeDividerColor, themePrimaryColor,
+  themeSecondaryColor, themeSelectedBgColor, themeSurfaceColor, themeTextColor,
+} from '../common/UiKit';
 import { goBack, openFontPicker } from '../common/NavigationService';
 import { settingsStore } from '../data/SettingsStore';
 import { Article } from '../model/Models';
@@ -7,10 +10,6 @@ import {
   DESC_LONG, DESC_NONE, DESC_SHORT,
   SWIPE_NONE, SWIPE_TOGGLE_READ, SWIPE_TOGGLE_STARRED,
 } from '../common/Constants';
-import {
-  themePrimary, themeSelectedBg, themeBackground, themeSurface, themeText,
-  themeSecondary, themeDivider,
-} from '../common/ThemePalette';
 
 /** Appearance settings for article list rows, with a live preview on top. */
 @Component
@@ -99,7 +98,7 @@ export struct ArticleListStyleView {
       Row()
         .width('100%')
         .height(1)
-        .backgroundColor(themeDivider(this.themeIndex, this.darkMode))
+        .backgroundColor(themeDividerColor(this.themeIndex, this.darkMode))
     }
     .width('100%')
     .padding({ left: 16 })
@@ -134,28 +133,28 @@ export struct ArticleListStyleView {
 
   /** Surface used for the option buttons (a subtle raised chip). */
   private chipColor(selected: boolean): string {
-    if (selected) return themeSelectedBg(this.themeIndex, this.darkMode);
-    return themeDivider(this.themeIndex, this.darkMode);
+    if (selected) return themeSelectedBgColor(this.themeIndex, this.darkMode);
+    return themeDividerColor(this.themeIndex, this.darkMode);
   }
 
   private chipText(selected: boolean): string {
-    return selected ? themePrimary(this.themeIndex, this.darkMode) : this.secondaryColor();
+    return selected ? themePrimaryColor(this.themeIndex, this.darkMode) : this.secondaryColor();
   }
 
   private surfaceColor(): string {
-    return themeSurface(this.themeIndex, this.darkMode);
+    return themeSurfaceColor(this.themeIndex, this.darkMode);
   }
 
   private textColor(): string {
-    return themeText(this.themeIndex, this.darkMode);
+    return themeTextColor(this.themeIndex, this.darkMode);
   }
 
   private secondaryColor(): string {
-    return themeSecondary(this.themeIndex, this.darkMode);
+    return themeSecondaryColor(this.themeIndex, this.darkMode);
   }
 
   private controlColor(): string {
-    return themePrimary(this.themeIndex, this.darkMode);
+    return themePrimaryColor(this.themeIndex, this.darkMode);
   }
 
   build() {
@@ -465,7 +464,7 @@ export struct ArticleListStyleView {
       .width('100%')
       .height('100%')
       .alignItems(HorizontalAlign.Start)
-      .backgroundColor(themeBackground(this.themeIndex, this.darkMode))
+      .backgroundColor(themeBackgroundColor(this.themeIndex, this.darkMode))
     }
     .hideTitleBar(true)
     .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])

@@ -10,7 +10,7 @@ import { FILTER_UNREAD } from '../common/Constants';
 import { Logger } from '../common/Logger';
 import { WindowInsets } from '../common/WindowInsets';
 import { bumpTick } from '../common/AppTicks';
-import { themeText } from '../common/ThemePalette';
+import { themeTextColor } from '../common/UiKit';
 
 export default class EntryAbility extends UIAbility {
   private mainWindow?: window.Window;
@@ -73,7 +73,7 @@ export default class EntryAbility extends UIAbility {
     }
     const dark: boolean = settingsStore.get().darkMode;
     const themeIndex: number = settingsStore.get().themeIndex;
-    const contentColor: string = `#FF${themeText(themeIndex, dark).substring(1)}`;
+    const contentColor: string = `#FF${themeTextColor(themeIndex, dark).substring(1)}`;
     win.setWindowSystemBarProperties({
       statusBarContentColor: contentColor,
     } as window.SystemBarProperties).catch((error: Error) => {

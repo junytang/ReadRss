@@ -29,7 +29,7 @@ import { ArticleListStyleView } from '../components/ArticleListStyleView';
 import { ReaderStyleView } from '../components/ReaderStyleView';
 import { FontPickerView } from '../components/FontPickerView';
 import { SystemStyleView } from '../components/SystemStyleView';
-import { themeBackground } from '../common/ThemePalette';
+import { themeBackgroundColor } from '../common/UiKit';
 
 /** Root page: owns the Navigation container and the route table. */
 @Entry
@@ -144,7 +144,7 @@ struct Index {
     }
     .width('100%')
     .height('100%')
-    .backgroundColor(themeBackground(this.themeIndex, this.darkMode))
+    .backgroundColor(themeBackgroundColor(this.themeIndex, this.darkMode))
     // Standard ArkUI way: extend only the background into the bottom safe area,
     // while the system still reserves top space for the status bar.
     .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])

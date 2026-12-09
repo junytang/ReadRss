@@ -1,11 +1,11 @@
 import { common, ConfigurationConstant } from '@kit.AbilityKit';
-import { uiFontSize, uiFont } from '../common/UiKit';
+import {
+  uiFontSize, uiFont, themeBackgroundColor, themeDividerColor, themeOnPrimaryColor,
+  themePrimaryColor, themeSecondaryColor, themeSurfaceColor, themeTextColor,
+} from '../common/UiKit';
 import { goBack, openFontPicker } from '../common/NavigationService';
 import { settingsStore } from '../data/SettingsStore';
-import {
-  THEME_PALETTES, ThemePalette, themeBackground, themeSurface, themeText,
-  themeSecondary, themeDivider, themePrimary, themeOnPrimary,
-} from '../common/ThemePalette';
+import { THEME_PALETTES, ThemePalette } from '../common/ThemePalette';
 
 /** System-wide appearance: text scale, font family and dark mode. */
 @Component
@@ -39,15 +39,15 @@ export struct SystemStyleView {
   }
 
   private textColor(): string {
-    return themeText(this.themeIndex, this.darkMode);
+    return themeTextColor(this.themeIndex, this.darkMode);
   }
 
   private secondaryColor(): string {
-    return themeSecondary(this.themeIndex, this.darkMode);
+    return themeSecondaryColor(this.themeIndex, this.darkMode);
   }
 
   private surfaceColor(): string {
-    return themeSurface(this.themeIndex, this.darkMode);
+    return themeSurfaceColor(this.themeIndex, this.darkMode);
   }
 
   /** Thin divider between items inside a grouped settings card. */
@@ -57,7 +57,7 @@ export struct SystemStyleView {
       Row()
         .width('100%')
         .height(1)
-        .backgroundColor(themeDivider(this.themeIndex, this.darkMode))
+        .backgroundColor(themeDividerColor(this.themeIndex, this.darkMode))
     }
     .width('100%')
     .padding({ left: 16 })
@@ -86,7 +86,7 @@ export struct SystemStyleView {
         .width(70).height(60).padding(6)
         .backgroundColor(this.darkMode ? palette.bgDark : palette.bgLight).borderRadius(8)
         if (this.themeIndex === index) {
-          Text('✓').fontSize(this.fs(11)).fontWeight(FontWeight.Bold).fontColor(themeOnPrimary(this.darkMode))
+          Text('✓').fontSize(this.fs(11)).fontWeight(FontWeight.Bold).fontColor(themeOnPrimaryColor(this.darkMode))
             .width(20).height(20).borderRadius(8).textAlign(TextAlign.Center)
             .backgroundColor(this.darkMode ? palette.primaryDark : palette.primaryLight).margin({ top: 2, right: 2 })
         }
@@ -101,7 +101,7 @@ export struct SystemStyleView {
       .borderRadius(8)
       Text(palette.name)
         .fontSize(this.fs(13)).fontFamily(this.appFont())
-        .fontColor(this.themeIndex === index ? themePrimary(this.themeIndex, this.darkMode)
+        .fontColor(this.themeIndex === index ? themePrimaryColor(this.themeIndex, this.darkMode)
           : this.secondaryColor())
         .margin({ top: 6 })
     }
@@ -149,7 +149,7 @@ export struct SystemStyleView {
         Row() {
           Button() {
             Image($r('app.media.ic_back'))
-              .width(19).height(19).fillColor(themePrimary(this.themeIndex, this.darkMode))
+              .width(19).height(19).fillColor(themePrimaryColor(this.themeIndex, this.darkMode))
           }
           .type(ButtonType.Circle)
           .width(38).height(38).backgroundColor(this.surfaceColor())
@@ -174,7 +174,7 @@ export struct SystemStyleView {
                 .layoutWeight(1)
                 .alignItems(HorizontalAlign.Start)
                 Toggle({ isOn: this.darkMode, type: ToggleType.Switch })
-                  .selectedColor(themePrimary(this.themeIndex, this.darkMode))
+                  .selectedColor(themePrimaryColor(this.themeIndex, this.darkMode))
                   .switchPointColor('#FFFFFF')
                   .onChange((value: boolean) => {
                     settingsStore.setDarkMode(value);
@@ -223,8 +223,8 @@ export struct SystemStyleView {
                 Slider({ value: this.fontScaleValue, min: 0.8, max: 1.4, step: 0.05, style: SliderStyle.OutSet })
                   .layoutWeight(1)
                   .margin({ left: 12, right: 12 })
-                  .selectedColor(themePrimary(this.themeIndex, this.darkMode))
-                  .blockColor(themePrimary(this.themeIndex, this.darkMode))
+                  .selectedColor(themePrimaryColor(this.themeIndex, this.darkMode))
+                  .blockColor(themePrimaryColor(this.themeIndex, this.darkMode))
                   .onChange((value: number) => { this.applyScale(value); })
                 Text(`${Math.round(this.fontScaleValue * 100)}%`).fontSize(this.fs(13)).fontFamily(this.appFont()).fontColor(this.secondaryColor()).width(44)
               }
@@ -264,7 +264,7 @@ export struct SystemStyleView {
       .width('100%')
       .height('100%')
       .alignItems(HorizontalAlign.Start)
-      .backgroundColor(themeBackground(this.themeIndex, this.darkMode))
+      .backgroundColor(themeBackgroundColor(this.themeIndex, this.darkMode))
     }
     .hideTitleBar(true)
     .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])

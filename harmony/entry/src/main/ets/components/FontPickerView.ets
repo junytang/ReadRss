@@ -1,10 +1,12 @@
 import { common } from '@kit.AbilityKit';
 import { FontManager } from '../common/FontManager';
-import { uiFontSize, uiFont } from '../common/UiKit';
+import {
+  uiFontSize, uiFont, themeBackgroundColor, themePrimaryColor, themeSecondaryColor,
+  themeSurfaceColor, themeTextColor,
+} from '../common/UiKit';
 import { goBack } from '../common/NavigationService';
 import { settingsStore } from '../data/SettingsStore';
 import { bumpTick } from '../common/AppTicks';
-import { themeBackground, themePrimary, themeSecondary, themeSurface, themeText } from '../common/ThemePalette';
 
 interface SystemFontOption {
   key: string;
@@ -102,19 +104,19 @@ export struct FontPickerView {
   }
 
   private textColor(): string {
-    return themeText(this.themeIndex, this.darkMode);
+    return themeTextColor(this.themeIndex, this.darkMode);
   }
 
   private secondaryColor(): string {
-    return themeSecondary(this.themeIndex, this.darkMode);
+    return themeSecondaryColor(this.themeIndex, this.darkMode);
   }
 
   private surfaceColor(): string {
-    return themeSurface(this.themeIndex, this.darkMode);
+    return themeSurfaceColor(this.themeIndex, this.darkMode);
   }
 
   private primaryColor(): string {
-    return themePrimary(this.themeIndex, this.darkMode);
+    return themePrimaryColor(this.themeIndex, this.darkMode);
   }
 
   build() {
@@ -203,7 +205,7 @@ export struct FontPickerView {
       .width('100%')
       .height('100%')
       .alignItems(HorizontalAlign.Start)
-      .backgroundColor(themeBackground(this.themeIndex, this.darkMode))
+      .backgroundColor(themeBackgroundColor(this.themeIndex, this.darkMode))
     }
     .hideTitleBar(true)
     .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])

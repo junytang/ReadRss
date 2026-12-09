@@ -1,9 +1,9 @@
 import { Article } from '../model/Models';
 import { DESC_LONG, DESC_NONE, DESC_SHORT } from '../common/Constants';
-import { uiFontSize, uiFont } from '../common/UiKit';
 import {
-  themeStar, themeText, themeSecondary, themeReadText, themeSurface,
-} from '../common/ThemePalette';
+  uiFontSize, uiFont, themeReadTextColor, themeSecondaryColor, themeStarColor,
+  themeSurfaceColor, themeTextColor,
+} from '../common/UiKit';
 
 /**
  * Shared article-row layout used by BOTH the real article list
@@ -50,11 +50,11 @@ export struct ArticleRowView {
     return uiFont(this.fontDataTick, this.systemFontFamily);
   }
 
-  private textColor(): string { return themeText(this.themeIndex, this.darkMode); }
-  private secondaryColor(): string { return themeSecondary(this.themeIndex, this.darkMode); }
-  private readColor(): string { return themeReadText(this.themeIndex, this.darkMode); }
-  private surfaceColor(): string { return themeSurface(this.themeIndex, this.darkMode); }
-  private starColor(): string { return themeStar(this.themeIndex, this.darkMode); }
+  private textColor(): string { return themeTextColor(this.themeIndex, this.darkMode); }
+  private secondaryColor(): string { return themeSecondaryColor(this.themeIndex, this.darkMode); }
+  private readColor(): string { return themeReadTextColor(this.themeIndex, this.darkMode); }
+  private surfaceColor(): string { return themeSurfaceColor(this.themeIndex, this.darkMode); }
+  private starColor(): string { return themeStarColor(this.themeIndex, this.darkMode); }
 
   // Cache-miss icons fall back to the raw network URL; syncLoad(true) on a
   // network source makes ArkUI download it synchronously on the main thread

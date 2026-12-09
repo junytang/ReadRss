@@ -4,10 +4,9 @@ import { rssRepository } from '../rss/RssRepository';
 import { ToastUtil } from '../common/ToastUtil';
 import { GroupPickerView } from './GroupPickerView';
 import {
-  themePrimary, themeSecondary, themeSurface, themeText,
   SCRIM_COLOR,
 } from '../common/ThemePalette';
-import { uiFontSize, uiFont, dialogFailMessage } from '../common/UiKit';
+import { uiFontSize, uiFont, themePrimaryColor, themeSecondaryColor, themeSurfaceColor, themeTextColor, dialogFailMessage } from '../common/UiKit';
 
 /** Centered "add subscription" dialog, styled after FeedEditDialog: optional
  *  name, required feed URL, single-choice group list (GroupPickerView) and a
@@ -38,22 +37,20 @@ export struct FeedSubscribeDialog {
   }
 
   private surfaceColor(): string {
-    return themeSurface(this.themeIndex, this.darkMode);
+    return themeSurfaceColor(this.themeIndex, this.darkMode);
   }
 
   private textColor(): string {
-    return themeText(this.themeIndex, this.darkMode);
+    return themeTextColor(this.themeIndex, this.darkMode);
   }
 
   private secondaryColor(): string {
-    return themeSecondary(this.themeIndex, this.darkMode);
+    return themeSecondaryColor(this.themeIndex, this.darkMode);
   }
 
   private primaryColor(): string {
-    return themePrimary(this.themeIndex, this.darkMode);
+    return themePrimaryColor(this.themeIndex, this.darkMode);
   }
-
-
 
   private async subscribe(): Promise<void> {
     if (this.subscribing) {

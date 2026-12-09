@@ -3,9 +3,9 @@ import { rssRepository } from '../rss/RssRepository';
 
 import { ToastUtil } from '../common/ToastUtil';
 import {
-  themePrimary, themeSecondary, themeSurface, themeText, themeSelectedBg,
-} from '../common/ThemePalette';
-import { uiFontSize, uiFont, dialogFailMessage } from '../common/UiKit';
+  uiFontSize, uiFont, dialogFailMessage, themePrimaryColor, themeSecondaryColor,
+  themeSelectedBgColor, themeSurfaceColor, themeTextColor,
+} from '../common/UiKit';
 
 /** One selectable row of the group list. `groupId` is the value handed back
  *  to the host through the selectedGroupId link. */
@@ -53,23 +53,23 @@ export struct GroupPickerView {
   }
 
   private textColor(): string {
-    return themeText(this.themeIndex, this.darkMode);
+    return themeTextColor(this.themeIndex, this.darkMode);
   }
 
   private secondaryColor(): string {
-    return themeSecondary(this.themeIndex, this.darkMode);
+    return themeSecondaryColor(this.themeIndex, this.darkMode);
   }
 
   private surfaceColor(): string {
-    return themeSurface(this.themeIndex, this.darkMode);
+    return themeSurfaceColor(this.themeIndex, this.darkMode);
   }
 
   private selectedBg(): string {
-    return themeSelectedBg(this.themeIndex, this.darkMode);
+    return themeSelectedBgColor(this.themeIndex, this.darkMode);
   }
 
   private primaryColor(): string {
-    return themePrimary(this.themeIndex, this.darkMode);
+    return themePrimaryColor(this.themeIndex, this.darkMode);
   }
 
   private groupOptions(): GroupPickerOption[] {
@@ -81,8 +81,6 @@ export struct GroupPickerView {
     }
     return options;
   }
-
-
 
   /** Create the group on the server, append it to the local list and select
    *  it — mirroring Android's addNewGroup → selectedGroup sequence. The feed

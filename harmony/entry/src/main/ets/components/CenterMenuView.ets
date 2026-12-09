@@ -1,5 +1,7 @@
-import { uiFontSize, uiFont } from '../common/UiKit';
-import { themeSecondary, themeSurface, themeText, SCRIM_COLOR } from '../common/ThemePalette';
+import {
+  uiFontSize, uiFont, themeSecondaryColor, themeSurfaceColor, themeTextColor,
+} from '../common/UiKit';
+import { SCRIM_COLOR } from '../common/ThemePalette';
 
 /** One row of the centered popup menu. `icon`/`iconColor` are optional; rows
  *  without an icon render as a centred text-only row. */
@@ -47,15 +49,15 @@ export struct CenterMenuView {
   }
 
   private surfaceColor(): string {
-    return themeSurface(this.themeIndex, this.darkMode);
+    return themeSurfaceColor(this.themeIndex, this.darkMode);
   }
 
   private textColor(): string {
-    return themeText(this.themeIndex, this.darkMode);
+    return themeTextColor(this.themeIndex, this.darkMode);
   }
 
   private secondaryColor(): string {
-    return themeSecondary(this.themeIndex, this.darkMode);
+    return themeSecondaryColor(this.themeIndex, this.darkMode);
   }
 
   build() {

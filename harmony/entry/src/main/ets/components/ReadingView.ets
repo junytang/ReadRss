@@ -13,7 +13,10 @@ import { neighborIdsFromList } from '../model/AccountSelection';
 import { settingsStore } from '../data/SettingsStore';
 import { Logger } from '../common/Logger';
 import { FontManager } from '../common/FontManager';
-import { uiFontSize, uiFont } from '../common/UiKit';
+import {
+  uiFontSize, uiFont, themeBackgroundColor, themePrimaryColor, themeSecondaryColor,
+  themeSurfaceColor, themeTextColor, themeStarColor,
+} from '../common/UiKit';
 import { FeedIcon } from '../common/FeedIcon';
 import { ArticleImageConverter } from '../common/ArticleImageConverter';
 import { ReaderWebSupport } from '../common/ReaderWebSupport';
@@ -22,7 +25,6 @@ import { ToastUtil } from '../common/ToastUtil';
 import { ImageRect } from '../common/ImageFit';
 import { ReaderImageViewer } from './ReaderImageViewer';
 import { CenterMenuView, CenterMenuItem } from './CenterMenuView';
-import { themeBackground, themePrimary, themeSecondary, themeStar, themeSurface, themeText } from '../common/ThemePalette';
 
 /** Minimum vertical pull (vp) at a scroll edge that switches articles. Applies
  *  to both pull-down (previous) and pull-up (next). Large enough that ordinary
@@ -732,7 +734,7 @@ export struct ReadingView {
   }
 
   private starColor(): string {
-    return themeStar(this.themeIndex, this.darkMode);
+    return themeStarColor(this.themeIndex, this.darkMode);
   }
 
   /** Rows of the "more" menu. Same icon conventions as the article long-press
@@ -765,23 +767,23 @@ export struct ReadingView {
   }
 
   private textColor(): string {
-    return themeText(this.themeIndex, this.darkMode);
+    return themeTextColor(this.themeIndex, this.darkMode);
   }
 
   private secondaryColor(): string {
-    return themeSecondary(this.themeIndex, this.darkMode);
+    return themeSecondaryColor(this.themeIndex, this.darkMode);
   }
 
   private surfaceColor(): string {
-    return themeSurface(this.themeIndex, this.darkMode);
+    return themeSurfaceColor(this.themeIndex, this.darkMode);
   }
 
   private primaryColor(): string {
-    return themePrimary(this.themeIndex, this.darkMode);
+    return themePrimaryColor(this.themeIndex, this.darkMode);
   }
 
   private bgColor(): string {
-    return themeBackground(this.themeIndex, this.darkMode);
+    return themeBackgroundColor(this.themeIndex, this.darkMode);
   }
 
   /** Back prioritises WebView history created by in-article links: the first

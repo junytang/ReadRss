@@ -18,7 +18,10 @@ import {
   SWIPE_NONE, SWIPE_TOGGLE_READ, SWIPE_TOGGLE_STARRED,
 } from '../common/Constants';
 import { FilterBarView } from './FilterBarView';
-import { uiFontSize, uiFont } from '../common/UiKit';
+import {
+  uiFontSize, uiFont, themeSurfaceColor, themeTextColor, themeSecondaryColor,
+  themePrimaryColor, themeStarColor, themeBackgroundColor, themeDividerColor, themeSelectedBgColor,
+} from '../common/UiKit';
 import { FeedIcon } from '../common/FeedIcon';
 import { accountRepository } from '../account/AccountRepository';
 import { accountTypeShortName, AccountType, Account } from '../account/AccountModels';
@@ -30,10 +33,6 @@ import { FeedEditDialog } from './FeedEditDialog';
 import { FeedSubscribeDialog } from './FeedSubscribeDialog';
 import { ToastUtil } from '../common/ToastUtil';
 import { bumpTick } from '../common/AppTicks';
-import {
-  themePrimary, themeStar, themeBackground, themeSurface, themeText,
-  themeSecondary, themeDivider, themeSelectedBg,
-} from '../common/ThemePalette';
 
 /** Drawer panel width. The article page is pushed right by the same amount,
  *  so the drawer and the page sit side by side instead of overlaying. */
@@ -226,23 +225,23 @@ export struct ArticleListView {
   @State showSubscribe: boolean = false;
 
   private surfaceColor(): string {
-    return themeSurface(this.themeIndex, this.darkMode);
+    return themeSurfaceColor(this.themeIndex, this.darkMode);
   }
 
   private textColor(): string {
-    return themeText(this.themeIndex, this.darkMode);
+    return themeTextColor(this.themeIndex, this.darkMode);
   }
 
   private secondaryColor(): string {
-    return themeSecondary(this.themeIndex, this.darkMode);
+    return themeSecondaryColor(this.themeIndex, this.darkMode);
   }
 
   private primaryColor(): string {
-    return themePrimary(this.themeIndex, this.darkMode);
+    return themePrimaryColor(this.themeIndex, this.darkMode);
   }
 
   private starColor(): string {
-    return themeStar(this.themeIndex, this.darkMode);
+    return themeStarColor(this.themeIndex, this.darkMode);
   }
 
   /** Canonical setter: keep `articles` and the LazyForEach source in sync. */
@@ -1316,7 +1315,7 @@ export struct ArticleListView {
       .justifyContent(FlexAlign.Center)
       .alignItems(VerticalAlign.Center)
       .margin({ left: 8, right: 8 })
-      .backgroundColor(themeSelectedBg(this.themeIndex, this.darkMode))
+      .backgroundColor(themeSelectedBgColor(this.themeIndex, this.darkMode))
       .borderRadius(26)
       .onClick(() => {
         if (action === SWIPE_TOGGLE_READ) {
@@ -1481,7 +1480,6 @@ export struct ArticleListView {
     fullContentPrefetcher.ensureWindow(this.articles, this.firstVisibleIndex, this.visibleCount);
     this.scheduleExpand(seq);
   }
-
 
   private rebuildIconMap(): void {
     this.iconSrcMap.clear();
@@ -1872,7 +1870,7 @@ export struct ArticleListView {
             .height('100%')
             .translate({ y: this.prevOffset })
             .hitTestBehavior(HitTestMode.None)
-            .divider({ strokeWidth: 1, color: themeDivider(this.themeIndex, this.darkMode) })
+            .divider({ strokeWidth: 1, color: themeDividerColor(this.themeIndex, this.darkMode) })
 
             // Current list slides in from the opposite edge.
             List({ scroller: this.listScroller }) {
@@ -1910,7 +1908,7 @@ export struct ArticleListView {
             // fling does not flash blank rows (only takes effect with
             // LazyForEach; 4 balances first-frame cost against fling readiness).
             .cachedCount(4)
-            .divider({ strokeWidth: 1, color: themeDivider(this.themeIndex, this.darkMode) })
+            .divider({ strokeWidth: 1, color: themeDividerColor(this.themeIndex, this.darkMode) })
             .onReachEnd(() => { this.loadMore(); })
             .onScrollIndex((start: number, end: number) => {
               // A context switch swaps the rows but the List briefly keeps the
@@ -1985,7 +1983,7 @@ export struct ArticleListView {
       }
       .width('100%')
       .height('100%')
-      .backgroundColor(themeBackground(this.themeIndex, this.darkMode))
+      .backgroundColor(themeBackgroundColor(this.themeIndex, this.darkMode))
       // Side-by-side drawer: opening pushes the whole article page right by
       // the drawer width. The translate animates inside the same animateTo
       // that flips showFeedDrawer, so page and panel move as one unit.
@@ -2133,7 +2131,7 @@ export struct ArticleListView {
       // Paint the page root so any region the pushed page vacates during the
       // drawer animation shows the theme background instead of the bare
       // window background (white in light mode).
-      .backgroundColor(themeBackground(this.themeIndex, this.darkMode))
+      .backgroundColor(themeBackgroundColor(this.themeIndex, this.darkMode))
       .alignContent(Alignment.Bottom)
       .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
     }

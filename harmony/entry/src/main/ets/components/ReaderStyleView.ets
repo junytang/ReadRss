@@ -1,7 +1,10 @@
 import { webview } from '@kit.ArkWeb';
 import { buffer } from '@kit.ArkTS';
 import { FontManager } from '../common/FontManager';
-import { uiFontSize, uiFont } from '../common/UiKit';
+import {
+  uiFontSize, uiFont, themeBackgroundColor, themeDividerColor, themePrimaryColor,
+  themeSecondaryColor, themeSelectedBgColor, themeSurfaceColor, themeTextColor,
+} from '../common/UiKit';
 import { goBack, openFontPicker } from '../common/NavigationService';
 import { settingsStore } from '../data/SettingsStore';
 import { HtmlBuilder } from '../rss/HtmlBuilder';
@@ -12,10 +15,6 @@ import { Logger } from '../common/Logger';
 import {
   READ_ALIGN_VALUES, readerAlignLabel, READER_LETTER_SPACING_DEFAULT,
 } from '../common/Constants';
-import {
-  themePrimary, themeSelectedBg, themeBackground, themeSurface, themeText,
-  themeSecondary, themeDivider,
-} from '../common/ThemePalette';
 
 /** Appearance settings for the full-text reader, with a live preview on top.
  *  The preview is a real WebView loading HtmlBuilder output with the very same
@@ -105,25 +104,25 @@ export struct ReaderStyleView {
   }
 
   private surfaceColor(): string {
-    return themeSurface(this.themeIndex, this.darkMode);
+    return themeSurfaceColor(this.themeIndex, this.darkMode);
   }
 
   private textColor(): string {
-    return themeText(this.themeIndex, this.darkMode);
+    return themeTextColor(this.themeIndex, this.darkMode);
   }
 
   private secondaryColor(): string {
-    return themeSecondary(this.themeIndex, this.darkMode);
+    return themeSecondaryColor(this.themeIndex, this.darkMode);
   }
 
   private controlColor(): string {
-    return themePrimary(this.themeIndex, this.darkMode);
+    return themePrimaryColor(this.themeIndex, this.darkMode);
   }
 
   /** Option chip colors, matching ArticleListStyleView for a consistent look. */
   private chipColor(selected: boolean): string {
-    if (selected) return themeSelectedBg(this.themeIndex, this.darkMode);
-    return themeDivider(this.themeIndex, this.darkMode);
+    if (selected) return themeSelectedBgColor(this.themeIndex, this.darkMode);
+    return themeDividerColor(this.themeIndex, this.darkMode);
   }
 
   private chipText(selected: boolean): string {
@@ -165,7 +164,7 @@ export struct ReaderStyleView {
       Row()
         .width('100%')
         .height(1)
-        .backgroundColor(themeDivider(this.themeIndex, this.darkMode))
+        .backgroundColor(themeDividerColor(this.themeIndex, this.darkMode))
     }
     .width('100%')
     .padding({ left: 16 })
@@ -199,7 +198,7 @@ export struct ReaderStyleView {
             .fileAccess(true)
             .width('100%')
             .height(300)
-            .backgroundColor(themeSurface(this.themeIndex, this.darkMode))
+            .backgroundColor(themeSurfaceColor(this.themeIndex, this.darkMode))
             .borderRadius(10)
             .onControllerAttached(() => {
               this.previewAttached = true;
@@ -383,7 +382,7 @@ export struct ReaderStyleView {
       .width('100%')
       .height('100%')
       .alignItems(HorizontalAlign.Start)
-      .backgroundColor(themeBackground(this.themeIndex, this.darkMode))
+      .backgroundColor(themeBackgroundColor(this.themeIndex, this.darkMode))
     }
     .hideTitleBar(true)
     .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])

@@ -5,10 +5,9 @@ import { FeedIcon } from '../common/FeedIcon';
 import { ToastUtil } from '../common/ToastUtil';
 import { GroupPickerView, GroupPickerOption } from './GroupPickerView';
 import {
-  themePrimary, themeSecondary, themeSurface, themeText,
   SCRIM_COLOR, DANGER_COLOR,
 } from '../common/ThemePalette';
-import { uiFontSize, uiFont, dialogFailMessage } from '../common/UiKit';
+import { uiFontSize, uiFont, themePrimaryColor, themeSecondaryColor, themeSurfaceColor, themeTextColor, dialogFailMessage } from '../common/UiKit';
 
 /** Centered "edit subscription" dialog: feed identity header, rename input,
  *  single-choice group list (GroupPickerView), unsubscribe and save actions.
@@ -50,19 +49,19 @@ export struct FeedEditDialog {
   }
 
   private surfaceColor(): string {
-    return themeSurface(this.themeIndex, this.darkMode);
+    return themeSurfaceColor(this.themeIndex, this.darkMode);
   }
 
   private textColor(): string {
-    return themeText(this.themeIndex, this.darkMode);
+    return themeTextColor(this.themeIndex, this.darkMode);
   }
 
   private secondaryColor(): string {
-    return themeSecondary(this.themeIndex, this.darkMode);
+    return themeSecondaryColor(this.themeIndex, this.darkMode);
   }
 
   private primaryColor(): string {
-    return themePrimary(this.themeIndex, this.darkMode);
+    return themePrimaryColor(this.themeIndex, this.darkMode);
   }
 
   /** "未分组" entry for a feed that currently sits outside every group — its

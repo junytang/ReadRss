@@ -1,5 +1,7 @@
 import { readerAlignCss } from '../common/Constants';
-import { themeDivider, themeLink, themeSelectedBg, themeText } from '../common/ThemePalette';
+import {
+  themeDividerColor, themeLinkColor, themeSelectedBgColor, themeTextColor,
+} from '../common/UiKit';
 
 /** ArkTS port of Android's WebViewStyle.get() CSS variable system.
  *  The variable map is the single source of truth: get() renders it into CSS,
@@ -11,7 +13,7 @@ export class WebViewStyle {
     pageMargin: number, lineSpacing: number,
     letterSpacing: number = 0.5, textAlign: number = 0, themeIndex: number = 0
   ): Map<string, string> {
-    const textColor: string = themeText(themeIndex, dark);
+    const textColor: string = themeTextColor(themeIndex, dark);
     // CSS generic keywords must stay unquoted; only custom named fonts need
     // quoting. Quoting "sans-serif" turns it into a literal (missing) family.
     const generic: boolean = fontFamily === 'sans-serif' || fontFamily === 'serif'
@@ -30,9 +32,9 @@ export class WebViewStyle {
     vars.set('--text-bold', 'normal');
     vars.set('--text-align', readerAlignCss(textAlign));
     vars.set('--bold-text-color', textColor);
-    vars.set('--link-text-color', themeLink(themeIndex, dark));
+    vars.set('--link-text-color', themeLinkColor(themeIndex, dark));
     vars.set('--selection-text-color', textColor);
-    vars.set('--selection-bg-color', themeSelectedBg(themeIndex, dark));
+    vars.set('--selection-bg-color', themeSelectedBgColor(themeIndex, dark));
     vars.set('--subhead-bold', '600');
     vars.set('--subhead-upper-case', 'none');
     vars.set('--img-margin', '0px');
@@ -44,10 +46,10 @@ export class WebViewStyle {
     vars.set('--table-margin', '0px');
     vars.set('--table-cell-padding', '0.2em');
     vars.set('--code-text-color', textColor);
-    vars.set('--code-bg-color', themeDivider(themeIndex, dark));
+    vars.set('--code-bg-color', themeDividerColor(themeIndex, dark));
     vars.set('--code-font-family', "Menlo, Monospace, 'Courier New'");
     vars.set('--code-font-size', '0.9em');
-    vars.set('--table-row-even-bg', themeDivider(themeIndex, dark));
+    vars.set('--table-row-even-bg', themeDividerColor(themeIndex, dark));
     return vars;
   }
 

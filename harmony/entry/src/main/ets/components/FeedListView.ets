@@ -1,12 +1,9 @@
 import { Feed, FeedGroup } from '../model/Models';
 import { openAccounts } from '../common/NavigationService';
-import { uiFontSize, uiFont } from '../common/UiKit';
+import { uiFontSize, uiFont, themeSurfaceColor, themeTextColor, themeSecondaryColor, themePrimaryColor, themeSelectedBgColor } from '../common/UiKit';
 import { FeedIcon } from '../common/FeedIcon';
 import { FILTER_ALL, FILTER_STARRED } from '../common/Constants';
 import { readStatusStore } from '../rss/ReadStatusStore';
-import {
-  themeSelectedBg, themeSurface, themeText, themeSecondary, themePrimary,
-} from '../common/ThemePalette';
 
 interface FeedListRow {
   key: string;
@@ -140,23 +137,23 @@ export struct FeedListView {
   }
 
   private surfaceColor(): string {
-    return themeSurface(this.themeIndex, this.darkMode);
+    return themeSurfaceColor(this.themeIndex, this.darkMode);
   }
 
   private textColor(): string {
-    return themeText(this.themeIndex, this.darkMode);
+    return themeTextColor(this.themeIndex, this.darkMode);
   }
 
   private secondaryColor(): string {
-    return themeSecondary(this.themeIndex, this.darkMode);
+    return themeSecondaryColor(this.themeIndex, this.darkMode);
   }
 
   private selectedBg(): string {
-    return themeSelectedBg(this.themeIndex, this.darkMode);
+    return themeSelectedBgColor(this.themeIndex, this.darkMode);
   }
 
   private primaryColor(): string {
-    return themePrimary(this.themeIndex, this.darkMode);
+    return themePrimaryColor(this.themeIndex, this.darkMode);
   }
 
   private badgeCount(feed: Feed): number {

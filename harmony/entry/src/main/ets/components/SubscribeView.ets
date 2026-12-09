@@ -1,9 +1,12 @@
 import { FeedSuggestion, SUGGESTED_FEEDS } from '../common/Constants';
 import { rssRepository } from '../rss/RssRepository';
 import { goBack } from '../common/NavigationService';
-import { uiFontSize, uiFont } from '../common/UiKit';
+import {
+  uiFontSize, uiFont, themeBackgroundColor, themeOnPrimaryColor, themePrimaryColor,
+  themeSecondaryColor, themeSurfaceColor, themeTextColor,
+} from '../common/UiKit';
 import { ToastUtil } from '../common/ToastUtil';
-import { DANGER_COLOR, themeBackground, themeOnPrimary, themePrimary, themeSecondary, themeSurface, themeText } from '../common/ThemePalette';
+import { DANGER_COLOR } from '../common/ThemePalette';
 
 /** Add-subscription screen: URL entry plus a few suggested feeds. */
 @Component
@@ -22,19 +25,19 @@ export struct SubscribeView {
   @State errorMessage: string = '';
 
   private textColor(): string {
-    return themeText(this.themeIndex, this.darkMode);
+    return themeTextColor(this.themeIndex, this.darkMode);
   }
 
   private secondaryColor(): string {
-    return themeSecondary(this.themeIndex, this.darkMode);
+    return themeSecondaryColor(this.themeIndex, this.darkMode);
   }
 
   private surfaceColor(): string {
-    return themeSurface(this.themeIndex, this.darkMode);
+    return themeSurfaceColor(this.themeIndex, this.darkMode);
   }
 
   private primaryColor(): string {
-    return themePrimary(this.themeIndex, this.darkMode);
+    return themePrimaryColor(this.themeIndex, this.darkMode);
   }
 
   private async submit(url: string): Promise<void> {
@@ -53,7 +56,6 @@ export struct SubscribeView {
       this.isSubmitting = false;
     }
   }
-
 
   private appFont(): string {
     return uiFont(this.fontDataTick, this.systemFontFamily);
@@ -118,7 +120,7 @@ export struct SubscribeView {
             .height(44)
             .margin({ top: 20 })
             .backgroundColor(this.primaryColor())
-            .fontColor(themeOnPrimary(this.darkMode))
+            .fontColor(themeOnPrimaryColor(this.darkMode))
             .enabled(!this.isSubmitting)
             .onClick(() => this.submit(this.url))
 
@@ -157,7 +159,7 @@ export struct SubscribeView {
       }
       .width('100%')
       .height('100%')
-      .backgroundColor(themeBackground(this.themeIndex, this.darkMode))
+      .backgroundColor(themeBackgroundColor(this.themeIndex, this.darkMode))
     }
     .hideTitleBar(true)
     .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
