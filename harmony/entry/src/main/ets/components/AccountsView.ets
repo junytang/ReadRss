@@ -66,12 +66,22 @@ export struct AccountsView {
   }
 
   private confirmDelete(account: Account): void {
-    this.pendingDelete = account;
+    // Mount inside animateTo so ConfirmDialogView's scrim/scale transitions
+    // actually run — toggling the state bare skips them (the dialog pops).
+    this.getUIContext().animateTo({ duration: 220, curve: Curve.EaseInOut }, () => {
+      this.pendingDelete = account;
+    });
+  }
+
+  private dismissDelete(): void {
+    this.getUIContext().animateTo({ duration: 220, curve: Curve.EaseInOut }, () => {
+      this.pendingDelete = undefined;
+    });
   }
 
   private async doDelete(): Promise<void> {
     const account: Account | undefined = this.pendingDelete;
-    this.pendingDelete = undefined;
+    this.dismissDelete();
     if (!account) {
       return;
     }
@@ -216,9 +226,9 @@ export struct AccountsView {
             title: '删除账号',
             description: `确定删除「${this.pendingDelete.name}」吗？`,
             confirmLabel: '删除',
-            onCancel: () => { this.pendingDelete = undefined; },
+            onCancel: () => { this.dismissDelete(); },
             onConfirm: () => { this.doDelete(); },
-            onScrimClick: () => { this.pendingDelete = undefined; },
+            onScrimClick: () => { this.dismissDelete(); },
           })
             // Absolute like the old inline overlay: takes the layer out of the
             // Column flow, otherwise its full-height Stack collapses the
