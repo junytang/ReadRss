@@ -1552,6 +1552,32 @@ export struct ArticleListView {
     });
   }
 
+  /** Full-screen modal content for the two centered menus (mutually
+   *  exclusive in practice: the scrim covers every control that could open
+   *  the other menu). Rendered in the app-top layer via bindContentCover —
+   *  see the bind on the outer Stack — so the scrim dims the HDS bars too. */
+  @Builder
+  menuCover(): void {
+    if (this.showArticleMenu) {
+      CenterMenuView({
+        items: this.articleMenuItems(),
+        onDismiss: () => { this.setArticleMenuVisible(false); },
+      })
+        // A custom component has no implicit size; without 100%x100% the
+        // internal percentage sizes collapse to a content-sized wrapper.
+        .width('100%')
+        .height('100%')
+    } else if (this.showMarkReadMenu) {
+      CenterMenuView({
+        title: '标记为已读',
+        items: this.markReadMenuItems(),
+        onDismiss: () => { this.setMarkReadMenuVisible(false); },
+      })
+        .width('100%')
+        .height('100%')
+    }
+  }
+
   @Builder
   searchBar(): void {
     TextInput({ placeholder: '搜索文章…', text: this.searchText })
@@ -2109,29 +2135,6 @@ export struct ArticleListView {
         .translate({ x: this.showFeedDrawer ? DRAWER_WIDTH : '0%' })
         .hitTestBehavior(HitTestMode.None)
 
-      if (this.showArticleMenu) {
-        CenterMenuView({
-          items: this.articleMenuItems(),
-          onDismiss: () => { this.setArticleMenuVisible(false); },
-        })
-          // A custom component has no implicit size; without 100%x100% the
-          // internal percentage sizes collapse to a content-sized wrapper.
-          .width('100%')
-          .height('100%')
-          .zIndex(40)
-      }
-
-      if (this.showMarkReadMenu) {
-        CenterMenuView({
-          title: '标记为已读',
-          items: this.markReadMenuItems(),
-          onDismiss: () => { this.setMarkReadMenuVisible(false); },
-        })
-          .width('100%')
-          .height('100%')
-          .zIndex(40)
-      }
-
       if (this.showFeedDrawer) {
         Stack() {
           // Transparent catcher: the drawer no longer dims the page (the
@@ -2220,6 +2223,32 @@ export struct ArticleListView {
       // bar's own topInset padding keeps its buttons below the icons.
       .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
       .clip(false)
+      // The two centered menus live in the app-top modal layer, NOT in this
+      // Stack: in-page overlays render BELOW the HDS title bar / floating
+      // filter bar, whose frosted material + gradient mask painted whitish
+      // bands over the scrim in the status- and nav-bar strips. The full
+      // modal spans the whole physical screen (enableSafeArea defaults to
+      // false) at the app-top interaction layer, so the scrim dims the bars
+      // too. backgroundColor must be Transparent (its default is White) so
+      // the 60%-black scrim is the only dim. The cover transition mirrors
+      // the internal scrim/card 220ms EaseInOut; onWillDismiss routes back
+      // presses through the same animateTo-wrapped setters.
+      .bindContentCover(
+        this.showArticleMenu || this.showMarkReadMenu,
+        this.menuCover(),
+        {
+          backgroundColor: Color.Transparent,
+          transition: TransitionEffect.OPACITY.animation({ duration: 220, curve: Curve.EaseInOut }),
+          onWillDismiss: (action: DismissContentCoverAction) => {
+            if (this.showArticleMenu) {
+              this.setArticleMenuVisible(false);
+            } else if (this.showMarkReadMenu) {
+              this.setMarkReadMenuVisible(false);
+            }
+            action.dismiss();
+          },
+        },
+      )
     }
     .hideTitleBar(true)
     .clip(false)
