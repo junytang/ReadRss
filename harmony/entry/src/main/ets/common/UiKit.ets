@@ -24,6 +24,15 @@ export function dialogFailMessage(prefix: string, error: Error): string {
   return `${prefix}${detail}`;
 }
 
+/** Add an alpha channel to a 6-digit `#RRGGBB` theme color. Used for the
+ *  translucent status bar / title bar backgrounds so they follow the palette. */
+export function withAlpha(color: string, alpha: number): string {
+  const rgb: string = color.length === 9 ? color.substring(3) : color.substring(1);
+  const a: number = Math.round(Math.min(1, Math.max(0, alpha)) * 255);
+  const hex: string = a.toString(16).padStart(2, '0');
+  return `#${hex}${rgb}`;
+}
+
 /** Theme colors, re-exported from ThemePalette under `...Color` names so
  *  views import every styling helper from this module. Re-exporting (instead
  *  of wrapping) keeps the authoritative `(themeIndex, dark)` signatures and
