@@ -21,6 +21,9 @@ import { bumpTick } from './AppTicks';
 /** App-wide navigation stack so nested views can navigate without prop drilling. */
 export const navStack: NavPathStack = new NavPathStack();
 
+/** Root article-list scroller (shared instance for the root page). */
+export const rootListScroller: Scroller = new Scroller();
+
 const noParam: EmptyNavParam = {};
 
 export function openFlow(feedId: string, feedTitle: string): void {

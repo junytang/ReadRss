@@ -1,0 +1,85 @@
+import { openSettings } from '../common/NavigationService';
+import {
+  uiFontSize, uiFont, themeBackgroundColor, themeSurfaceColor, themeTextColor,
+  themePrimaryColor,
+} from '../common/UiKit';
+
+/** Shared header title row — the single source of truth for the header design
+ *  used by BOTH the HDS root title bar (via stackBuilder) and the pushed
+ *  pages' custom headers: fs(19) Medium title, 38vp circle buttons on the
+ *  theme surface color, 19vp icons tinted with the theme primary color.
+ *  Callers own the vertical padding (the root bar pads inside its fixed 56vp
+ *  slot; pushed pages pad by the status-bar inset) and wire the actions: the
+ *  root bar dispatches ticks to the ArticleListView instance, pushed pages
+ *  call their own methods directly. */
+@Component
+export struct HeaderTitleRow {
+  @StorageLink('darkMode') darkMode: boolean = false;
+  @StorageProp('themeIndex') themeIndex: number = 0;
+  @StorageProp('fontScale') fontScale: number = 1;
+  @StorageProp('fontDataTick') fontDataTick: number = 0;
+  @StorageProp('systemFontFamily') systemFontFamily: string = 'sans-serif';
+  @Prop headerTitle: string = '';
+  @Prop padTop: number = 0;
+  @Prop padBottom: number = 0;
+  leadingIcon: Resource = $r('app.media.ic_back');
+  onLeadingClick: () => void = () => {};
+  onSearchClick: () => void = () => {};
+  onMarkReadClick: () => void = () => {};
+  onRowClick: () => void = () => {};
+
+  private fs(size: number): number {
+    return uiFontSize(size, this.fontScale);
+  }
+
+  private appFont(): string {
+    return uiFont(this.fontDataTick, this.systemFontFamily);
+  }
+
+  /** One header action button: 38vp circle on the surface color with a 19vp
+   *  primary-tinted icon. marginValue gives the leading button its right
+   *  margin and the trailing buttons their left margin. */
+  @Builder
+  headerButton(icon: Resource, marginValue: Margin, action: () => void) {
+    Button() {
+      Image(icon)
+        .width(19)
+        .height(19)
+        .fillColor(themePrimaryColor(this.themeIndex, this.darkMode))
+    }
+    .type(ButtonType.Circle)
+    .width(38)
+    .height(38)
+    .backgroundColor(themeSurfaceColor(this.themeIndex, this.darkMode))
+    // 2vp page-background outline around the surface circle: bg and surface
+    // are near-identical hues, so a 1vp hairline was sub-perceptual; 2vp
+    // reads as a visible separation ring between the button and the page
+    // background (and the frosted bar material under it).
+    .border({ width: 2, color: themeBackgroundColor(this.themeIndex, this.darkMode) })
+    .margin(marginValue)
+    .onClick((): void => { action(); })
+  }
+
+  build() {
+    Row() {
+      this.headerButton(this.leadingIcon, { right: 8 }, this.onLeadingClick)
+
+      Text(this.headerTitle).fontFamily(this.appFont())
+        .fontSize(this.fs(19))
+        .fontWeight(FontWeight.Medium)
+        .fontColor(themeTextColor(this.themeIndex, this.darkMode))
+        .layoutWeight(1)
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+
+      this.headerButton($r('app.media.ic_settings'), { left: 8 }, (): void => { openSettings(); })
+      this.headerButton($r('app.media.ic_search'), { left: 8 }, this.onSearchClick)
+      this.headerButton($r('app.media.ic_mark_read'), { left: 8 }, this.onMarkReadClick)
+    }
+    .width('100%')
+    .padding({ left: 12, right: 16, top: this.padTop, bottom: this.padBottom })
+    // Tapping the title row scrolls the list back to the top. The buttons
+    // consume their own clicks, so they don't trigger this.
+    .onClick((): void => { this.onRowClick(); })
+  }
+}

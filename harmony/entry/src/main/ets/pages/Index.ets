@@ -1,4 +1,11 @@
 import {
+  HdsNavigation, HdsNavigationTitleMode, ScrollEffectType, HdsNavigationTitleBarOptions, TitleBarStyleOptions,
+  ScrollEffectOptions, HdsNavigationTitleBarStyle, HdsNavigationBackgroundStyle,
+  HdsNavigationTitleStyle, TitleBarContentOptions, HdsNavigationTitle,
+  HdsTitleBarContentStyle, PaddingOptions, hdsMaterial, SystemMaterialParams,
+} from '@kit.UIDesignKit';
+import { LengthMetrics } from '@kit.ArkUI';
+import {
   AccountEditorParam,
   ArticleScope,
   FlowParam,
@@ -15,9 +22,13 @@ import {
   ROUTE_SYSTEM_STYLE,
   ROUTE_SUBSCRIBE,
 } from '../common/Constants';
-import { navStack, openSettings, openAccounts, openAccountEditor } from '../common/NavigationService';
+import {
+  navStack, openSettings, openAccounts, openAccountEditor, rootListScroller,
+} from '../common/NavigationService';
 import { FontManager } from '../common/FontManager';
 import { WindowInsets } from '../common/WindowInsets';
+import { systemBarTheme } from '../common/SystemBarTheme';
+import { HeaderTitleRow } from '../components/HeaderTitleRow';
 import { settingsStore } from '../data/SettingsStore';
 import { ArticleListView } from '../components/ArticleListView';
 import { ReadingView } from '../components/ReadingView';
@@ -29,19 +40,31 @@ import { ArticleListStyleView } from '../components/ArticleListStyleView';
 import { ReaderStyleView } from '../components/ReaderStyleView';
 import { FontPickerView } from '../components/FontPickerView';
 import { SystemStyleView } from '../components/SystemStyleView';
-import { themeBackgroundColor } from '../common/UiKit';
+import {
+  themeBackgroundColor, themeTextColor,
+} from '../common/UiKit';
+import { bumpTick } from '../common/AppTicks';
 
 /** Root page: owns the Navigation container and the route table. */
 @Entry
 @Component
 struct Index {
   @State pathStack: NavPathStack = navStack;
-  @StorageLink('darkMode') darkMode: boolean = false;
-  @StorageProp('themeIndex') themeIndex: number = 0;
-  @StorageProp('topInset') topInset: number = 0;
+  @StorageLink('darkMode') @Watch('onSystemBarThemeChange') darkMode: boolean = false;
+  @StorageProp('themeIndex') @Watch('onSystemBarThemeChange') themeIndex: number = 0;
+  @StorageProp('navMainTitle') navMainTitle: string = '未读文章';
   @StorageProp('firstRunTick') @Watch('onFirstRunTick') firstRunTick: number = 0;
   private firstRunGuided: boolean = false;
   private guideTimer: number = 0;
+  // 沉浸光感 system material for the root title bar (the system-app look where
+  // content under the frosted bar appears blurred and slightly receded).
+  // Fully 跟随系统: both the material type and level are ADAPTIVE, so the
+  // device's 沉浸光感 policy (user setting + capability/thermal degradation)
+  // decides the actual material.
+  private barMaterial: SystemMaterialParams = {
+    materialType: hdsMaterial.MaterialType.ADAPTIVE,
+    materialLevel: hdsMaterial.MaterialLevel.ADAPTIVE,
+  };
 
   @Builder
   pageMap(name: string, param: Object): void {
@@ -102,8 +125,19 @@ struct Index {
     this.guideFirstRun();
   }
 
+  /** Keep the transparent system bars' content color in sync with the theme
+   *  and color mode — the UI-side re-theme hook. The data layer
+   *  (SettingsStore) publishes the new values to AppStorage but no longer
+   *  touches the window itself. */
+  onSystemBarThemeChange(): void {
+    systemBarTheme.apply(this.themeIndex, this.darkMode);
+  }
+
   aboutToAppear(): void {
     this.guideFirstRun();
+    // The title bar material stays ADAPTIVE/ADAPTIVE (see barMaterial): both
+    // the material type and level follow the system's 沉浸光感 policy, so the
+    // device's own setting (and its capability/thermal degradation) governs.
     // Publish insets one last time right before the UI tree is built.
     AppStorage.set<number>('topInset', WindowInsets.top);
     AppStorage.setOrCreate<number>('bottomInset', WindowInsets.bottom);
@@ -128,25 +162,134 @@ struct Index {
     }
   }
 
+  /** Original root title row hosted inside the HDS system title bar via
+   *  stackBuilder. HeaderTitleRow owns the shared design (identical to the
+   *  pushed pages' headers); here the leading button opens the drawer and
+   *  the actions dispatch to ArticleListView via ticks. Padding fits the
+   *  HDS fixed 56vp slot: 14 top puts the buttons at the same y as the
+   *  pushed pages' headers; the missing bottom padding is added back via the
+   *  10vp bottomBuilder below, so the full bar is 66vp like every header. */
+  @Builder
+  hdsTitleContent(): void {
+    HeaderTitleRow({
+      leadingIcon: $r('app.media.ic_feeds'),
+      headerTitle: this.navMainTitle,
+      padTop: 14,
+      padBottom: 4,
+      onLeadingClick: (): void => { bumpTick('hdsDrawerTick'); },
+      onSearchClick: (): void => { bumpTick('hdsSearchTick'); },
+      onMarkReadClick: (): void => { bumpTick('hdsMarkReadTick'); },
+      onRowClick: (): void => { bumpTick('hdsScrollTopTick'); },
+    })
+  }
+
+  /** Empty 10vp strip below the title row: grows the HDS bar from its fixed
+   *  56vp slot to 66vp so the root bar height matches the pushed pages'
+   *  custom headers (14 + 38 + 14). Transparent — the page background (and,
+   *  on scroll, the bar frost) shows through. */
+  @Builder
+  hdsTitleBottomSpacer(): void {
+    Column()
+      .width('100%')
+      .height(10)
+  }
+
+  /** HDS root title bar config: immersive gradient blur bound to the root
+   *  list scroller, theme colors, custom row via stackBuilder. */
+  private rootTitleBarOpts(): HdsNavigationTitleBarOptions {
+    const bgColor: string = themeBackgroundColor(this.themeIndex, this.darkMode);
+    const titleColor: string = themeTextColor(this.themeIndex, this.darkMode);
+    const bgOriginal: HdsNavigationBackgroundStyle = { backgroundColor: bgColor };
+    const bgEffect: HdsNavigationBackgroundStyle = {
+      backgroundColor: bgColor,
+    };
+    const barTitleStyle: HdsNavigationTitleStyle = { mainTitleColor: titleColor };
+    const contentOriginal: HdsTitleBarContentStyle = { titleStyle: barTitleStyle };
+    const contentEffect: HdsTitleBarContentStyle = { titleStyle: barTitleStyle };
+    const originalStyle: HdsNavigationTitleBarStyle = {
+      backgroundStyle: bgOriginal,
+      contentStyle: contentOriginal,
+    };
+    const effectStyle: HdsNavigationTitleBarStyle = {
+      backgroundStyle: bgEffect,
+      contentStyle: contentEffect,
+    };
+    const scrollEffectOpts: ScrollEffectOptions = {
+      enableScrollEffect: true,
+      scrollEffectType: ScrollEffectType.IMMERSIVE_GRADIENT_BLUR,
+      // Start slightly before rest so the frost is already partially
+      // engaged at offset 0 and fully on within a few vp of scroll —
+      // never falls back to the solid original style while scrolling.
+      blurEffectiveStartOffset: LengthMetrics.vp(-56),
+      blurEffectiveEndOffset: LengthMetrics.vp(8),
+    };
+    const barStyle: TitleBarStyleOptions = {
+      scrollEffectOpts: scrollEffectOpts,
+      originalStyle: originalStyle,
+      scrollEffectStyle: effectStyle,
+      // 沉浸光感 material: the system-app bar look — real-time frosted glass
+      // with refraction, so the list text under the bar blurs and appears
+      // slightly pulled away instead of showing through flatly.
+      systemMaterialEffect: this.barMaterial,
+    };
+    const barTitle: HdsNavigationTitle = { mainTitle: '' };
+    const barContent: TitleBarContentOptions = {
+      title: barTitle,
+      stackBuilder: (): void => { this.hdsTitleContent(); },
+      bottomBuilder: {
+        builder: (): void => { this.hdsTitleBottomSpacer(); },
+        height: 10,
+      },
+    };
+    const barPadding: PaddingOptions = {
+      start: LengthMetrics.vp(0),
+      end: LengthMetrics.vp(0),
+    };
+    const titleBarOpts: HdsNavigationTitleBarOptions = {
+      avoidLayoutSafeArea: true,
+      enableComponentSafeArea: true,
+      padding: barPadding,
+      style: barStyle,
+      content: barContent,
+    };
+    return titleBarOpts;
+  }
+
   build() {
     Column() {
-      // System status-bar safe area (standard edge-to-edge layout).
-      Row()
-        .width('100%')
-        .height(this.topInset)
-
-      Navigation(this.pathStack) {
+      // Immersive full-screen: no spacer reserves the status-bar area, so
+      // pages render edge-to-edge under the transparent system bars. Each
+      // page pads its own header by the published topInset instead.
+      // Standard navigation: the root article list draws its own frosted
+      // title bar; destinations keep their custom headers.
+      HdsNavigation(this.pathStack) {
         ArticleListView({ feedId: '', feedTitle: '未读文章', isRoot: true })
       }
       .navDestination(this.pageMap)
       .mode(NavigationMode.Stack)
-      .hideTitleBar(true)
+      // MINI keeps the bar a fixed single-row height. The default FREE mode
+      // is FULL-height at scroll offset 0 and collapses to MINI while
+      // scrolling — with enableComponentSafeArea that opened the list one
+      // bar-height too low and it "snapped up" on the first swipe.
+      .titleMode(HdsNavigationTitleMode.MINI)
+      // The root page has no parent to go back to; the back button only
+      // renders in MINI mode, so it must be hidden explicitly here.
+      .hideBackButton(true)
+      .titleBar(this.rootTitleBarOpts())
+      .bindToScrollable([rootListScroller])
+      .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+      .clip(false)
     }
     .width('100%')
     .height('100%')
     .backgroundColor(themeBackgroundColor(this.themeIndex, this.darkMode))
-    // Standard ArkUI way: extend only the background into the bottom safe area,
-    // while the system still reserves top space for the status bar.
-    .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
+    // Extend edge-to-edge into BOTH system bars (they are transparent): the
+    // theme background paints under the status bar, and each page offsets
+    // its header content by topInset so nothing hides under the icons.
+    .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+    // No clipping anywhere on the path to the screen edge: scrolled rows
+    // must be able to paint up through the (clip=false) chain into the
+    // status-bar area behind the frosted title bar.
+    .clip(false)
   }
 }

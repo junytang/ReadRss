@@ -1,3 +1,4 @@
+import { HdsNavDestination } from '@kit.UIDesignKit';
 import { common } from '@kit.AbilityKit';
 import { systemShare } from '@kit.ShareKit';
 import { uniformTypeDescriptor as utd } from '@kit.ArkData';
@@ -12,15 +13,17 @@ import { ArticlePaging, AppendResult } from '../rss/ArticlePaging';
 import { Logger } from '../common/Logger';
 import { settingsStore } from '../data/SettingsStore';
 import { readStatusStore } from '../rss/ReadStatusStore';
-import { goBack, openArticle, openSettings } from '../common/NavigationService';
+import { goBack, openArticle, openSettings, rootListScroller } from '../common/NavigationService';
 import {
   DESC_LONG, DESC_NONE, DESC_SHORT, FILTER_ALL, FILTER_STARRED, FILTER_UNREAD,
   SWIPE_NONE, SWIPE_TOGGLE_READ, SWIPE_TOGGLE_STARRED,
 } from '../common/Constants';
 import { FilterBarView } from './FilterBarView';
+import { HeaderTitleRow } from './HeaderTitleRow';
 import {
   uiFontSize, uiFont, themeSurfaceColor, themeTextColor, themeSecondaryColor,
   themePrimaryColor, themeStarColor, themeBackgroundColor, themeDividerColor, themeSelectedBgColor,
+  withAlpha,
 } from '../common/UiKit';
 import { FeedIcon } from '../common/FeedIcon';
 import { accountRepository } from '../account/AccountRepository';
@@ -69,6 +72,10 @@ export struct ArticleListView {
   @StorageProp('fontDataTick') fontDataTick: number = 0;
   @StorageProp('systemFontFamily') systemFontFamily: string = 'sans-serif';
   @StorageProp('topInset') topInset: number = 0;
+  @StorageProp('hdsDrawerTick') @Watch('onHdsDrawerTick') hdsDrawerTick: number = 0;
+  @StorageProp('hdsSearchTick') @Watch('onHdsSearchTick') hdsSearchTick: number = 0;
+  @StorageProp('hdsMarkReadTick') @Watch('onHdsMarkReadTick') hdsMarkReadTick: number = 0;
+  @StorageProp('hdsScrollTopTick') @Watch('onHdsScrollTopTick') hdsScrollTopTick: number = 0;
   @StorageProp('bottomInset') bottomInset: number = 0;
   // Fallback only; the real value is read directly from AppStorage. Keeping this
   // as @StorageProp would create the key with 800 and overwrite the real height
@@ -126,7 +133,12 @@ export struct ArticleListView {
   @State isRefreshing: boolean = false;
   @State isSyncing: boolean = false;
   @State searchText: string = '';
-  @State firstVisibleIndex: number = 0;
+  // Plain field, NOT @State: onScrollIndex updates it at every row
+  // boundary, and as a @State each update rebuilt the whole page — the
+  // rebuild reset the HDS title bar's scroll-effect binding (and, in the
+  // custom-bar era, cleared the backdrop snapshot), which is exactly why
+  // the frost vanished at the moment a row scrolled out. No UI reads it.
+  private firstVisibleIndex: number = 0;
   private visibleCount: number = 0;
   private lastMarkedIndex: number = 0;
   // Pagination state machine (stale-result guards / hasMore / dedupe) is a pure
@@ -165,6 +177,11 @@ export struct ArticleListView {
   private scrollOffset: number = 0;
   // Drives the visible article list; used by the title-bar tap to scroll to top.
   private listScroller: Scroller = new Scroller();
+
+  /** Root page uses the shared scroller Index binds to the HDS title bar. */
+  private scroller(): Scroller {
+    return this.isRoot ? rootListScroller : this.listScroller;
+  }
   // Context switches replace the rows while the List keeps its old scroll
   // offset. Until it snaps back to index 0, onScrollIndex reports the stale
   // offset against the NEW rows and would mark off-screen articles as read.
@@ -317,6 +334,7 @@ export struct ArticleListView {
     // even while the drawer stays mounted across an account switch.
     AppStorage.setOrCreate<number>('drawerBannerCount', this.drawerTotalCount());
     bumpTick('drawerBannerTick');
+    this.publishNavTitle();
   }
 
   /** First batch size: roughly two screens of rows, adapted to the device.
@@ -587,7 +605,7 @@ export struct ArticleListView {
       }
       if (newIndex !== anchorIndex) {
         try {
-          this.listScroller.scrollToIndex(newIndex, false);
+          this.scroller().scrollToIndex(newIndex, false);
         } catch (error) {
           // List may not have laid out the new rows yet; the anchor shifts by
           // the inserted count and the next scroll settle re-anchors safely.
@@ -686,6 +704,7 @@ export struct ArticleListView {
     // cached activeAccountId (settingsStore). Load account name/type in the
     // background so the header fills in without blocking the list.
     this.loadAccount();
+    this.publishNavTitle();
     this.load();
   }
 
@@ -1100,6 +1119,47 @@ export struct ArticleListView {
       Logger.error(`Load more failed: ${(error as Error).message}`);
     } finally {
       this.paging.endLoadMore();
+    }
+  }
+
+  /** Root page: the HDS system title bar (configured in Index) hosts the
+   *  drawer/search/mark-read actions; Index bumps these ticks on tap. */
+  private onHdsDrawerTick(): void {
+    if (this.isRoot) {
+      // Toggle: the title bar stays put above the open drawer, so the
+      // button must close it too, not just re-open.
+      this.getUIContext().animateTo({ duration: 240, curve: Curve.EaseInOut }, () => {
+        this.showFeedDrawer = !this.showFeedDrawer;
+      });
+    }
+  }
+
+  private onHdsSearchTick(): void {
+    if (this.isRoot) {
+      this.toggleSearch();
+    }
+  }
+
+  private onHdsMarkReadTick(): void {
+    if (this.isRoot) {
+      this.setMarkReadMenuVisible(true);
+    }
+  }
+
+  private onHdsScrollTopTick(): void {
+    if (this.isRoot) {
+      this.scrollToTop();
+    }
+  }
+
+  /** Mirror the computed title into AppStorage for the HDS root title bar. */
+  private publishNavTitle(): void {
+    if (!this.isRoot) {
+      return;
+    }
+    const title: string = this.titleText();
+    if (AppStorage.get<string>('navMainTitle') !== title) {
+      AppStorage.setOrCreate<string>('navMainTitle', title);
     }
   }
 
@@ -1661,7 +1721,7 @@ export struct ArticleListView {
     *  outgoing snapshot list, not in the current list. */
   private scrollToTop(): void {
     try {
-      this.listScroller.scrollToIndex(0, true, ScrollAlign.START);
+      this.scroller().scrollToIndex(0, true, ScrollAlign.START);
     } catch (error) {
       // List may not have laid out yet (e.g. tapped before the first paint).
     }
@@ -1685,7 +1745,7 @@ export struct ArticleListView {
     if (snapToTop) {
       this.firstVisibleIndex = 0;
       try {
-        this.listScroller.scrollToIndex(0, false, ScrollAlign.START);
+        this.scroller().scrollToIndex(0, false, ScrollAlign.START);
       } catch (error) {
         // List may not have laid out yet.
       }
@@ -1703,7 +1763,7 @@ export struct ArticleListView {
       if (snapToTop) {
         // Re-snap in case the first one ran before the new rows were measured.
         try {
-          this.listScroller.scrollToIndex(0, false, ScrollAlign.START);
+          this.scroller().scrollToIndex(0, false, ScrollAlign.START);
         } catch (error) {
           // ignore
         }
@@ -1740,7 +1800,7 @@ export struct ArticleListView {
         if (this.pendingShowSearch) {
           this.pendingShowSearch = false;
           try {
-            this.listScroller.scrollToIndex(0, false, ScrollAlign.START);
+            this.scroller().scrollToIndex(0, false, ScrollAlign.START);
           } catch (error) {
             // List may not be laid out yet; revealing the bar is still useful.
           }
@@ -1753,90 +1813,24 @@ export struct ArticleListView {
   }
 
   build() {
-    NavDestination() {
+    HdsNavDestination() {
       Stack() {
       Column() {
-        Row() {
-          if (this.isRoot) {
-            Button() {
-              Image($r('app.media.ic_feeds'))
-                .width(19)
-                .height(19)
-                .fillColor(this.primaryColor())
-            }
-            .type(ButtonType.Circle)
-            .width(38)
-            .height(38)
-            .backgroundColor(this.surfaceColor())
-            .margin({ right: 8 })
-            .onClick(() => { this.getUIContext().animateTo({ duration: 240, curve: Curve.EaseInOut }, () => { this.showFeedDrawer = true; }); })
-          } else {
-            Button() {
-              Image($r('app.media.ic_back'))
-                .width(19)
-                .height(19)
-                .fillColor(this.primaryColor())
-            }
-            .type(ButtonType.Circle)
-            .width(38)
-            .height(38)
-            .backgroundColor(this.surfaceColor())
-            .margin({ right: 8 })
-            .onClick(() => goBack())
-          }
-          Text(this.titleText()).fontFamily(this.appFont())
-            .fontSize(this.fs(19))
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.textColor())
-            .layoutWeight(1)
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-          Button() {
-            Image($r('app.media.ic_settings'))
-              .width(19)
-              .height(19)
-              .fillColor(this.primaryColor())
-          }
-          .type(ButtonType.Circle)
-          .width(38)
-          .height(38)
-          .backgroundColor(this.surfaceColor())
-          .margin({ left: 8 })
-          .onClick(() => openSettings())
-
-          Button() {
-            Image($r('app.media.ic_search'))
-              .width(19)
-              .height(19)
-              .fillColor(this.primaryColor())
-          }
-          .type(ButtonType.Circle)
-          .width(38)
-          .height(38)
-          .backgroundColor(this.surfaceColor())
-          .margin({ left: 8 })
-          .onClick(() => this.toggleSearch())
-
-          Button() {
-            Image($r('app.media.ic_mark_read'))
-              .width(19)
-              .height(19)
-              .fillColor(this.primaryColor())
-          }
-          .type(ButtonType.Circle)
-          .width(38)
-          .height(38)
-          .backgroundColor(this.surfaceColor())
-          .margin({ left: 8 })
-          // Time-window "mark as read" picker (Android MarkAsReadBar), shown as
-          // the shared centered popup menu.
-          .onClick(() => { this.setMarkReadMenuVisible(true); })
+        // Root page: no header row in flow — the HDS title bar (with
+        // enableComponentSafeArea) already offsets the content area below
+        // the bar. Pushed pages draw their own header instead.
+        if (!this.isRoot) {
+          HeaderTitleRow({
+            leadingIcon: $r('app.media.ic_back'),
+            headerTitle: this.titleText(),
+            padTop: 14 + this.topInset,
+            padBottom: 14,
+            onLeadingClick: (): void => { goBack(); },
+            onSearchClick: (): void => { this.toggleSearch(); },
+            onMarkReadClick: (): void => { this.setMarkReadMenuVisible(true); },
+            onRowClick: (): void => { this.scrollToTop(); },
+          })
         }
-        .width('100%')
-        .padding({ left: 12, right: 16, top: 14, bottom: 14 })
-        // Tapping the title bar scrolls the list back to the top. Buttons in
-        // this row consume their own clicks, so they don't trigger this.
-        .onClick(() => this.scrollToTop())
 
         if (this.showSearch) {
           Column() {
@@ -1873,7 +1867,7 @@ export struct ArticleListView {
             .divider({ strokeWidth: 1, color: themeDividerColor(this.themeIndex, this.darkMode) })
 
             // Current list slides in from the opposite edge.
-            List({ scroller: this.listScroller }) {
+            List({ scroller: this.scroller() }) {
               LazyForEach(this.dataSource, (article: Article) => {
                 ListItem() {
                   this.articleItem(article)
@@ -1978,16 +1972,19 @@ export struct ArticleListView {
         }
         .width('100%')
         .layoutWeight(1)
+        .clip(false)
         .onRefreshing(() => this.sync())
 
       }
       .width('100%')
       .height('100%')
       .backgroundColor(themeBackgroundColor(this.themeIndex, this.darkMode))
+      .clip(false)
       // Side-by-side drawer: opening pushes the whole article page right by
       // the drawer width. The translate animates inside the same animateTo
       // that flips showFeedDrawer, so page and panel move as one unit.
       .translate({ x: this.showFeedDrawer ? DRAWER_WIDTH : '0%' })
+
 
       if (this.isRoot) {
         FilterBarView({
@@ -2133,9 +2130,17 @@ export struct ArticleListView {
       // window background (white in light mode).
       .backgroundColor(themeBackgroundColor(this.themeIndex, this.darkMode))
       .alignContent(Alignment.Bottom)
-      .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
+      // Immersive: the page background (and the list bleeding behind the
+      // frosted title bar) extends under the transparent status bar; the
+      // bar's own topInset padding keeps its buttons below the icons.
+      .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+      .clip(false)
     }
     .hideTitleBar(true)
+    .clip(false)
+    // The destination itself extends edge-to-edge under the transparent
+    // system bars (explicit, not relying on defaults).
+    .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
     // Returning from the reader or accounts page: load() already refreshes
     // feeds, groups and counts; repeating them here issued duplicate queries.
     // resetPaging=false: keep the user's paging depth (displayLimit) so a list
