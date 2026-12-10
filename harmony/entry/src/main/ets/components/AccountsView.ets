@@ -1,3 +1,4 @@
+import { HdsNavDestination } from '@kit.UIDesignKit';
 import { Account, accountTypeName } from '../account/AccountModels';
 import { accountRepository } from '../account/AccountRepository';
 import { goBack, openAccountEditor } from '../common/NavigationService';
@@ -90,7 +91,7 @@ export struct AccountsView {
   }
 
   build() {
-    NavDestination() {
+    HdsNavDestination() {
       Column() {
         Row() {
           Button() {
@@ -124,7 +125,7 @@ export struct AccountsView {
           .onClick(() => openAccountEditor(''))
         }
         .width('100%')
-        .padding({ left: 12, right: 16, top: 14, bottom: 20 })
+        .padding({ left: 12, right: 16, top: this.topInset + 14, bottom: 20 })
 
         if (this.accounts.length === 0 && !this.isLoading) {
           Text('暂无账号').fontFamily(this.appFont()).fontSize(this.fs(15)).fontColor(this.secondaryColor())

@@ -161,6 +161,8 @@ class ReadYouSettingsStore {
   async setDarkMode(value: boolean): Promise<void> {
     this.cache.darkMode = value;
     AppStorage.setOrCreate<boolean>('darkMode', value);
+    // The system bars' content color is re-applied UI-side (Index watches
+    // this AppStorage key); the data layer no longer touches the window.
     await this.write('darkMode', value);
   }
 

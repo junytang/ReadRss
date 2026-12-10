@@ -4,7 +4,7 @@ import {
 import { DANGER_COLOR, SCRIM_COLOR } from '../common/ThemePalette';
 
 /** Shared destructive-confirmation layer: scrim + standard card
- *  (82% card, borderRadius 16, -topInset/2 offset, 0.92 scale transition).
+ *  (82% card, borderRadius 16, 0.92 scale transition).
  *  It replaces the copy-pasted confirm cards in SettingsView (clear
  *  articles), FeedEditDialog (unsubscribe) and AccountsView (delete
  *  account). Title / question / confirm label and the cancel / confirm /
@@ -27,7 +27,6 @@ export struct ConfirmDialogView {
   @StorageProp('fontDataTick') fontDataTick: number = 0;
   @StorageProp('systemFontFamily') systemFontFamily: string = 'sans-serif';
   @StorageProp('fontScale') uiFontScale: number = 1;
-  @StorageProp('topInset') topInset: number = 0;
 
   private fs(size: number): number { return uiFontSize(size, this.uiFontScale); }
 
@@ -87,7 +86,6 @@ export struct ConfirmDialogView {
       .padding(24)
       .backgroundColor(this.surfaceColor())
       .borderRadius(16)
-      .offset({ y: -this.topInset / 2 })
       .transition(TransitionEffect.OPACITY.combine(TransitionEffect.scale({ x: 0.92, y: 0.92 })))
     }
   }

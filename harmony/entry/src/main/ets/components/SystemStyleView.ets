@@ -1,3 +1,4 @@
+import { HdsNavDestination } from '@kit.UIDesignKit';
 import { common, ConfigurationConstant } from '@kit.AbilityKit';
 import {
   uiFontSize, uiFont, themeBackgroundColor, themeDividerColor, themeOnPrimaryColor,
@@ -144,7 +145,7 @@ export struct SystemStyleView {
   }
 
   build() {
-    NavDestination() {
+    HdsNavDestination() {
       Column() {
         Row() {
           Button() {
@@ -158,7 +159,7 @@ export struct SystemStyleView {
           Text('系统').fontSize(this.fs(19)).fontFamily(this.appFont()).fontWeight(FontWeight.Medium).fontColor(this.textColor())
         }
         .width('100%')
-        .padding({ left: 12, right: 16, top: 14, bottom: 12 })
+        .padding({ left: 12, right: 16, top: this.topInset + 14, bottom: 12 })
 
         Scroll() {
           Column() {

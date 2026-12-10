@@ -1,3 +1,4 @@
+import { HdsNavDestination } from '@kit.UIDesignKit';
 import { FeedSuggestion, SUGGESTED_FEEDS } from '../common/Constants';
 import { rssRepository } from '../rss/RssRepository';
 import { goBack } from '../common/NavigationService';
@@ -62,7 +63,7 @@ export struct SubscribeView {
   }
 
   build() {
-    NavDestination() {
+    HdsNavDestination() {
       Column() {
         Row() {
           Button() {
@@ -83,7 +84,7 @@ export struct SubscribeView {
             .fontColor(this.textColor())
         }
         .width('100%')
-        .padding({ left: 12, right: 16, top: 14, bottom: 20 })
+        .padding({ left: 12, right: 16, top: this.topInset + 14, bottom: 20 })
 
         Column() {
           Text('RSS / Atom 地址').fontFamily(this.appFont())

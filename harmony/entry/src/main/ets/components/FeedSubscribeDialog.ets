@@ -27,7 +27,6 @@ export struct FeedSubscribeDialog {
   @StorageProp('themeIndex') themeIndex: number = 0;
   @StorageProp('fontDataTick') fontDataTick: number = 0;
   @StorageProp('systemFontFamily') systemFontFamily: string = 'sans-serif';
-  @StorageProp('topInset') topInset: number = 0;
   @StorageProp('fontScale') uiFontScale: number = 1;
 
   private fs(size: number): number { return uiFontSize(size, this.uiFontScale); }
@@ -170,9 +169,7 @@ export struct FeedSubscribeDialog {
     .padding(16)
     .backgroundColor(this.surfaceColor())
     .borderRadius(16)
-    // The host stack starts below the status bar, so its geometric center
-    // sits topInset/2 below the physical screen center (see CenterMenuView).
-    .offset({ y: -this.topInset / 2 })
+    // Host stacks fill the physical screen (immersive), so no inset offset.
     // Only .transition() (no .animation()): the host's animateTo() supplies the
     // animation for both enter and exit; a local .animation() would double it.
     .transition(TransitionEffect.OPACITY.combine(TransitionEffect.scale({ x: 0.92, y: 0.92 })))

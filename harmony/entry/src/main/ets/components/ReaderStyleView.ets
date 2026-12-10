@@ -1,3 +1,4 @@
+import { HdsNavDestination } from '@kit.UIDesignKit';
 import { webview } from '@kit.ArkWeb';
 import { buffer } from '@kit.ArkTS';
 import { FontManager } from '../common/FontManager';
@@ -171,7 +172,7 @@ export struct ReaderStyleView {
   }
 
   build() {
-    NavDestination() {
+    HdsNavDestination() {
       Column() {
         Row() {
           Button() {
@@ -185,7 +186,7 @@ export struct ReaderStyleView {
           Text('全文阅读').fontSize(this.fs(19)).fontFamily(this.appFont()).fontWeight(FontWeight.Medium).fontColor(this.textColor())
         }
         .width('100%')
-        .padding({ left: 12, right: 16, top: 14, bottom: 12 })
+        .padding({ left: 12, right: 16, top: this.topInset + 14, bottom: 12 })
 
         // Fixed preview: stays visible and live-updates while settings scroll below.
         Column() {

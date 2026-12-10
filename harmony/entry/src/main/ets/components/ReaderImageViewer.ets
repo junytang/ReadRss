@@ -393,7 +393,7 @@ export struct ReaderImageViewer {
       .width('100%')
       .position({ x: 0, y: 0 })
       .alignItems(VerticalAlign.Center)
-      .padding({ left: 16, right: 16, top: 12, bottom: 8 })
+      .padding({ left: 16, right: 16, top: this.topInset + 12, bottom: 8 })
     }
     .width('100%')
     .height('100%')

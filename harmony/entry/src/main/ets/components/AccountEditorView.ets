@@ -1,3 +1,4 @@
+import { HdsNavDestination } from '@kit.UIDesignKit';
 import {
   Account,
   AccountType,
@@ -222,7 +223,7 @@ export struct AccountEditorView {
   }
 
   build() {
-    NavDestination() {
+    HdsNavDestination() {
       Column() {
         Row() {
           Button() {
@@ -243,7 +244,7 @@ export struct AccountEditorView {
             .fontColor(this.textColor())
         }
         .width('100%')
-        .padding({ left: 12, right: 16, top: 14, bottom: 12 })
+        .padding({ left: 12, right: 16, top: this.topInset + 14, bottom: 12 })
 
         Scroll() {
           Column() {

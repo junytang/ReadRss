@@ -1,3 +1,4 @@
+import { HdsNavDestination } from '@kit.UIDesignKit';
 import { settingsStore } from '../data/SettingsStore';
 import { rssRepository } from '../rss/RssRepository';
 import {
@@ -180,7 +181,7 @@ export struct SettingsView {
   }
 
   build() {
-    NavDestination() {
+    HdsNavDestination() {
       Stack() {
         Column() {
         Row() {
@@ -202,7 +203,7 @@ export struct SettingsView {
             .fontColor(this.textColor())
         }
         .width('100%')
-        .padding({ left: 12, right: 16, top: 14, bottom: 20 })
+        .padding({ left: 12, right: 16, top: this.topInset + 14, bottom: 20 })
 
         Scroll() {
           Column() {

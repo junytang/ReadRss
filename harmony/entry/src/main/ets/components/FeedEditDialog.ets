@@ -35,7 +35,6 @@ export struct FeedEditDialog {
   @StorageProp('themeIndex') themeIndex: number = 0;
   @StorageProp('fontDataTick') fontDataTick: number = 0;
   @StorageProp('systemFontFamily') systemFontFamily: string = 'sans-serif';
-  @StorageProp('topInset') topInset: number = 0;
   @StorageProp('fontScale') uiFontScale: number = 1;
 
   aboutToAppear(): void {
@@ -222,9 +221,7 @@ export struct FeedEditDialog {
     .padding(16)
     .backgroundColor(this.surfaceColor())
     .borderRadius(16)
-    // The host stack starts below the status bar, so its geometric center
-    // sits topInset/2 below the physical screen center (see CenterMenuView).
-    .offset({ y: -this.topInset / 2 })
+    // Host stacks fill the physical screen (immersive), so no inset offset.
     // Only .transition() (no .animation()): the host mounts/unmounts this card
     // inside animateTo(), which supplies the animation for BOTH enter and
     // exit. Adding .animation() here would double the enter animation.

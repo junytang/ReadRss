@@ -1,3 +1,4 @@
+import { HdsNavDestination } from '@kit.UIDesignKit';
 import {
   uiFontSize, uiFont, themeBackgroundColor, themeDividerColor, themePrimaryColor,
   themeSecondaryColor, themeSelectedBgColor, themeSurfaceColor, themeTextColor,
@@ -158,7 +159,7 @@ export struct ArticleListStyleView {
   }
 
   build() {
-    NavDestination() {
+    HdsNavDestination() {
       Column() {
         Row() {
           Button() {
@@ -172,7 +173,7 @@ export struct ArticleListStyleView {
           Text('文章列表').fontSize(this.fs(19)).fontFamily(this.appFont()).fontWeight(FontWeight.Medium).fontColor(this.textColor())
         }
         .width('100%')
-        .padding({ left: 12, right: 16, top: 14, bottom: 12 })
+        .padding({ left: 12, right: 16, top: this.topInset + 14, bottom: 12 })
 
         // Fixed preview: stays visible and live-updates while settings scroll below.
         Column() {

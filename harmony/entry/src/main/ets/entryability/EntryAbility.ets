@@ -10,7 +10,7 @@ import { FILTER_UNREAD } from '../common/Constants';
 import { Logger } from '../common/Logger';
 import { WindowInsets } from '../common/WindowInsets';
 import { bumpTick } from '../common/AppTicks';
-import { themeTextColor } from '../common/UiKit';
+import { systemBarTheme } from '../common/SystemBarTheme';
 
 export default class EntryAbility extends UIAbility {
   private mainWindow?: window.Window;
@@ -64,21 +64,10 @@ export default class EntryAbility extends UIAbility {
     Logger.info('EntryAbility onDestroy');
   }
 
-  /** Re-apply the status-bar icon color from the active theme once settings
-   *  are loaded: dark pages need light icons and vice versa. */
+  /** Re-apply the transparent system bars once settings are loaded: the bars
+   *  themselves stay clear, only their content color follows the theme. */
   private applySystemBarTheme(): void {
-    const win: window.Window | undefined = this.mainWindow;
-    if (win === undefined) {
-      return;
-    }
-    const dark: boolean = settingsStore.get().darkMode;
-    const themeIndex: number = settingsStore.get().themeIndex;
-    const contentColor: string = `#FF${themeTextColor(themeIndex, dark).substring(1)}`;
-    win.setWindowSystemBarProperties({
-      statusBarContentColor: contentColor,
-    } as window.SystemBarProperties).catch((error: Error) => {
-      Logger.warn(`setWindowSystemBarProperties skipped: ${error.message}`);
-    });
+    systemBarTheme.apply(settingsStore.get().themeIndex, settingsStore.get().darkMode);
   }
 
   onWindowStageCreate(windowStage: window.WindowStage): void {
@@ -110,6 +99,7 @@ export default class EntryAbility extends UIAbility {
           Logger.warn(`setWindowSystemBarProperties skipped: ${(error as Error).message}`);
         }
         this.mainWindow = win;
+        systemBarTheme.attach(win);
         this.avoidAreaCallback = (): void => this.applySafeArea(win);
         win.on('avoidAreaChange', this.avoidAreaCallback);
       })
@@ -174,8 +164,8 @@ export default class EntryAbility extends UIAbility {
     };
 
     Promise.all([windowReady, uiReady]).then(() => {
-      // Both the window and the persisted settings are ready: tint the
-      // status-bar icons to match the theme before the first page renders.
+      // Both the window and the persisted settings are ready: set the
+      // (transparent) system bars' content color from the theme up front.
       this.applySystemBarTheme();
       // Note: the custom font is registered in Index.aboutToAppear using the
       // page's own UIContext. Registering here via the window's UIContext (before

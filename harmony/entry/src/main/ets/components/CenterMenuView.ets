@@ -39,7 +39,6 @@ export struct CenterMenuView {
   @StorageProp('themeIndex') themeIndex: number = 0;
   @StorageProp('fontDataTick') fontDataTick: number = 0;
   @StorageProp('systemFontFamily') systemFontFamily: string = 'sans-serif';
-  @StorageProp('topInset') topInset: number = 0;
   @StorageProp('fontScale') fontScale: number = 1;
 
   private fs(size: number): number { return uiFontSize(size, this.fontScale); }
@@ -100,11 +99,8 @@ export struct CenterMenuView {
       .padding({ top: 8, bottom: 8 })
       .backgroundColor(this.surfaceColor())
       .borderRadius(16)
-      // The host stack starts below the status bar and (expandSafeArea
-      // BOTTOM) reaches the physical screen bottom, so its geometric
-      // center sits topInset/2 below the physical screen center. Nudge the
-      // dialog up by that asymmetry to land on the true screen center.
-      .offset({ y: -this.topInset / 2 })
+      // Host stacks now fill the physical screen (immersive top expansion),
+      // so the geometric center is the true screen center: no inset offset.
       .transition(TransitionEffect.OPACITY.combine(TransitionEffect.scale({ x: 0.9, y: 0.9 })))
       .animation({ duration: 220, curve: Curve.EaseInOut })
     }

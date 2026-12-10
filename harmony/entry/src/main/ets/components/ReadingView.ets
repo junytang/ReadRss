@@ -1,3 +1,4 @@
+import { HdsNavDestination } from '@kit.UIDesignKit';
 import { webview } from '@kit.ArkWeb';
 import { buffer } from '@kit.ArkTS';
 import { common } from '@kit.AbilityKit';
@@ -843,7 +844,7 @@ export struct ReadingView {
   }
 
   build() {
-    NavDestination() {
+    HdsNavDestination() {
       Stack() {
       Column() {
         Column() {
@@ -902,7 +903,7 @@ export struct ReadingView {
         }
         .width('100%')
         .alignItems(HorizontalAlign.Start)
-        .padding({ left: 12, right: 16, top: 14, bottom: 20 })
+        .padding({ left: 12, right: 16, top: this.topInset + 14, bottom: 20 })
 
         if (this.html.length > 0) {
           Stack() {
