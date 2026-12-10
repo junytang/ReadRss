@@ -174,6 +174,11 @@ export struct ArticleListView {
   @State curOffset: number = 0;
   @State prevOffset: number = 0;
   @State prevTopSpacer: number = 0; // height of rows scrolled above the snapshot
+  // Clips the LIVE list wrapper only while a slide transition runs, so the
+  // incoming list enters at the content-region edges — the same treatment the
+  // outgoing snapshot gets (统一进出动画). Off at rest so rows scrolled out of
+  // the viewport keep rendering behind the frosted bar + status bar (沉浸式).
+  @State slideClipping: boolean = false;
   private scrollOffset: number = 0;
   // Drives the visible article list; used by the title-bar tap to scroll to top.
   private listScroller: Scroller = new Scroller();
@@ -198,6 +203,10 @@ export struct ArticleListView {
   // tied to AppStorage propagation, so it cannot desync from the visible tab.
   private selectedFilterIndex: number = 0;
   private slideTimer: number = 0;
+  // Generation counter for the filter/context slide: a new prepareSlide
+  // invalidates the previous slide's onFinish / backstop callbacks so they
+  // cannot clear the newer slide's fresh snapshot.
+  private slideGen: number = 0;
   private contextTimer: number = 0;
   private searchTimer: number = 0;
   private searchInputTimer: number = 0;
@@ -384,14 +393,27 @@ export struct ArticleListView {
     return Math.max(title + summary + meta + padding, image + padding);
   }
 
+  /** Slide travel distance: one full screen height. The old fixed 1000 could
+   *  undershoot the list region on large windows (tablet / large fold), so the
+   *  outgoing list's tail was still inside the window when the snapshot was
+   *  cleared — the leftover old rows flashing away under the see-through
+   *  title bar. Traveling exactly one window guarantees the old list is fully
+   *  offscreen the moment the animation ends, on any device. */
+  private slideDistance(): number {
+    const stored: number | undefined = AppStorage.get<number>('windowHeightVp');
+    return stored !== undefined && stored > 0 ? stored : DISTANCE;
+  }
+
   /** Begin a slide transition: snapshot old rows on top, covering the list. */
   private prepareSlide(direction: number): void {
+    const distance: number = this.slideDistance();
+    this.slideGen++;
     // Even when the current list is empty we still run the transition: the new
     // list slides in from the correct edge, there is just no outgoing snapshot.
     // Freeze the direction into concrete offsets now. A later replayed onChange
     // must not be able to change these.
     this.targetCurOffset = 0;
-    this.targetPrevOffset = direction > 0 ? -DISTANCE : DISTANCE;
+    this.targetPrevOffset = direction > 0 ? -distance : distance;
     // Snapshot only the visible rows (+ a small buffer), not all 500. Rows
     // scrolled above the viewport are represented by a single spacer so the
     // outgoing frame still matches what the user was looking at.
@@ -403,10 +425,11 @@ export struct ArticleListView {
     this.prevArticles = this.articles.slice(start, end);
     this.prevTopSpacer = this.scrollOffset > 0 ? this.scrollOffset : 0;
     this.slideAnimating = true;
+    this.slideClipping = true;
     this.prevOffset = 0;
     // New list starts offscreen on the opposite side; it animates in with the
     // new content once loading completes.
-    this.curOffset = direction > 0 ? DISTANCE : -DISTANCE;
+    this.curOffset = direction > 0 ? distance : -distance;
   }
 
   /** Slide old rows out and new rows in using the offsets frozen at prepare. */
@@ -415,17 +438,56 @@ export struct ArticleListView {
       return;
     }
     this.slideAnimating = false;
-    this.getUIContext().animateTo({ duration: SLIDE_DURATION, curve: Curve.EaseOut }, () => {
-      this.curOffset = this.targetCurOffset;
-      this.prevOffset = this.targetPrevOffset;
-    });
     if (this.slideTimer !== 0) {
       clearTimeout(this.slideTimer);
+      this.slideTimer = 0;
     }
+    const gen: number = this.slideGen;
+    this.getUIContext().animateTo(
+      {
+        duration: SLIDE_DURATION,
+        curve: Curve.EaseOut,
+        // Clear the snapshot when the animation REALLY finishes. The old
+        // wall-clock setTimeout(200) ran in parallel with the animation: the
+        // heavy re-render right after a tab switch (new rows + counts) delays
+        // the animation's first frames, the timer won the race, and the old
+        // rows that had not fully exited yet vanished in place under the
+        // translucent title bar.
+        onFinish: () => {
+          if (gen === this.slideGen) {
+            this.clearSlideSnapshot();
+          }
+        },
+      },
+      () => {
+        this.curOffset = this.targetCurOffset;
+        this.prevOffset = this.targetPrevOffset;
+      }
+    );
+    // Backstop only: if the animation is interrupted and onFinish never
+    // fires, still clean the snapshot up — but late (3x the duration) so a
+    // stalled exit is never cut short by the timer again.
     this.slideTimer = setTimeout(() => {
-      this.prevArticles = [];
-      this.prevOffset = 0;
-    }, SLIDE_DURATION);
+      this.slideTimer = 0;
+      if (gen === this.slideGen) {
+        this.clearSlideSnapshot();
+      }
+    }, SLIDE_DURATION * 3);
+  }
+
+  /** Unmount the outgoing snapshot and reset its translate. Idempotent; the
+   *  slideGen guard in the callers keeps a previous slide's late callbacks
+   *  from clearing a newer slide's snapshot. */
+  private clearSlideSnapshot(): void {
+    if (this.slideTimer !== 0) {
+      clearTimeout(this.slideTimer);
+      this.slideTimer = 0;
+    }
+    this.prevArticles = [];
+    this.prevOffset = 0;
+    // Slide fully done (or cancelled): release the live list's clip so rows
+    // scrolled out of its viewport render behind the frosted bar again.
+    this.slideClipping = false;
   }
 
   /** Set feeds + groups together from the cached unfiltered lists, keeping the
@@ -864,6 +926,7 @@ export struct ArticleListView {
         this.prevArticles = [];
         this.curOffset = 0;
         this.prevOffset = 0;
+        this.slideClipping = false;
       }
       return false;
     }
@@ -1843,31 +1906,46 @@ export struct ArticleListView {
         Refresh({ refreshing: $$this.isRefreshing }) {
           Stack() {
             // Previous snapshot slides out; non-interactive during the transition.
-            // Keep this List in the tree at all times (hide it with Visibility
-            // when idle) — conditionally inserting it shifts the current list
-            // from child 0 to child 1 and ArkUI's component reuse then mixes up
-            // which translate binding belongs to which list.
-            List() {
-              if (this.prevTopSpacer > 0) {
-                ListItem() {
-                  Row().width('100%').height(this.prevTopSpacer)
+            // Keep this wrapper + List in the tree at all times (hide the List
+            // with Visibility when idle) — conditionally inserting it shifts the
+            // current list from child 0 to child 1 and ArkUI's component reuse
+            // then mixes up which translate binding belongs to which list.
+            Stack() {
+              List() {
+                if (this.prevTopSpacer > 0) {
+                  ListItem() {
+                    Row().width('100%').height(this.prevTopSpacer)
+                  }
                 }
+                ForEach(this.prevArticles, (article: Article) => {
+                  ListItem() {
+                    this.articleItem(article)
+                  }
+                }, (article: Article) => `${article.id}`)
               }
-              ForEach(this.prevArticles, (article: Article) => {
-                ListItem() {
-                  this.articleItem(article)
-                }
-              }, (article: Article) => `${article.id}`)
+              .visibility(this.prevArticles.length > 0 ? Visibility.Visible : Visibility.None)
+              .width('100%')
+              .height('100%')
+              .translate({ y: this.prevOffset })
+              .clip(false)
+              .divider({ strokeWidth: 1, color: themeDividerColor(this.themeIndex, this.darkMode) })
             }
-            .visibility(this.prevArticles.length > 0 ? Visibility.Visible : Visibility.None)
             .width('100%')
             .height('100%')
-            .translate({ y: this.prevOffset })
+            // Clip ONLY the outgoing snapshot to the content region. The live
+            // list must stay unclipped so rows scrolled out of its viewport
+            // keep rendering behind the frosted HDS bar + status bar (沉浸式);
+            // but the snapshot's rows used to linger behind the see-through
+            // bar at the end of an upward exit — the 导航栏动画残留 seen on
+            // 新下进旧上出 (downward exits pass behind the opaque bottom chrome,
+            // which is why only that direction showed it). Clipped here, the
+            // old rows exit at the bar's bottom edge instead.
+            .clip(true)
             .hitTestBehavior(HitTestMode.None)
-            .divider({ strokeWidth: 1, color: themeDividerColor(this.themeIndex, this.darkMode) })
 
             // Current list slides in from the opposite edge.
-            List({ scroller: this.scroller() }) {
+            Stack() {
+              List({ scroller: this.scroller() }) {
               LazyForEach(this.dataSource, (article: Article) => {
                 ListItem() {
                   this.articleItem(article)
@@ -1898,10 +1976,8 @@ export struct ArticleListView {
             .width('100%')
             .height('100%')
             .translate({ y: this.curOffset })
-            // Pre-build a few off-screen rows around the viewport so a fast
-            // fling does not flash blank rows (only takes effect with
-            // LazyForEach; 4 balances first-frame cost against fling readiness).
-            .cachedCount(4)
+            .cachedCount(5, true)
+            .clip(false)
             .divider({ strokeWidth: 1, color: themeDividerColor(this.themeIndex, this.darkMode) })
             .onReachEnd(() => { this.loadMore(); })
             .onScrollIndex((start: number, end: number) => {
@@ -1965,10 +2041,19 @@ export struct ArticleListView {
                 fullContentPrefetcher.ensureWindow(this.articles, this.firstVisibleIndex, this.visibleCount);
               }
             })
+            }
+            .width('100%')
+            .height('100%')
+            // Clip the LIVE list only while a slide runs (slideClipping): the
+            // incoming list then enters at the content-region edges, matching
+            // the clipped outgoing snapshot (统一进出动画). Off at rest so rows
+            // scrolled out of the viewport keep rendering behind the frosted
+            // bar + status bar (沉浸式).
+            .clip(this.slideClipping)
           }
           .width('100%')
           .height('100%')
-          .clip(true)
+          .clip(false)
         }
         .width('100%')
         .layoutWeight(1)
