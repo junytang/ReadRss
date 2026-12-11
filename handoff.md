@@ -20,7 +20,7 @@
 
 ## 3. 环境与验证
 
-每次功能实现或 bug 修改后都要按本节跑两步：**编译**（在 `harmony/` 下执行 `assembleHap`）→ **测试**（仓库根执行 `./run_tests.sh`），全绿才算完成。
+每次功能实现或 bug 修改后都要按本节跑两步：**编译**（在 `harmony/` 下执行 `assembleHap`）→ **测试**（仓库根执行 `./run_tests.sh`），全绿才算完成。OpenCode 下可调用 `harmony-verify` skill；任何工具都可直接执行 `bash .opencode/skills/harmony-verify/scripts/verify.sh`（自动定位仓库根，依次跑测试与 release 构建，默认全量重编）。
 
 ### 构建配置
 
@@ -28,7 +28,7 @@
 |---|---|
 | `harmony/build-profile.json5` | `signingConfigs: []`（unsigned）；product `default`：`compatibleSdkVersion` / `targetSdkVersion = "26.0.0"`，`runtimeOS = "HarmonyOS"`；buildMode `debug`/`release`。 |
 | `harmony/oh-package.json5` | `modelVersion = "7.0.0"`，`name = readyou-harmony`，无 ohpm 依赖（只用系统 Kit）。 |
-| `harmony/AppScope/app.json5` | `bundleName = me.ash.reader.harmony`，`versionCode` 每次构建自动 +1，`versionName = 1.3.6`。 |
+| `harmony/AppScope/app.json5` | `bundleName = me.ash.reader.harmony`，`versionCode` 每次构建自动 +1；`versionName` 随发布维护，不在文档固定。 |
 | `harmony/entry/src/main/module.json5` | entry 模块，`deviceTypes = phone/tablet/2in1`；仅 `ohos.permission.INTERNET`（**无通知权限声明**）；ability `EntryAbility`。 |
 | `harmony/entry/build-profile.json5` | `apiType = stageMode`，release 混淆开启，`artifactName = ReadRss`。 |
 | `harmony/hvigorfile.ts` | 每次构建执行 `bumpBuildNumber()`：改 `app.json5` 的 `versionCode` +1（失败静默）。**不要回退版本改动**。 |
@@ -40,10 +40,10 @@
 /Applications/DevEco-Studio.app/Contents/tools/node/bin/node \
   /Applications/DevEco-Studio.app/Contents/tools/hvigor/bin/hvigorw.js \
   --mode module -p product=default -p buildMode=release assembleHap \
-  --analyze=normal --parallel --incremental --daemon
+  --analyze=normal --parallel
 ```
 
-产物 `harmony/entry/build/default/outputs/default/ReadRss-unsigned.hap`（CI 同名）；`--incremental` 会吃缓存，全量重编去掉它。本地 DevEco：`/Applications/DevEco-Studio.app`，SDK API 26（`26.0.1.120`）。
+产物 `harmony/entry/build/default/outputs/default/ReadRss-unsigned.hap`（CI 同名）；上面是**验证用全量命令**，不加 `--incremental`/`--daemon` 以免缓存造成假绿；本地快速迭代可自行加这两个参数，但不作为通过依据。本地 DevEco：`/Applications/DevEco-Studio.app`，SDK API 26（`26.0.1.120`）。
 
 ### 测试
 

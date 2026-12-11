@@ -19,6 +19,6 @@
 
 ## 3. 提交前验证
 
-- **每次功能实现或 bug 修改后，必须编译并跑测试，两项都通过才算完成**；具体命令见 `handoff.md` §3（编译 `assembleHap`、测试 `./run_tests.sh`）。守卫报错先怀疑全量重载回归，**不要删守卫**。
+- **每次代码/配置/资源修改后，必须编译并跑完整测试，循环修复直到构建成功且测试全部通过才可声明完成**；OpenCode 下用 `harmony-verify` skill，其他工具与脚本入口见 `handoff.md` §3。回复须给出验证证据；纯文档修改可豁免全量验证，但须检查交叉引用一致。守卫报错先怀疑全量重载回归，**不要删守卫**。
 - **新增功能或发现 bug 回归，必须同步补自动化测试**，与实现同一提交；纯逻辑抽纯函数写单测，`@Component` 接线类回归用 `testcases/list_notifications.py` 源码守卫。新增单测必须在 `harmony/entry/src/test/List.test.ets` 加 import 与调用；根 `.gitignore` 的 `/test/` 已锚定，勿改回未锚定。
 - 构建自动递增 `AppScope/app.json5` 的 `versionCode`，**不要回退该文件**；构建/测试/CI 命令见 `handoff.md`。
