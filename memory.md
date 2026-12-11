@@ -1,51 +1,10 @@
 # memory.md — ReadYou HarmonyOS 移植：深入技术记忆
 
-面向后续接手的 AI / 开发者。硬约束在 `AGENTS.md`，展示在 `README.md`。本文件记录**架构事实、协议对照、不可破坏的不变量、 regression 历史、测试与 CI**。基于 2026-11-30 对 `harmony/` 全量代码（66 个 `.ets`、27 个单测文件）的逐文件梳理。
+面向需要查细节的 AI / 开发者。交接先读 `handoff.md`（范围、环境、架构上下文、文件地图、检查清单），AI 工具改动前另读 `AGENTS.md`（必须遵守的工作约束、不变量与验证纪律）；功能展示见 `README.md`。本文件记录**数据层、模型/纯函数、同步子系统、UI 实现、设置、测试/CI 细节与回归历史**——权威约束清单在 `AGENTS.md`，此处只做详解与出处。基于 2026-11-30 对 `harmony/` 全量代码（66 个 `.ets`、27 个单测文件）的逐文件梳理。
 
 ---
 
-## 1. 工程与构建配置
-
-| 文件 | 当前值 / 作用 |
-|---|---|
-| `harmony/build-profile.json5` | `signingConfigs: []`（unsigned）；product `default`：`compatibleSdkVersion`/`targetSdkVersion = "26.0.0"`，`runtimeOS = "HarmonyOS"`；buildMode `debug`/`release`。 |
-| `harmony/oh-package.json5` | `modelVersion = "7.0.0"`，`name = readyou-harmony`，无 ohpm 依赖（只用系统 Kit）。 |
-| `harmony/AppScope/app.json5` | `bundleName = me.ash.reader.harmony`，`versionCode` 每次构建自动 +1，`versionName = 1.3.6`。 |
-| `harmony/entry/src/main/module.json5` | entry 模块，`deviceTypes = phone/tablet/2in1`；仅 `ohos.permission.INTERNET`（**无通知权限声明**）；ability `EntryAbility`。 |
-| `harmony/entry/build-profile.json5` | `apiType = stageMode`，release 混淆开启，`artifactName = ReadRss`。 |
-| `harmony/hvigorfile.ts` | 每次 hvigor 构建都执行 `bumpBuildNumber()`：改 `app.json5` 的 `versionCode` +1（失败静默）。**不要回退版本改动**。 |
-| `harmony/entry/hvigorfile.ts` | 纯 `hapTasks`，无副作用。 |
-
-产物路径：`harmony/entry/build/default/outputs/default/ReadRss-unsigned.hap`（CI 同名）。真机安装需在 DevEco 配签名。
-
----
-
-## 2. 启动初始化（EntryAbility）
-
-`onWindowStageCreate()` 用 `Promise.all([windowReady, uiReady])`  gate `loadContent('pages/Index')`：
-
-- **windowReady**：`applySafeArea`（`densityDPI/160`，fallback 28/16/800）→ 全屏透明系统栏 → 注册 `avoidAreaChange`。发布 `topInset`、`bottomInset`、`windowHeightVp`（同时写入 `WindowInsets` 静态值）。
-- **uiReady**：`database.init` → `settingsStore.init` → `readStatusStore.init`（待提交 diff 在首屏查询前恢复）→ `setColorMode`（在 loadContent 前，避免字体抖动）→ `accountRepository.ensureDefault()` → 发布 `darkMode`、`activeAccountId`、`firstRunTick`、`currentFilter = unread`。
-- **finishDeferredInit**（loadContent 之后）：`gReaderTokenStore.init` → 创建 10 个 tick 键（全 `setOrCreate(n,0)`）→ 异步 `cleanExpiredArticles(keepArticleDays)` → **仅当 `!isFirstRun() && syncOnLaunch`** 触发启动同步。首装不再自动同步，由 `Index` 的首次引导（Settings → Accounts → 新建账号）处理。
-- 自定义字体在 `Index.aboutToAppear()` 用本页 `UIContext` 注册（`FontManager.register` + `setSystemFamily`），不在 EntryAbility（窗口上下文无绑定页面）。
-
-`AppStorage` 键（EntryAbility 创建）：`topInset`/`bottomInset`/`windowHeightVp`、`darkMode`/`activeAccountId`/`firstRunTick`/`currentFilter`、`accountSwitchTick`/`feedDataTick`/`syncFirstBatchTick`/`syncFinishedTick`/`navBackTick`/`fontDataTick`/`listSettingsTick`/`readStatusTick`/`readStatusFlushedTick`/`feedIconTick`。
-
----
-
-## 3. 导航与视图
-
-`common/Constants.ets` 的 10 个路由（值即字面量）：`FlowPage`/`ReadingPage`/`SettingsPage`/`SubscribePage`/`AccountsPage`/`AccountEditorPage`/`ArticleListStylePage`/`ReaderStylePage`/`FontPickerPage`/`SystemStylePage`，在 `pages/Index.ets` 的 `pageMap()` 映射到各视图。根 `ArticleListView({isRoot:true})`。
-
-`NavigationService.ets` 导出全局 `navStack: NavPathStack` 与 `openFlow/openArticle(id,scope?,listIds?)/openSettings/openSubscribe/openAccounts/openArticleListStyle/openReaderStyle/openSystemStyle/openFontPicker/openAccountEditor/goBack`（`goBack` 同时 bump `navBackTick`）。
-
-14 个 `@Component`（`components/`）+ `Index`：
-- `ArticleListView` 列表与订阅抽屉宿主；`ArticleRowView` 共享行布局（列表 + 设置预览）；`FeedListView` 受控抽屉；`FeedEditDialog` 订阅源编辑对话框（重命名/移动分组/取消订阅，左滑编辑入口）；`CenterMenuView` 共享居中菜单；`FilterBarView` 系统 `HdsTabs` 底栏。
-- `ReadingView` WebView 阅读页；`ReaderImageViewer` 全屏缩放看图；`SettingsView`；`ArticleListStyleView`/`ReaderStyleView`/`SystemStyleView` 三处设置；`FontPickerView`；`SubscribeView`；`AccountsView`/`AccountEditorView`。
-
----
-
-## 4. 数据层（Database.ets，1221 行）
+## 1. 数据层（Database.ets，1221 行）
 
 ### 表与索引
 
@@ -73,7 +32,7 @@
 
 ---
 
-## 5. 模型与纯函数助手
+## 2. 模型与纯函数助手
 
 `model/Models.ets`：`Feed`/`Article`/`FeedGroup`/`ArticleNeighbors`/`AppSettings`（28 项）+ `defaultSettings()` + `filterFeedsByDrawer()`。默认值：`markReadOnOpen=true`、`markReadOnScroll=false`、`syncOnLaunch=false`、`keepArticleDays=30`、`fetchBatchSize=100`、字体系列 `sans-serif`、字号 17/15/13、阅读 17/16/1.75、字间距 0.5。
 
@@ -88,7 +47,7 @@
 
 ---
 
-## 6. 同步子系统
+## 3. 同步子系统
 
 ### RssRepository（门面，383 行）
 
@@ -128,7 +87,7 @@
 
 ---
 
-## 7. UI 关键实现
+## 4. UI 关键实现
 
 ### ArticleListView（1766 行）
 
@@ -167,7 +126,7 @@
 
 ---
 
-## 8. 设置（28 项）
+## 5. 设置（28 项）
 
 `SettingsStore.ets`：`init()` 逐项从 `preferences`（`readyou_settings`）读取；`publishAppearance()` 发布除 `customFontPath` 外的全部键（`systemFontScale` 发布为 `fontScale`）；滑块数值 setter 即时更新 cache + AppStorage、200ms 延迟落盘；列表行为 setter bump `listSettingsTick`。`customFontPath` 通过 `fontDataTick` + `FontManager` 消费。
 
@@ -179,7 +138,7 @@
 
 ---
 
-## 9. 测试与 CI
+## 6. 测试与 CI
 
 - 31 个 `.test.ets`，289 项 `it`（`List.test.ets` 是聚合器，30 个 import + 30 个调用；**新增文件必须两处都加**）。
 - `./run_tests.sh`：删结果文件 → `--stop-daemon` → `hvigorw --no-daemon ... debug test` → 检查 `Tests run:`/`Failure:`/`Error:` → `python3 verify.py`（testcases/）。CI 用不同判据 `result=Failed|result=Error`。
@@ -189,7 +148,7 @@
 
 ---
 
-## 10. Regression 历史与教训（按时间倒序）
+## 7. Regression 历史与教训（按时间倒序）
 
 | 提交 | 问题 / 修复 | 教训 |
 |---|---|---|---|
@@ -225,9 +184,3 @@
 | `826eb464` | 一组跨协议/排序修复：GR 权威状态 + 已读正文不抓、时间解析统一、首屏按 published_at、feed 名全角规范化、账号切换映射、行 key 含状态 | 文档里的设计约束必须变成可执行测试（`DesignInvariants.test.ets`） |
 | `b2cb8acd` | keyset 分页、批量标记端点、12 个索引、同步正确性修复 | 之前的重复前缀重载导致乱序；次级排序 `id DESC` 必须保留 |
 | 更早 | ForEach id-only key 让乐观标记看似失效；搜索栏在滚动时闪现；下拉刷新误标屏幕外文章 | ArkUI 节点复用、stale offset、空 id 校验是本工程的三大高发区 |
-
-**接手检查清单**：
-1. 改同步：先确认 tick 归属（final 只在 doSync finally）、flush 顺序、pending 保护、截断处理。
-2. 改列表：先确认 `loadSeq`/`pageLoadSeq`/`orderKey`/`suppressScrollMark` 不被破坏，ForEach key 含读/星。
-3. 改协议：核对首装 vs 增量、游标推进条件、正文范围、对账时机；用 parity 测试验证跨协议一致。
-4. 改文档/测试：同步更新 `AGENTS.md`（约束）、`README.md`（展示）、`memory.md`（细节）、`List.test.ets`（注册）。

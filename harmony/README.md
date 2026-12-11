@@ -54,7 +54,7 @@
 | Miniflux | ✅ | 原生 REST（API Token / Basic Auth）、分类订阅、图标、分页文章（页失败自适应缩页）、状态对账与订阅管理；增量走不过滤游标。 |
 | 其他服务 | ➖ | Feedly / Inoreader 沿用 Android 版禁用策略，不提供入口。 |
 
-四种协议的速度/正确性取舍与首装 vs 增量的差异，见 [`memory.md`](https://github.com/junytang/ReadRss/blob/main/memory.md)。
+四种协议的速度/正确性取舍与首装 vs 增量的差异，见 [`memory.md`](https://github.com/junytang/ReadRss/blob/main/memory.md)；接手手册见 [`handoff.md`](https://github.com/junytang/ReadRss/blob/main/handoff.md)。
 
 ## 🚀 快速开始
 
@@ -86,7 +86,7 @@
 
 - DevEco Studio **6.0.0+** / SDK **API 26**；`build-profile.json5` 中 `compatibleSdkVersion` / `targetSdkVersion = "26.0.0"`，`oh-package.json5` 中 `modelVersion = "7.0.0"`。
 - HarmonyOS 7 真机或 API 26 模拟器；无第三方 ohpm 依赖。
-- 本地能编译但不能安装 HAP，运行时以真机日志为准。关键约束与文件索引见 [`AGENTS.md`](https://github.com/junytang/ReadRss/blob/main/AGENTS.md)，深入技术细节见 [`memory.md`](https://github.com/junytang/ReadRss/blob/main/memory.md)。
+- 本地能编译但不能安装 HAP，运行时以真机日志为准。接手手册（环境/架构/文件索引）见 [`handoff.md`](https://github.com/junytang/ReadRss/blob/main/handoff.md)，关键约束见 [`AGENTS.md`](https://github.com/junytang/ReadRss/blob/main/AGENTS.md)，深入技术细节见 [`memory.md`](https://github.com/junytang/ReadRss/blob/main/memory.md)。
 
 ### 工程结构
 
@@ -129,7 +129,7 @@ harmony/
 - `ArticleListView`：首批 tick 停转圈并带锚点重载；`syncRowsTick` 每批 `reloadSyncList()`（保留阅读锚点、同步期也 expand，列表逐批增长）；`feedDataTick` 只刷抽屉徽标；结束 tick 最终 reload。同步期间外部 `load`/`loadMore` 被忽略，避免读到中间状态。
 - 列表用 `LazyForEach`（`ArticleDataSource`）：追加走 `notifyAppended`、乐观标记走 `notifyKeysChanged`、全量替换才 `onDataReloaded`，避免滚动闪烁；key 含读/星状态。
 - 分页用 `(published_at, id)` keyset 游标 + `loadSeq` / `pageLoadSeq` / `orderKey` 三重护栏。
-- 完整不变量与协议差异见 `memory.md`。
+- 完整不变量见 `AGENTS.md`，协议差异与回归细节见 `memory.md`，接手上下文见 `handoff.md`。
 
 ### 功能差距与路线图（按优先级）
 
