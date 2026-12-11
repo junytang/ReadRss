@@ -3,7 +3,7 @@ import { GoogleReaderSyncService } from '../main/ets/rss/GoogleReaderSyncService
 import { GoogleReaderApi } from '../main/ets/rss/GoogleReaderApi';
 import { database } from '../main/ets/data/Database';
 import { Account, AccountType, dbId, remoteId } from '../main/ets/account/AccountModels';
-import { Article } from '../main/ets/model/Models';
+import { Article, Feed } from '../main/ets/model/Models';
 import { FeverSyncService } from '../main/ets/rss/FeverSyncService';
 import { FeverApi, FeverStatus } from '../main/ets/rss/FeverApi';
 
@@ -75,6 +75,76 @@ export default function serviceTest(): void {
       await svc.markAllRead(a, 'f1', '', true, 6000);
       mock.verify('markFeed', [FeverStatus.READ, remoteId('f1'), 6]).once();
       mock.verify('setStatesByFeed', [a.id, 'f1', true, 6000]).once();
+      mock.clear(database);
+      mock.clear(fakeApi);
+      mock.clear(svc);
+    });
+  });
+
+  describe('Fever dead-branch ms→sec conversions (review fix 4.1)', () => {
+    it('markReadGroup converts ms before to seconds for api.markGroup', 0, async () => {
+      const mock: MockKit = new MockKit();
+      const svc: FeverSyncService = new FeverSyncService();
+      const a: Account = account();
+      a.type = AccountType.FEVER;
+      const fakeApi: FeverApi = new FeverApi('https://x', 'u', 'p');
+      const apiFn = mock.mockPrivateFunc(svc, 'api');
+      when(apiFn)(a).afterReturn(fakeApi);
+      const markGroupFn = mock.mockFunc(fakeApi, fakeApi.markGroup);
+      when(markGroupFn)(FeverStatus.READ, remoteId('g1'), 6).afterReturn(Promise.resolve());
+
+      await svc.markReadGroup(a, 'g1', true, 6000);
+      mock.verify('markGroup', [FeverStatus.READ, remoteId('g1'), 6]).once();
+      mock.clear(fakeApi);
+      mock.clear(svc);
+    });
+
+    it('markReadFeed converts ms before to seconds for api.markFeed', 0, async () => {
+      const mock: MockKit = new MockKit();
+      const svc: FeverSyncService = new FeverSyncService();
+      const a: Account = account();
+      a.type = AccountType.FEVER;
+      const fakeApi: FeverApi = new FeverApi('https://x', 'u', 'p');
+      const apiFn = mock.mockPrivateFunc(svc, 'api');
+      when(apiFn)(a).afterReturn(fakeApi);
+      const markFn = mock.mockFunc(fakeApi, fakeApi.markFeed);
+      when(markFn)(FeverStatus.READ, remoteId('f1'), 6).afterReturn(Promise.resolve());
+      const dbFn = mock.mockFunc(database, database.setStatesByFeed);
+      when(dbFn)(a.id, 'f1', true).afterReturn(Promise.resolve());
+
+      await svc.markReadFeed(a, 'f1', true, 6000);
+      mock.verify('markFeed', [FeverStatus.READ, remoteId('f1'), 6]).once();
+      mock.verify('setStatesByFeed', [a.id, 'f1', true]).once();
+      mock.clear(database);
+      mock.clear(fakeApi);
+      mock.clear(svc);
+    });
+
+    it('markRead empty-id branch converts ms before to seconds per feed', 0, async () => {
+      const mock: MockKit = new MockKit();
+      const svc: FeverSyncService = new FeverSyncService();
+      const a: Account = account();
+      a.type = AccountType.FEVER;
+      const fakeApi: FeverApi = new FeverApi('https://x', 'u', 'p');
+      const apiFn = mock.mockPrivateFunc(svc, 'api');
+      when(apiFn)(a).afterReturn(fakeApi);
+      const feed: Feed = {
+        id: 'f1', title: 't', url: 'u', groupId: '', iconUrl: '',
+        sortOrder: 0, unreadCount: 0, starredCount: 0,
+      };
+      const listFn = mock.mockFunc(database, database.listFeeds);
+      when(listFn)(a.id).afterReturn(Promise.resolve([feed]));
+      const stateFn = mock.mockFunc(database, database.setStatesByFeed);
+      when(stateFn)(a.id, 'f1', true).afterReturn(Promise.resolve());
+      const markFn = mock.mockFunc(fakeApi, fakeApi.markFeed);
+      when(markFn)(FeverStatus.READ, remoteId('f1'), 6).afterReturn(Promise.resolve());
+      const allFn = mock.mockFunc(database, database.setAllRead);
+      when(allFn)(a.id, true).afterReturn(Promise.resolve());
+
+      const result: string[] = await svc.markRead(a, [], true, 6000);
+      expect(result.length).assertEqual(0);
+      mock.verify('markFeed', [FeverStatus.READ, remoteId('f1'), 6]).once();
+      mock.verify('setStatesByFeed', [a.id, 'f1', true]).once();
       mock.clear(database);
       mock.clear(fakeApi);
       mock.clear(svc);

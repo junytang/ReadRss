@@ -455,13 +455,13 @@ export class FeverSyncService implements FeedSyncService {
     if (articleIds.length === 0) {
       // DEAD BRANCH: every caller (RssRepository's markAllRead id fallback)
       // filters empty id lists before calling, so this is unreachable today.
-      // Kept for interface robustness, but note api.markFeed below receives
-      // `before` in ms while it expects SECONDS — convert before ever wiring
-      // this path up (see markAllRead's beforeSec for the correct form).
+      // Kept for interface robustness; `before` is converted to the seconds
+      // api.markFeed expects (see markAllRead's beforeSec for the pattern).
+      const beforeSec: number = Math.floor(before / 1000);
       for (const feed of await database.listFeeds(account.id)) {
         // Android marks each local feed via markFeed, then updates locally.
         await database.setStatesByFeed(account.id, feed.id, read);
-        await api.markFeed(status, remoteId(feed.id), before);
+        await api.markFeed(status, remoteId(feed.id), beforeSec);
       }
       await database.setAllRead(account.id, read);
       return [];
@@ -513,20 +513,20 @@ export class FeverSyncService implements FeedSyncService {
   }
 
   // DEAD CODE (interface parity, see SyncService NOTE): no live caller — the
-  // UI marks groups through markAllRead's bulk path. Also latent: `before` is
-  // passed in ms while api.markGroup expects SECONDS.
+  // UI marks groups through markAllRead's bulk path. `before` arrives in ms
+  // and is converted to the seconds api.markGroup expects.
   async markReadGroup(account: Account, groupId: string, read: boolean, before: number = MAX_TIMESTAMP): Promise<void> {
     const api: FeverApi = this.api(account);
-    await api.markGroup(read ? FeverStatus.READ : FeverStatus.UNREAD, remoteId(groupId), before);
+    await api.markGroup(read ? FeverStatus.READ : FeverStatus.UNREAD, remoteId(groupId), Math.floor(before / 1000));
   }
 
   // DEAD CODE (interface parity, see SyncService NOTE): no live caller for
-  // Fever — the UI marks feeds through markAllRead's bulk path. Also latent:
-  // `before` is passed in ms while api.markFeed expects SECONDS.
+  // Fever — the UI marks feeds through markAllRead's bulk path. `before`
+  // arrives in ms and is converted to the seconds api.markFeed expects.
   async markReadFeed(account: Account, feedId: string, read: boolean, before: number = MAX_TIMESTAMP): Promise<void> {
     const api: FeverApi = this.api(account);
     await database.setStatesByFeed(account.id, feedId, read);
-    await api.markFeed(read ? FeverStatus.READ : FeverStatus.UNREAD, remoteId(feedId), before);
+    await api.markFeed(read ? FeverStatus.READ : FeverStatus.UNREAD, remoteId(feedId), Math.floor(before / 1000));
   }
 
   async markStarred(account: Account, article: Article, starred: boolean): Promise<void> {
