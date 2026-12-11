@@ -26,6 +26,8 @@ ALV_PATH = os.path.join(ROOT, 'harmony', 'entry', 'src', 'main', 'ets',
                         'components', 'ArticleListView.ets')
 ADS_PATH = os.path.join(ROOT, 'harmony', 'entry', 'src', 'main', 'ets',
                         'components', 'ArticleDataSource.ets')
+FLV_PATH = os.path.join(ROOT, 'harmony', 'entry', 'src', 'main', 'ets',
+                        'components', 'FeedListView.ets')
 
 FAILURES = []
 
@@ -161,6 +163,18 @@ def main():
     require(body, 'onDataChange(', where,
             'key diffs must fire per-index onDataChange')
 
+    # --- FeedListView drawer rows: pure-function projection (review fix 1.6) ---
+    flv = read(FLV_PATH)
+    where = 'FeedListView.listRows'
+    body = method_body(flv, 'listRows')
+    require(body, 'buildFeedListRows(', where,
+            'row projection must delegate to the pure buildFeedListRows() — '
+            'the inline version recomputed the whole drawer row array on '
+            'every build (per-group filter re-scan)')
+    forbid(body, '.filter(', where,
+           'a per-group filter() here rescans the feed array per group on '
+           'every build — that recomputation is the regression this guards')
+
     if FAILURES:
         print('LIST NOTIFICATION DISCIPLINE: %d violation(s)' % len(FAILURES))
         for msg in FAILURES:
@@ -168,7 +182,8 @@ def main():
         sys.exit(1)
     print('list notification discipline: OK (onReadStatusChanged -> '
           'notifyKeysChanged, fetchAppend -> notifyAppended, '
-          'onDataReloaded only from replace)')
+          'onDataReloaded only from replace, FeedListView.listRows -> '
+          'buildFeedListRows)')
 
 
 if __name__ == '__main__':

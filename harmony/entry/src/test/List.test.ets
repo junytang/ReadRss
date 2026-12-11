@@ -33,6 +33,7 @@ import subscribeTest from './Subscribe.test';
 import articleDataSourceTest from './ArticleDataSource.test';
 import markDirectionTest from './MarkDirection.test';
 import startupInitTest from './StartupInit.test';
+import feedListRowsTest from './FeedListRows.test';
 
 export default function testsuite(): void {
   parserTest();
@@ -70,4 +71,5 @@ export default function testsuite(): void {
   articleDataSourceTest();
   markDirectionTest();
   startupInitTest();
+  feedListRowsTest();
 }

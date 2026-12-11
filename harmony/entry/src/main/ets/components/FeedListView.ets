@@ -4,13 +4,7 @@ import { uiFontSize, uiFont, themeSurfaceColor, themeTextColor, themeSecondaryCo
 import { FeedIcon } from '../common/FeedIcon';
 import { FILTER_ALL, FILTER_STARRED } from '../common/Constants';
 import { readStatusStore } from '../rss/ReadStatusStore';
-
-interface FeedListRow {
-  key: string;
-  groupName?: string;
-  groupId?: string;
-  feed?: Feed;
-}
+import { FeedListRow, buildFeedListRows } from '../model/FeedListRows';
 
 /**
  * Subscription drawer panel. A controlled component: the parent
@@ -166,38 +160,14 @@ export struct FeedListView {
       ? feed.starredCount : feed.unreadCount) + delta);
   }
 
-  private feedsInGroup(groupId: string): Feed[] {
-    return this.feeds.filter((feed: Feed) => feed.groupId === groupId);
-  }
-
-  private ungroupedFeeds(): Feed[] {
-    const ids: string[] = this.groups.map((group: FeedGroup) => group.id);
-    return this.feeds.filter((feed: Feed) => ids.indexOf(feed.groupId) < 0);
-  }
-
+  /**
+   * Row projection delegates to the pure buildFeedListRows() (review fix
+   * 1.6): the grouping pass was moved out of the component so it no longer
+   * rescans the feed array per group on every build. The result is still a
+   * fresh array — ForEach key semantics stay intact.
+   */
   private listRows(): FeedListRow[] {
-    const rows: FeedListRow[] = [];
-    for (const group of this.groups) {
-      const members: Feed[] = this.feedsInGroup(group.id);
-      if (members.length === 0) {
-        continue;
-      }
-      // Keys carry the mutable display fields (articleRowKey pattern): a
-      // reused same-key node is frozen by this ArkUI build, so a renamed feed
-      // or a moved/renamed group would otherwise keep rendering stale text.
-      rows.push({ key: `g:${group.id}:${group.name}:${members.length}`, groupName: group.name, groupId: group.id });
-      for (const feed of members) {
-        rows.push({ key: `f:${feed.id}:${feed.title}:${feed.groupId}`, feed: feed });
-      }
-    }
-    const ungrouped: Feed[] = this.ungroupedFeeds();
-    if (ungrouped.length > 0) {
-      rows.push({ key: `g:ungrouped:${ungrouped.length}`, groupName: '未分组' });
-      for (const feed of ungrouped) {
-        rows.push({ key: `f:${feed.id}:${feed.title}:${feed.groupId}`, feed: feed });
-      }
-    }
-    return rows;
+    return buildFeedListRows(this.feeds, this.groups);
   }
 
   private isSelected(feedId: string, groupId: string): boolean {
