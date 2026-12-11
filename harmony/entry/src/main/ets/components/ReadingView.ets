@@ -115,6 +115,11 @@ export struct ReadingView {
   @State pullAtBottom: boolean = false;
   // Rubber-band offset of the whole WebView, so the page follows the finger.
   @State pullOffset: number = 0;
+  // Scroll-linked header: how far the floating header overlay is pushed up,
+  // 0 = fully visible, headerTotalVp() = fully hidden. The WebView geometry
+  // never moves; only the overlay translates with the reading scroll.
+  @State headerOffset: number = 0;
+  private lastScrollY: number = 0;
   private webHeight: number = 0;
   private pageMaxScroll: number = 0;
   private atTopNow: boolean = true;
@@ -135,6 +140,14 @@ export struct ReadingView {
       this.boundaryReported = true;
       this.atTopNow = atTop;
       this.atBottomNow = atBottom;
+      // Landing back on the very top settles the header fully visible: a
+      // partially hidden header would leave the HTML top padding exposed as
+      // a blank strip instead of the feed row.
+      if (atTop && this.headerOffset > 0) {
+        this.getUIContext().animateTo({ duration: 220, curve: Curve.EaseInOut }, () => {
+          this.headerOffset = 0;
+        });
+      }
     },
     (): void => this.onPageRendered(),
     (url: string, x: number, y: number, w: number, h: number): void => {
@@ -351,6 +364,8 @@ export struct ReadingView {
     this.atTopNow = true;
     this.atBottomNow = false;
     this.boundaryReported = false;
+    this.lastScrollY = 0;
+    this.headerOffset = 0;
     await this.load();
     await rendered;
 
@@ -362,11 +377,16 @@ export struct ReadingView {
     this.switching = false;
   }
 
-  /** Fallback only: used until the page's own JS bridge reports a boundary.
-   *  Once reported, the precise DOM-based state always wins — a rough native
-   *  estimate here could otherwise mark mid-article as "bottom" and make a
-   *  normal scroll switch articles. */
+  /** Two jobs: (1) drive the scroll-linked header on every native scroll
+   *  event; (2) fallback boundary estimation until the page's own JS bridge
+   *  reports a boundary. Once reported, the precise DOM-based state always
+   *  wins — a rough native estimate here could otherwise mark mid-article as
+   *  "bottom" and make a normal scroll switch articles. */
   private onWebScroll(event: OnScrollEvent): void {
+    // Header tracking runs before the boundaryReported early return: the JS
+    // bridge only owns the boundary flags, the header follows native scroll
+    // events for the whole lifetime of the page.
+    this.trackHeaderOffset(event.yOffset);
     if (this.boundaryReported) {
       return;
     }
@@ -383,6 +403,26 @@ export struct ReadingView {
     this.atBottomNow = this.pageMaxScroll <= 40
       ? true
       : y >= this.pageMaxScroll - 40;
+  }
+
+  /** Scroll-linked header: reading forward gradually pushes the floating
+   *  header out of the screen, scrolling back slides it in. OnScrollEvent
+   *  .yOffset is the page's global scroll position in vp, so deltas apply 1:1
+   *  to the overlay offset without any unit conversion. */
+  private trackHeaderOffset(y: number): void {
+    const delta: number = y - this.lastScrollY;
+    this.lastScrollY = y;
+    const total: number = this.headerTotalVp();
+    if (total <= 0 || Math.abs(delta) < 0.1) {
+      return;
+    }
+    if (delta > 0) {
+      if (this.headerOffset < total) {
+        this.headerOffset = Math.min(total, this.headerOffset + delta);
+      }
+    } else if (this.headerOffset > 0) {
+      this.headerOffset = Math.max(0, this.headerOffset + delta);
+    }
   }
 
   /** Inject a scroll listener once per loaded page. The page knows its own
@@ -577,7 +617,7 @@ export struct ReadingView {
       FontManager.familyFor(this.readerFontFamily),
       this.letterSpacing,
       this.textAlign,
-      this.customFontCss(),
+      this.customFontCss() + this.headerInsetCss(),
       this.themeIndex
     );
   }
@@ -622,6 +662,18 @@ export struct ReadingView {
   private customFontCss(): string {
     // Shared with the live preview so both surfaces load the same font CSS.
     return ReaderWebSupport.fontCss(this.readerFontFamily, settingsStore.get().customFontPath);
+  }
+
+  /** Total on-screen height of the reader header: status-bar inset, the
+   *  vertical paddings and the 38vp control row. */
+  private headerTotalVp(): number {
+    return this.topInset + 14 + 38 + 20;
+  }
+
+  /** Top padding injected into the article HTML so the content starts below
+   *  the floating header overlay. CSS px maps 1:1 to vp. */
+  private headerInsetCss(): string {
+    return `main{padding-top:${this.headerTotalVp()}px !important;}`;
   }
 
   /** Full-string FNV-1a fingerprint. No second copy of the HTML is retained,
@@ -787,6 +839,15 @@ export struct ReadingView {
     return themeBackgroundColor(this.themeIndex, this.darkMode);
   }
 
+  /** Semi-transparent theme wash behind the system status bar. The header
+   *  overlay slides away with the reading scroll, but this fixed backdrop
+   *  stays, so the status bar never sits directly on the scrolling text —
+   *  translucent enough that the text underneath keeps showing through. */
+  private statusScrimColor(): string {
+    // bgColor() is a #RRGGBB theme background; prepend 80% alpha (CC).
+    return `#CC${this.bgColor().replace('#', '')}`;
+  }
+
   /** Back prioritises WebView history created by in-article links: the first
    *  presses walk back through those pages, and only when history is exhausted
    *  does it close the reader (same as the original behaviour). */
@@ -847,64 +908,6 @@ export struct ReadingView {
     HdsNavDestination() {
       Stack() {
       Column() {
-        Column() {
-          Row() {
-            Button() {
-              Image($r('app.media.ic_back'))
-                .width(19)
-                .height(19)
-                .fillColor(this.primaryColor())
-            }
-            .type(ButtonType.Circle)
-            .width(38)
-            .height(38)
-            .backgroundColor(this.surfaceColor())
-            .margin({ right: 8 })
-            .onClick(() => this.handleBack())
-            if (this.feedIconUrl.length > 0) {
-              Image(this.feedIconUrl)
-                .width(14)
-                .height(14)
-                .borderRadius(3)
-                .margin({ right: 5 })
-            } else {
-              Image($r('app.media.app_icon'))
-                .width(14)
-                .height(14)
-                .borderRadius(3)
-                .margin({ right: 5 })
-            }
-            Text(this.article?.feedTitle ?? '').fontFamily(this.appFont())
-              .fontSize(this.fs(12))
-                .fontColor(this.secondaryColor())
-                .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-              .constraintSize({ maxWidth: 160 })
-            if (this.dateText().length > 0) {
-              Text('  ·  ' + this.dateText()).fontFamily(this.appFont())
-                .fontSize(this.fs(12))
-                .fontColor(this.secondaryColor())
-            }
-            Blank()
-            Button() {
-              Image($r('app.media.ic_more'))
-                .width(19)
-                .height(19)
-                .fillColor(this.primaryColor())
-            }
-            .type(ButtonType.Circle)
-            .width(38)
-            .height(38)
-            .backgroundColor(this.surfaceColor())
-            .margin({ left: 8 })
-            .onClick(() => { this.setMoreMenuVisible(true); })
-          }
-          .width('100%')
-        }
-        .width('100%')
-        .alignItems(HorizontalAlign.Start)
-        .padding({ left: 12, right: 16, top: this.topInset + 14, bottom: 20 })
-
         if (this.html.length > 0) {
           Stack() {
             // Inner layer follows the finger; the outer layer stays fixed so
@@ -1006,7 +1009,13 @@ export struct ReadingView {
               // known-good spot above the nav bar) plus a manual lift, so a
               // shallow early gap can never drop the hint behind the nav bar.
               .padding({
-                top: this.pullAtBottom ? 0 : Math.max(0, this.pullOffset / 2 - 16),
+                // The WebView now starts under the floating header, so a
+                // top-edge pull must shift the hint down by the header height
+                // to centre it in the gap below the header, exactly where it
+                // sat when the header was still in flow.
+                top: this.pullAtBottom
+                  ? 0
+                  : this.headerTotalVp() + Math.max(0, this.pullOffset / 2 - 16),
                 bottom: this.pullAtBottom
                   ? Math.max(
                       this.bottomInset + 48,
@@ -1029,11 +1038,87 @@ export struct ReadingView {
           .width('100%')
           .layoutWeight(1)
           .justifyContent(FlexAlign.Center)
+          .padding({ top: this.headerTotalVp() })
         }
       }
       .width('100%')
       .height('100%')
       .backgroundColor(this.bgColor())
+
+      // Fixed status-bar backdrop, below the header overlay in z-order: it
+      // never translates with the scroll, so once the header overlay is
+      // pushed out the system status bar keeps a theme-tinted translucent
+      // wash behind it instead of overlapping the raw article text.
+      Column()
+        .width('100%')
+        .height(this.topInset)
+        .backgroundColor(this.statusScrimColor())
+
+      // Scroll-linked header overlay. The WebView fills the full height and
+      // its HTML pads the content from below this header, so the title keeps
+      // its previous on-screen position; reading forward pushes the overlay
+      // out of the screen, scrolling back slides it in. Solid background so
+      // the text scrolling underneath never bleeds through; stays below the
+      // image viewer and the "more" menu in z-order.
+      Column() {
+        Row() {
+          Button() {
+            Image($r('app.media.ic_back'))
+              .width(19)
+              .height(19)
+              .fillColor(this.primaryColor())
+          }
+          .type(ButtonType.Circle)
+          .width(38)
+          .height(38)
+          .backgroundColor(this.surfaceColor())
+          .margin({ right: 8 })
+          .onClick(() => this.handleBack())
+          if (this.feedIconUrl.length > 0) {
+            Image(this.feedIconUrl)
+              .width(14)
+              .height(14)
+              .borderRadius(3)
+              .margin({ right: 5 })
+          } else {
+            Image($r('app.media.app_icon'))
+              .width(24)
+              .height(24)
+              .borderRadius(3)
+              .margin({ right: 5 })
+          }
+          Text(this.article?.feedTitle ?? '').fontFamily(this.appFont())
+            .fontSize(this.fs(15))
+            .fontColor(this.secondaryColor())
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .constraintSize({ maxWidth: 160 })
+          if (this.dateText().length > 0) {
+            Text('  ·  ' + this.dateText()).fontFamily(this.appFont())
+              .fontSize(this.fs(15))
+              .fontColor(this.secondaryColor())
+          }
+          Blank()
+          Button() {
+            Image($r('app.media.ic_more'))
+              .width(19)
+              .height(19)
+              .fillColor(this.primaryColor())
+          }
+          .type(ButtonType.Circle)
+          .width(38)
+          .height(38)
+          .backgroundColor(this.surfaceColor())
+          .margin({ left: 8 })
+          .onClick(() => { this.setMoreMenuVisible(true); })
+        }
+        .width('100%')
+      }
+      .width('100%')
+      .alignItems(HorizontalAlign.Start)
+      .padding({ left: 12, right: 16, top: this.topInset + 14, bottom: 20 })
+      .backgroundColor(this.bgColor())
+      .translate({ y: -this.headerOffset })
 
       // Full-screen image viewer is above the article; taps and pinch gestures
       // never reach the WebView while it is shown.
