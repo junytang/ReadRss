@@ -11,6 +11,7 @@ import {
 } from './AccountModels';
 import { Feed, FeedGroup } from '../model/Models';
 import { Logger } from '../common/Logger';
+import { gReaderTokenStore } from '../rss/GReaderTokenStore';
 
 export const DEFAULT_GROUP_SUFFIX: string = 'read_you_app_default_group';
 const INITIAL_FEED_URL: string = 'https://github.com/ReadYouApp/ReadYou/releases.atom';
@@ -135,7 +136,23 @@ class ReadYouAccountRepository {
    *  UI guides the user. The first-run navigation guide is NOT re-armed. */
   async remove(id: string): Promise<boolean> {
     const wasActive: boolean = settingsStore.get().activeAccountId === id;
+    // Read the account BEFORE deleting it: GReader/FreshRSS cache ClientLogin
+    // tokens keyed by server+username, and those must go with the account —
+    // otherwise the token outlives the account and would be silently reused
+    // by a later account pointing at the same server (review fix 4.4).
+    const account: Account | undefined = await database.getAccount(id);
     await database.deleteAccount(id);
+    if (account !== undefined
+      && (account.type === AccountType.GOOGLE_READER || account.type === AccountType.FRESH_RSS)) {
+      try {
+        const credentials: RemoteCredentials = this.credentials(account);
+        await gReaderTokenStore.clear(credentials.serverUrl, credentials.username);
+      } catch (error) {
+        // Best-effort cleanup: a credential-decode or storage failure must
+        // never block the account deletion itself.
+        Logger.warn(`GReader token cleanup failed: ${(error as Error).message}`);
+      }
+    }
     const remaining: Account[] = await database.listAccounts();
     if (remaining.length === 0) {
       await settingsStore.setActiveAccountId('');

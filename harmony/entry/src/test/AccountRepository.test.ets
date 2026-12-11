@@ -1,7 +1,8 @@
 import { describe, it, expect, MockKit, when } from '@ohos/hypium';
 import { accountRepository, DEFAULT_GROUP_SUFFIX } from '../main/ets/account/AccountRepository';
 import { database } from '../main/ets/data/Database';
-import { Account, AccountType, EMPTY_SECURITY_KEY, dbId } from '../main/ets/account/AccountModels';
+import { Account, AccountType, CredentialCodec, EMPTY_SECURITY_KEY, RemoteCredentials, dbId } from '../main/ets/account/AccountModels';
+import { gReaderTokenStore } from '../main/ets/rss/GReaderTokenStore';
 
 function acc(id: string, type: AccountType): Account {
   const a: Account = {
@@ -23,6 +24,10 @@ export default function accountRepositoryTest(): void {
       when(la)().afterReturn(Promise.resolve([]));
       const da = mock.mockFunc(database, database.deleteAccount);
       when(da)('1').afterReturn(Promise.resolve());
+      // remove() reads the account first (token cleanup, review fix 4.4); a
+      // LOCAL account needs no GReader token handling.
+      const ga = mock.mockFunc(database, database.getAccount);
+      when(ga)('1').afterReturn(Promise.resolve(acc('1', AccountType.LOCAL)));
       AppStorage.setOrCreate<number>('firstRunTick', 0);
       const result: boolean = await accountRepository.remove('1');
       expect(result).assertTrue();
@@ -39,10 +44,85 @@ export default function accountRepositoryTest(): void {
       when(la)().afterReturn(Promise.resolve(accounts));
       const da = mock.mockFunc(database, database.deleteAccount);
       when(da)('1').afterReturn(Promise.resolve());
+      const ga = mock.mockFunc(database, database.getAccount);
+      when(ga)('1').afterReturn(Promise.resolve(acc('1', AccountType.LOCAL)));
       const result: boolean = await accountRepository.remove('1');
       expect(result).assertTrue();
       mock.verify('deleteAccount', ['1']).once();
       mock.clear(database);
+    });
+
+    it('GReader removal clears the cached token before listing remaining', 0, async () => {
+      const mock: MockKit = new MockKit();
+      const ga = mock.mockFunc(database, database.getAccount);
+      const gAccount: Account = acc('1', AccountType.GOOGLE_READER);
+      when(ga)('1').afterReturn(Promise.resolve(gAccount));
+      const da = mock.mockFunc(database, database.deleteAccount);
+      when(da)('1').afterReturn(Promise.resolve());
+      const la = mock.mockFunc(database, database.listAccounts);
+      when(la)().afterReturn(Promise.resolve([]));
+      // cryptoFramework is unavailable in the test VM: stub the credential
+      // decode so the token-cleanup path can be observed.
+      const codecFn = mock.mockFunc(CredentialCodec, CredentialCodec.decodeCredentials);
+      const creds: RemoteCredentials = {
+        serverUrl: 'https://reader.example', username: 'alice',
+        password: 'pw', clientCertificateAlias: '',
+      };
+      when(codecFn)('CvJ1PKM8EW8=').afterReturn(creds);
+      const clearFn = mock.mockFunc(gReaderTokenStore, gReaderTokenStore.clear);
+      when(clearFn)('https://reader.example', 'alice').afterReturn(Promise.resolve());
+
+      const result: boolean = await accountRepository.remove('1');
+      expect(result).assertTrue();
+      mock.verify('deleteAccount', ['1']).once();
+      mock.verify('clear', ['https://reader.example', 'alice']).once();
+      mock.clear(database);
+      mock.clear(gReaderTokenStore);
+      mock.clear(CredentialCodec);
+    });
+
+    it('FRESH_RSS removal also clears the token', 0, async () => {
+      const mock: MockKit = new MockKit();
+      const ga = mock.mockFunc(database, database.getAccount);
+      when(ga)('2').afterReturn(Promise.resolve(acc('2', AccountType.FRESH_RSS)));
+      const da = mock.mockFunc(database, database.deleteAccount);
+      when(da)('2').afterReturn(Promise.resolve());
+      const la = mock.mockFunc(database, database.listAccounts);
+      when(la)().afterReturn(Promise.resolve([]));
+      const codecFn = mock.mockFunc(CredentialCodec, CredentialCodec.decodeCredentials);
+      const creds: RemoteCredentials = {
+        serverUrl: 'https://fresh.example', username: 'bob',
+        password: 'pw', clientCertificateAlias: '',
+      };
+      when(codecFn)('CvJ1PKM8EW8=').afterReturn(creds);
+      const clearFn = mock.mockFunc(gReaderTokenStore, gReaderTokenStore.clear);
+      when(clearFn)('https://fresh.example', 'bob').afterReturn(Promise.resolve());
+
+      const result: boolean = await accountRepository.remove('2');
+      expect(result).assertTrue();
+      mock.verify('clear', ['https://fresh.example', 'bob']).once();
+      mock.clear(database);
+      mock.clear(gReaderTokenStore);
+      mock.clear(CredentialCodec);
+    });
+
+    it('token-cleanup failure never blocks the deletion', 0, async () => {
+      const mock: MockKit = new MockKit();
+      const ga = mock.mockFunc(database, database.getAccount);
+      when(ga)('1').afterReturn(Promise.resolve(acc('1', AccountType.GOOGLE_READER)));
+      const da = mock.mockFunc(database, database.deleteAccount);
+      when(da)('1').afterReturn(Promise.resolve());
+      const la = mock.mockFunc(database, database.listAccounts);
+      when(la)().afterReturn(Promise.resolve([]));
+      // Decode throws (crypto unavailable): remove() must still succeed.
+      const codecFn = mock.mockFunc(CredentialCodec, CredentialCodec.decodeCredentials);
+      when(codecFn)('CvJ1PKM8EW8=').afterThrow('crypto unavailable');
+
+      const result: boolean = await accountRepository.remove('1');
+      expect(result).assertTrue();
+      mock.verify('deleteAccount', ['1']).once();
+      mock.clear(database);
+      mock.clear(CredentialCodec);
     });
   });
 
