@@ -11,6 +11,7 @@ import { Logger } from '../common/Logger';
 import { WindowInsets } from '../common/WindowInsets';
 import { bumpTick } from '../common/AppTicks';
 import { systemBarTheme } from '../common/SystemBarTheme';
+import { startupInit } from '../common/StartupInit';
 
 export default class EntryAbility extends UIAbility {
   private mainWindow?: window.Window;
@@ -109,13 +110,17 @@ export default class EntryAbility extends UIAbility {
 
     // Only the data needed for the first frame blocks loadContent. Token
     // stores, pending-mark caches, cleanup and network sync start afterwards.
+    // database.init and settingsStore.init are independent: run them in
+    // parallel (review fix 1.1). readStatusStore.init still runs after both,
+    // before the first list query.
     const context = this.context;
-    const uiReady: Promise<void> = database.init(context)
-      .then(() => settingsStore.init(context))
-      // Pending read/star diffs must be restored BEFORE the first list query:
-      // the list uses them both for row projection and for pending-filter IDs.
-      .then(() => readStatusStore.init(context))
-      .then(async () => {
+    const uiReady: Promise<void> = startupInit(
+      (): Promise<void> => database.init(context),
+      (): Promise<void> => settingsStore.init(context),
+      (): void => {
+        readStatusStore.init(context);
+      }
+    ).then(async () => {
         // Apply the persisted color mode BEFORE loadContent. Calling setColorMode
         // after the UI starts building triggers a global config change that
         // re-lays out every Text component, visible as a one-frame font jitter.

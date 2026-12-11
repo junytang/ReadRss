@@ -1,8 +1,9 @@
 import { describe, it, expect } from '@ohos/hypium';
 import { settingsStore } from '../main/ets/data/SettingsStore';
-import { defaultSettings } from '../main/ets/model/Models';
+import { AppSettings, defaultSettings } from '../main/ets/model/Models';
 
 interface PrefField { pref: Object | undefined; }
+interface LoadCacheField { loadCache(): Promise<AppSettings>; }
 
 /** In-memory preferences stand-in: get/put/delete/flush backed by a Map. */
 class FakePref {
@@ -17,6 +18,39 @@ class FakePref {
   }
   flush(): Promise<void> { this.writes++; return Promise.resolve(); }
   delete(key: string): Promise<void> { this.data.delete(key); return Promise.resolve(); }
+}
+
+/**
+ * Gated preferences stand-in (review fix 1.2): get() only resolves when
+ * released, so a test can observe how many reads were STARTED before any
+ * completed. Serial reads start exactly one; the parallel loadCache() starts
+ * every key up front.
+ */
+class GatedPref {
+  data: Map<string, Object> = new Map<string, Object>();
+  started: string[] = [];
+  private gates: Array<() => void> = [];
+  get(key: string, def: Object): Promise<Object> {
+    this.started.push(key);
+    return new Promise<Object>((resolve: (value: Object) => void): void => {
+      this.gates.push((): void => {
+        resolve(this.data.has(key) ? this.data.get(key) as Object : def);
+      });
+    });
+  }
+  put(key: string, value: Object): Promise<void> {
+    this.data.set(key, value);
+    return Promise.resolve();
+  }
+  flush(): Promise<void> { return Promise.resolve(); }
+  delete(key: string): Promise<void> { this.data.delete(key); return Promise.resolve(); }
+  releaseAll(): void {
+    const pending: Array<() => void> = this.gates;
+    this.gates = [];
+    for (const gate of pending) {
+      gate();
+    }
+  }
 }
 
 export default function settingsStoreTest(): void {
@@ -140,6 +174,28 @@ export default function settingsStoreTest(): void {
       await settingsStore.setReadingTextLetterSpacing(0.5);
       await settingsStore.setReadingTextAlign(0);
       await new Promise<void>((resolve: () => void) => { setTimeout(resolve, 260); });
+    });
+  });
+
+  describe('SettingsStore.init parallel reads (review fix 1.2)', () => {
+    it('loadCache starts every pref read before any of them resolves', 0, async () => {
+      const gate: GatedPref = new GatedPref();
+      gate.data.set('darkMode', true);
+      gate.data.set('fetchBatchSize', 77);
+      (settingsStore as object as PrefField).pref = gate as object;
+      const loader = settingsStore as object as LoadCacheField;
+      const loading: Promise<AppSettings> = loader.loadCache();
+      // The old serial init awaited each read in order, so only ONE key
+      // would be in flight here. Parallel start means every key is already
+      // requested while none has resolved (gates are still closed).
+      expect(gate.started.length >= 20).assertTrue();
+      gate.releaseAll();
+      const settings: AppSettings = await loading;
+      // Values from prefs are applied; untouched keys keep their defaults.
+      expect(settings.darkMode).assertTrue();
+      expect(settings.fetchBatchSize).assertEqual(77);
+      expect(settings.readerPageMargin).assertEqual(defaultSettings().readerPageMargin);
+      (settingsStore as object as PrefField).pref = undefined;
     });
   });
 }

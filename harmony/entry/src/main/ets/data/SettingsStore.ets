@@ -18,39 +18,81 @@ class ReadYouSettingsStore {
     } catch (error) {
       Logger.warn(`Preferences unavailable, using defaults: ${(error as Error).message}`);
     }
-    this.cache = {
-      activeAccountId: await this.readString('activeAccountId', this.cache.activeAccountId),
-      darkMode: await this.readBool('darkMode', this.cache.darkMode),
-      themeIndex: await this.readInt('themeIndex', this.cache.themeIndex),
-      syncOnLaunch: await this.readBool('syncOnLaunch', this.cache.syncOnLaunch),
-      markReadOnOpen: await this.readBool('markReadOnOpen', this.cache.markReadOnOpen),
-      markReadOnScroll: await this.readBool('markReadOnScroll', this.cache.markReadOnScroll),
-      keepArticleDays: await this.readInt('keepArticleDays', this.cache.keepArticleDays),
-      fetchBatchSize: await this.readInt('fetchBatchSize', this.cache.fetchBatchSize),
-      articleTitleFontSize: await this.readInt('articleTitleFontSize', this.cache.articleTitleFontSize),
-      articleSummaryFontSize: await this.readInt('articleSummaryFontSize', this.cache.articleSummaryFontSize),
-      articleMetaFontSize: await this.readInt('articleMetaFontSize', this.cache.articleMetaFontSize),
-      articleFontFamily: await this.readString('articleFontFamily', this.cache.articleFontFamily),
-      sortUnreadEarliest: await this.readBool('sortUnreadEarliest', this.cache.sortUnreadEarliest),
-      swipeStartAction: await this.readInt('swipeStartAction', this.cache.swipeStartAction),
-      swipeEndAction: await this.readInt('swipeEndAction', this.cache.swipeEndAction),
-      showFeedIcon: await this.readBool('showFeedIcon', this.cache.showFeedIcon),
-      showFeedName: await this.readBool('showFeedName', this.cache.showFeedName),
-      showArticleImage: await this.readBool('showArticleImage', this.cache.showArticleImage),
-      articleDescLength: await this.readInt('articleDescLength', this.cache.articleDescLength),
-      readerBodyFontSize: await this.readInt('readerBodyFontSize', this.cache.readerBodyFontSize),
-      readerPageMargin: await this.readInt('readerPageMargin', this.cache.readerPageMargin),
-      readerLineSpacing: await this.readInt('readerLineSpacing', this.cache.readerLineSpacing),
-      readerFontFamily: await this.readString('readerFontFamily', this.cache.readerFontFamily),
-      readingTextLetterSpacing: await this.readNumber(
-        'readingTextLetterSpacing', this.cache.readingTextLetterSpacing),
-      readingTextAlign: await this.readInt('readingTextAlign', this.cache.readingTextAlign),
-      systemFontScale: await this.readInt('systemFontScale', this.cache.systemFontScale),
-      systemFontFamily: await this.readString('systemFontFamily', this.cache.systemFontFamily),
-      customFontPath: await this.readString('customFontPath', this.cache.customFontPath),
-      customFontName: await this.readString('customFontName', this.cache.customFontName),
-    };
+    this.cache = await this.loadCache();
     this.publishAppearance();
+  }
+
+  /**
+   * Read every persisted setting (review fix 1.2): the old init awaited each
+   * read in sequence, serializing ~30 Preferences round-trips on every cold
+   * start. Here all reads are STARTED first (one concurrent Preferences
+   * batch), then applied in order; the per-key fallback and @throws handling
+   * in readBool/readInt/readString is unchanged. Fallbacks are captured from
+   * the current cache before it is replaced, exactly as the old inline
+   * object literal did.
+   */
+  private async loadCache(): Promise<AppSettings> {
+    const activeAccountId: Promise<string> = this.readString('activeAccountId', this.cache.activeAccountId);
+    const darkMode: Promise<boolean> = this.readBool('darkMode', this.cache.darkMode);
+    const themeIndex: Promise<number> = this.readInt('themeIndex', this.cache.themeIndex);
+    const syncOnLaunch: Promise<boolean> = this.readBool('syncOnLaunch', this.cache.syncOnLaunch);
+    const markReadOnOpen: Promise<boolean> = this.readBool('markReadOnOpen', this.cache.markReadOnOpen);
+    const markReadOnScroll: Promise<boolean> = this.readBool('markReadOnScroll', this.cache.markReadOnScroll);
+    const keepArticleDays: Promise<number> = this.readInt('keepArticleDays', this.cache.keepArticleDays);
+    const fetchBatchSize: Promise<number> = this.readInt('fetchBatchSize', this.cache.fetchBatchSize);
+    const articleTitleFontSize: Promise<number> = this.readInt('articleTitleFontSize', this.cache.articleTitleFontSize);
+    const articleSummaryFontSize: Promise<number> = this.readInt('articleSummaryFontSize', this.cache.articleSummaryFontSize);
+    const articleMetaFontSize: Promise<number> = this.readInt('articleMetaFontSize', this.cache.articleMetaFontSize);
+    const articleFontFamily: Promise<string> = this.readString('articleFontFamily', this.cache.articleFontFamily);
+    const sortUnreadEarliest: Promise<boolean> = this.readBool('sortUnreadEarliest', this.cache.sortUnreadEarliest);
+    const swipeStartAction: Promise<number> = this.readInt('swipeStartAction', this.cache.swipeStartAction);
+    const swipeEndAction: Promise<number> = this.readInt('swipeEndAction', this.cache.swipeEndAction);
+    const showFeedIcon: Promise<boolean> = this.readBool('showFeedIcon', this.cache.showFeedIcon);
+    const showFeedName: Promise<boolean> = this.readBool('showFeedName', this.cache.showFeedName);
+    const showArticleImage: Promise<boolean> = this.readBool('showArticleImage', this.cache.showArticleImage);
+    const articleDescLength: Promise<number> = this.readInt('articleDescLength', this.cache.articleDescLength);
+    const readerBodyFontSize: Promise<number> = this.readInt('readerBodyFontSize', this.cache.readerBodyFontSize);
+    const readerPageMargin: Promise<number> = this.readInt('readerPageMargin', this.cache.readerPageMargin);
+    const readerLineSpacing: Promise<number> = this.readInt('readerLineSpacing', this.cache.readerLineSpacing);
+    const readerFontFamily: Promise<string> = this.readString('readerFontFamily', this.cache.readerFontFamily);
+    const readingTextLetterSpacing: Promise<number> = this.readNumber(
+      'readingTextLetterSpacing', this.cache.readingTextLetterSpacing);
+    const readingTextAlign: Promise<number> = this.readInt('readingTextAlign', this.cache.readingTextAlign);
+    const systemFontScale: Promise<number> = this.readInt('systemFontScale', this.cache.systemFontScale);
+    const systemFontFamily: Promise<string> = this.readString('systemFontFamily', this.cache.systemFontFamily);
+    const customFontPath: Promise<string> = this.readString('customFontPath', this.cache.customFontPath);
+    const customFontName: Promise<string> = this.readString('customFontName', this.cache.customFontName);
+    return {
+      activeAccountId: await activeAccountId,
+      darkMode: await darkMode,
+      themeIndex: await themeIndex,
+      syncOnLaunch: await syncOnLaunch,
+      markReadOnOpen: await markReadOnOpen,
+      markReadOnScroll: await markReadOnScroll,
+      keepArticleDays: await keepArticleDays,
+      fetchBatchSize: await fetchBatchSize,
+      articleTitleFontSize: await articleTitleFontSize,
+      articleSummaryFontSize: await articleSummaryFontSize,
+      articleMetaFontSize: await articleMetaFontSize,
+      articleFontFamily: await articleFontFamily,
+      sortUnreadEarliest: await sortUnreadEarliest,
+      swipeStartAction: await swipeStartAction,
+      swipeEndAction: await swipeEndAction,
+      showFeedIcon: await showFeedIcon,
+      showFeedName: await showFeedName,
+      showArticleImage: await showArticleImage,
+      articleDescLength: await articleDescLength,
+      readerBodyFontSize: await readerBodyFontSize,
+      readerPageMargin: await readerPageMargin,
+      readerLineSpacing: await readerLineSpacing,
+      readerFontFamily: await readerFontFamily,
+      readingTextLetterSpacing: await readingTextLetterSpacing,
+      readingTextAlign: await readingTextAlign,
+      systemFontScale: await systemFontScale,
+      systemFontFamily: await systemFontFamily,
+      customFontPath: await customFontPath,
+      customFontName: await customFontName,
+    };
   }
 
   private async readBool(key: string, fallback: boolean): Promise<boolean> {
