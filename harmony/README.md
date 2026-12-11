@@ -129,7 +129,6 @@ harmony/
 - `ArticleListView`：首批 tick 停转圈并带锚点重载；`syncRowsTick` 每批 `reloadSyncList()`（保留阅读锚点、同步期也 expand，列表逐批增长）；`feedDataTick` 只刷抽屉徽标；结束 tick 最终 reload。同步期间外部 `load`/`loadMore` 被忽略，避免读到中间状态。
 - 列表用 `LazyForEach`（`ArticleDataSource`）：追加走 `notifyAppended`、乐观标记走 `notifyKeysChanged`、全量替换才 `onDataReloaded`，避免滚动闪烁；key 含读/星状态。
 - 分页用 `(published_at, id)` keyset 游标 + `loadSeq` / `pageLoadSeq` / `orderKey` 三重护栏。
-- 完整不变量见 `AGENTS.md`，协议差异与回归细节见 `memory.md`，接手上下文见 `handoff.md`。
 
 ### 功能差距与路线图（按优先级）
 
