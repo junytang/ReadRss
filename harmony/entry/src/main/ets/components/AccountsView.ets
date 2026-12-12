@@ -216,10 +216,10 @@ export struct AccountsView {
         }
 
         // Text('本地账号直接抓取 RSS；Fever 与 Google Reader / FreshRSS 通过远程服务同步。').fontFamily(this.appFont())
-        Text('Fever 与 Google Reader / FreshRSS 通过远程服务同步。').fontFamily(this.appFont())
-          .fontSize(this.fs(12))
-          .fontColor(this.secondaryColor())
-          .padding(16)
+        // Text('Fever / Google Reader / FreshRSS / Miniflux 通过远程服务同步。').fontFamily(this.appFont())
+        //  .fontSize(this.fs(12))
+        //  .fontColor(this.secondaryColor())
+        //  .padding(16)
 
         if (this.pendingDelete) {
           ConfirmDialogView({

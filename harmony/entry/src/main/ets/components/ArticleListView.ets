@@ -40,6 +40,12 @@ import { bumpTick } from '../common/AppTicks';
 /** Drawer panel width. The article page is pushed right by the same amount,
  *  so the drawer and the page sit side by side instead of overlaying. */
 const DRAWER_WIDTH: string = '66%';
+/** Wide/landscape threshold (vp): at or above this width the subscription
+ *  list becomes a pinned left pane beside the article list instead of the
+ *  overlay drawer. */
+const WIDE_LAYOUT_MIN_WIDTH: number = 600;
+const SPLIT_MIN_WIDTH: number = 150;
+const SPLIT_MAX_WIDTH: number = 480;
 
 /** Offscreen distance (vp) used by the filter/feed slide transition. */
 const DISTANCE: number = 1000;
@@ -72,6 +78,10 @@ export struct ArticleListView {
   @StorageProp('fontDataTick') fontDataTick: number = 0;
   @StorageProp('systemFontFamily') systemFontFamily: string = 'sans-serif';
   @StorageProp('topInset') topInset: number = 0;
+  @StorageProp('windowWidthVp') @Watch('onWindowWidthChanged') windowWidthVp: number = 0;
+  @State splitWidth: number = 220;
+  @State splitHidden: boolean = false;
+  private splitDragStart: number = 220;
   @StorageProp('hdsDrawerTick') @Watch('onHdsDrawerTick') hdsDrawerTick: number = 0;
   @StorageProp('hdsSearchTick') @Watch('onHdsSearchTick') hdsSearchTick: number = 0;
   @StorageProp('hdsMarkReadTick') @Watch('onHdsMarkReadTick') hdsMarkReadTick: number = 0;
@@ -186,6 +196,32 @@ export struct ArticleListView {
   /** Root page uses the shared scroller Index binds to the HDS title bar. */
   private scroller(): Scroller {
     return this.isRoot ? rootListScroller : this.listScroller;
+  }
+
+  private isWideLayout(): boolean {
+    return this.isRoot && this.windowWidthVp >= WIDE_LAYOUT_MIN_WIDTH;
+  }
+
+  private splitVisible(): boolean {
+    return this.isWideLayout() && !this.splitHidden;
+  }
+
+  /** Page X offset: split pane width in wide mode, drawer width when the
+   *  overlay drawer is open, else 0. */
+  private pageOffsetX(): string | number {
+    if (this.splitVisible()) {
+      return this.splitWidth;
+    }
+    return this.showFeedDrawer ? DRAWER_WIDTH : '0%';
+  }
+
+  private onWindowWidthChanged(): void {
+    if (this.isWideLayout()) {
+      this.splitHidden = false;
+      // Entering wide layout retires the overlay drawer: its dim layer and
+      // tap catcher would otherwise linger above the split pane.
+      this.showFeedDrawer = false;
+    }
   }
   // Context switches replace the rows while the List keeps its old scroll
   // offset. Until it snaps back to index 0, onScrollIndex reports the stale
@@ -1188,13 +1224,18 @@ export struct ArticleListView {
   /** Root page: the HDS system title bar (configured in Index) hosts the
    *  drawer/search/mark-read actions; Index bumps these ticks on tap. */
   private onHdsDrawerTick(): void {
-    if (this.isRoot) {
-      // Toggle: the title bar stays put above the open drawer, so the
-      // button must close it too, not just re-open.
-      this.getUIContext().animateTo({ duration: 240, curve: Curve.EaseInOut }, () => {
-        this.showFeedDrawer = !this.showFeedDrawer;
-      });
+    if (!this.isRoot) {
+      return;
     }
+    if (this.isWideLayout()) {
+      this.splitHidden = !this.splitHidden;
+      return;
+    }
+    // Toggle: the title bar stays put above the open drawer, so the
+    // button must close it too, not just re-open.
+    this.getUIContext().animateTo({ duration: 240, curve: Curve.EaseInOut }, () => {
+      this.showFeedDrawer = !this.showFeedDrawer;
+    });
   }
 
   private onHdsSearchTick(): void {
@@ -2087,15 +2128,73 @@ export struct ArticleListView {
         .onRefreshing(() => this.sync())
 
       }
-      .width('100%')
+      // In wide split mode the article column must FIT the space right of the
+      // pane (Android two-pane), not keep full width and overflow the screen:
+      // full width + translate would clip every row and push the floating
+      // filter capsule out of the column.
+      .width(this.splitVisible() ? this.windowWidthVp - this.splitWidth : '100%')
       .height('100%')
       .backgroundColor(themeBackgroundColor(this.themeIndex, this.darkMode))
       .clip(false)
       // Side-by-side drawer: opening pushes the whole article page right by
       // the drawer width. The translate animates inside the same animateTo
       // that flips showFeedDrawer, so page and panel move as one unit.
-      .translate({ x: this.showFeedDrawer ? DRAWER_WIDTH : '0%' })
+      .translate({ x: this.pageOffsetX() })
 
+
+      if (this.splitVisible()) {
+        // Wide/landscape split: the subscription list (same FeedListView as
+        // the drawer) pinned on the left; the article column is translated
+        // right by splitWidth via pageOffsetX. Selecting a feed keeps the
+        // pane open; its close button collapses the pane (the title-bar
+        // drawer button toggles it back).
+        FeedListView({
+          feeds: this.feeds,
+          groups: this.groups,
+          currentFilter: this.currentFilter,
+          accountName: this.accountName,
+          accountTypeLabel: this.accountTypeLabel,
+          bannerLabel: this.currentFilter === FILTER_STARRED ? '星标'
+            : (this.currentFilter === FILTER_ALL ? '全部' : '未读'),
+          selectedFeedId: this.currentFeedId,
+          selectedGroupId: this.currentGroupId,
+          onSelectFeed: (feedId: string) => this.onDrawerSelectFeed(feedId),
+          onSelectGroup: (groupId: string) => this.onDrawerSelectGroup(groupId),
+          onSelectGlobal: () => this.onDrawerSelectGlobal(),
+          onClose: () => { this.splitHidden = true; },
+          onEditFeed: (feed: Feed) => this.openEditFeed(feed),
+          onAddFeed: () => this.openSubscribeDialog(),
+        })
+          .width(this.splitWidth)
+          .height('100%')
+          // The root Stack centers its children by default (the floating
+          // filter capsule relies on it), so the pane must pin itself to
+          // the left edge explicitly, like the divider does.
+          .position({ x: 0, y: 0 })
+
+        // Draggable divider: resizes the left pane (clamped to a usable
+        // range and at most 60% of the window width).
+        Column() {
+          Column()
+            .width(1)
+            .height('100%')
+            .backgroundColor(themeDividerColor(this.themeIndex, this.darkMode))
+        }
+        .width(16)
+        .height('100%')
+        .justifyContent(FlexAlign.Center)
+        .alignItems(HorizontalAlign.Center)
+        .position({ x: this.splitWidth - 8, y: 0 })
+        .gesture(
+          PanGesture({ direction: PanDirection.Horizontal })
+            .onActionStart((): void => { this.splitDragStart = this.splitWidth; })
+            .onActionUpdate((event: PanGestureEvent): void => {
+              const maxWidth: number = Math.min(SPLIT_MAX_WIDTH, Math.max(SPLIT_MIN_WIDTH, this.windowWidthVp * 0.6));
+              const next: number = this.splitDragStart + event.offsetX;
+              this.splitWidth = Math.max(SPLIT_MIN_WIDTH, Math.min(maxWidth, next));
+            })
+        )
+      }
 
       if (this.isRoot) {
         FilterBarView({
@@ -2114,8 +2213,11 @@ export struct ArticleListView {
             this.reloadForFilterSwitch();
           },
         })
+          // Keep the floating capsule inside the article column in split mode
+          // (same width rule as the column itself); portrait keeps full width.
+          .width(this.splitVisible() ? this.windowWidthVp - this.splitWidth : '100%')
           // The floating filter capsule belongs to the pushed article page.
-          .translate({ x: this.showFeedDrawer ? DRAWER_WIDTH : '0%' })
+          .translate({ x: this.pageOffsetX() })
       }
 
       // Dim layer over the pushed article page (Android modal-drawer scrim).
@@ -2217,7 +2319,10 @@ export struct ArticleListView {
       // drawer animation shows the theme background instead of the bare
       // window background (white in light mode).
       .backgroundColor(themeBackgroundColor(this.themeIndex, this.darkMode))
-      .alignContent(Alignment.Bottom)
+      // BottomStart (not Bottom): the narrowed split-mode article column and
+      // filter capsule must lay out from the LEFT edge plus their translate —
+      // horizontal Center would re-shift them by half the pane width.
+      .alignContent(Alignment.BottomStart)
       // Immersive: the page background (and the list bleeding behind the
       // frosted title bar) extends under the transparent status bar; the
       // bar's own topInset padding keeps its buttons below the icons.

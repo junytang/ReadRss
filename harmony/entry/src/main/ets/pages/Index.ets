@@ -142,6 +142,7 @@ struct Index {
     AppStorage.set<number>('topInset', WindowInsets.top);
     AppStorage.setOrCreate<number>('bottomInset', WindowInsets.bottom);
     AppStorage.setOrCreate<number>('windowHeightVp', WindowInsets.height);
+    AppStorage.setOrCreate<number>('windowWidthVp', WindowInsets.width);
     const settings = settingsStore.get();
     AppStorage.setOrCreate<boolean>('darkMode', settings.darkMode);
     AppStorage.setOrCreate<number>('themeIndex', settings.themeIndex);

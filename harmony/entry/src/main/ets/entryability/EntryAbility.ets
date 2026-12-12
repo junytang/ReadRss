@@ -16,6 +16,7 @@ import { startupInit } from '../common/StartupInit';
 export default class EntryAbility extends UIAbility {
   private mainWindow?: window.Window;
   private avoidAreaCallback?: () => void;
+  private sizeChangeCallback?: (data: window.Size) => void;
 
   /** Convert physical pixels to vp using the standard display density API. */
   private pxToVp(px: number): number {
@@ -28,8 +29,11 @@ export default class EntryAbility extends UIAbility {
     }
   }
 
-  /** Read the real system-safe-area insets and publish them to the UI. */
-  private applySafeArea(win: window.Window): void {
+  /** Read the real system-safe-area insets and publish them to the UI.
+   *  `newSize` is the size delivered by windowSizeChange (px); when present
+   *  it is authoritative — re-reading getWindowProperties() inside the
+   *  rotation callback can still return the pre-rotation rect. */
+  private applySafeArea(win: window.Window, newSize?: window.Size): void {
     let top: number = 0;
     let bottom: number = 0;
     try {
@@ -47,13 +51,26 @@ export default class EntryAbility extends UIAbility {
     // Publish the usable window height so the article list can size its first
     // batch to roughly two screens instead of a hard-coded row count.
     try {
-      const heightVp: number = this.pxToVp(win.getWindowProperties().windowRect.height);
+      const rect: window.Rect = newSize !== undefined
+        ? { left: 0, top: 0, width: newSize.width, height: newSize.height }
+        : win.getWindowProperties().windowRect;
+      const heightVp: number = this.pxToVp(rect.height);
       const published: number = heightVp > 0 ? heightVp : 800;
       WindowInsets.height = published;
       AppStorage.setOrCreate<number>('windowHeightVp', published);
+      // Publish the window width too: the root list switches to the
+      // wide split layout (subscription pane + article list) at >=600vp.
+      const widthVp: number = this.pxToVp(rect.width);
+      const newWidth: number = widthVp > 0 ? widthVp : 400;
+      if (newWidth !== WindowInsets.width) {
+        Logger.info(`windowWidthVp changed: ${WindowInsets.width} -> ${newWidth}`);
+      }
+      WindowInsets.width = newWidth;
+      AppStorage.setOrCreate<number>('windowWidthVp', WindowInsets.width);
     } catch (error) {
       Logger.warn(`window height unavailable: ${(error as Error).message}`);
       AppStorage.setOrCreate<number>('windowHeightVp', 800);
+      AppStorage.setOrCreate<number>('windowWidthVp', 400);
     }
   }
 
@@ -103,6 +120,10 @@ export default class EntryAbility extends UIAbility {
         systemBarTheme.attach(win);
         this.avoidAreaCallback = (): void => this.applySafeArea(win);
         win.on('avoidAreaChange', this.avoidAreaCallback);
+        // Rotation/resize: refresh insets + published window size so the
+        // wide split layout engages/disengages with the current width.
+        this.sizeChangeCallback = (data: window.Size): void => this.applySafeArea(win, data);
+        win.on('windowSizeChange', this.sizeChangeCallback);
       })
       .catch((error: Error) => {
         Logger.error(`Window setup failed: ${error.message}`);
@@ -195,8 +216,12 @@ export default class EntryAbility extends UIAbility {
     if (this.mainWindow !== undefined && this.avoidAreaCallback !== undefined) {
       this.mainWindow.off('avoidAreaChange', this.avoidAreaCallback);
     }
+    if (this.mainWindow !== undefined && this.sizeChangeCallback !== undefined) {
+      this.mainWindow.off('windowSizeChange', this.sizeChangeCallback);
+    }
     this.mainWindow = undefined;
     this.avoidAreaCallback = undefined;
+    this.sizeChangeCallback = undefined;
     Logger.info('EntryAbility onWindowStageDestroy');
   }
 

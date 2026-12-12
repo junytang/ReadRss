@@ -65,13 +65,33 @@ function setupImages() {
         if (!img.onload) {
             img.onload = function() {
                 img.classList.add("loaded");
-                if (img.width < 412) { img.classList.add("thin"); }
+                // "Thin" (centered, no edge-bleed) when the image cannot fill
+                // the available width. Dynamic on purpose: the old fixed 412
+                // (a phone-width magic number ported from Android) mis-tagged
+                // medium images in landscape, leaving them stuck to the left.
+                if (img.width < document.documentElement.clientWidth - 4) {
+                    img.classList.add("thin");
+                }
             };
             img.onerror = function() { console.error("Failed to load image:", img.src); };
         }
     });
 }
 setupImages();
+// Rotation / split resize changes the available width, so re-decide for every
+// loaded image whether it fills the width (keep the edge-bleed) or not
+// (center it). naturalWidth is the stable signal here: once .thin applies,
+// the rendered width is column-capped and would keep the class sticky.
+function updateThinClasses() {
+    var avail = document.documentElement.clientWidth - 4;
+    document.querySelectorAll("img").forEach(function(img) {
+        if (!img.complete) return;
+        var w = img.naturalWidth > 0 ? img.naturalWidth : img.width;
+        if (w < avail) { img.classList.add("thin"); }
+        else { img.classList.remove("thin"); }
+    });
+}
+window.addEventListener("resize", updateThinClasses);
 // Tap an image (not part of a link) to open the native full-screen viewer.
 // The bridge method is optional so the settings preview, which uses the same
 // HTML/CSS pipeline but registers no bridge, is unaffected.

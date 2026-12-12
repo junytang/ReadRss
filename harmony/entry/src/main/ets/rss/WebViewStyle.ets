@@ -38,7 +38,7 @@ export class WebViewStyle {
     vars.set('--subhead-bold', '600');
     vars.set('--subhead-upper-case', 'none');
     vars.set('--img-margin', '0px');
-    vars.set('--img-border-radius', '8px');
+    vars.set('--img-border-radius', '0px');
     vars.set('--blockquote-margin', '20px');
     vars.set('--blockquote-bg-color', 'transparent');
     vars.set('--blockquote-border-width', '3px');
@@ -144,6 +144,9 @@ div > a:only-child {
     letter-spacing: var(--letter-spacing) !important;
     text-align: var(--text-align) !important;
 }
+/* Media keeps the Android edge-bleed: negative margins pull wide images out
+   of the page margin so they span the full WebView width (immersive look,
+   identical in portrait and landscape). */
 iframe, video, embed, object, img {
     margin-top: 0.5em !important;
     margin-left: calc(0px - var(--text-margin) + var(--img-margin)) !important;
@@ -153,11 +156,17 @@ iframe, video, embed, object, img {
 }
 img { height: auto !important; }
 img.loaded { opacity: 1; }
+/* Images that cannot fill the available width (tagged .thin by the page
+   script, dynamically against clientWidth — not the old fixed 412) never
+   need the edge-bleed. Center them in the text column instead of pinning
+   them flush left, which read as misaligned in landscape.
+   (Deviation from Android, user decision.) */
 img.thin {
+    display: block !important;
     margin-top: 0.5em !important;
     margin-bottom: 0.5em !important;
-    margin-left: unset !important;
-    margin-right: unset !important;
+    margin-left: auto !important;
+    margin-right: auto !important;
     max-width: 100% !important;
 }
 p > img {
