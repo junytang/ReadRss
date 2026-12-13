@@ -22,3 +22,11 @@
 - **每次代码/配置/资源修改后，必须编译并跑完整测试，循环修复直到构建成功且测试全部通过才可声明完成**；OpenCode 下用 `harmony-verify` skill，其他工具与脚本入口见 `handoff.md` §3。回复须给出验证证据；纯文档修改可豁免全量验证，但须检查交叉引用一致。守卫报错先怀疑全量重载回归，**不要删守卫**。
 - **新增功能或发现 bug 回归，如有必要须同步补自动化测试（UI 相关可以忽略）**，与实现同一提交；纯逻辑抽纯函数写单测，`@Component` 接线类回归用 `testcases/list_notifications.py` 源码守卫。新增单测必须在 `harmony/entry/src/test/List.test.ets` 加 import 与调用；根 `.gitignore` 的 `/test/` 已锚定，勿改回未锚定。
 - 构建自动递增 `AppScope/app.json5` 的 `versionCode`，**不要回退该文件**；构建/测试/CI 命令见 `handoff.md`。
+
+## 4. 设备运行与 UI 截图
+
+- 顺序固定：先 `devecocli build` 成功，再 `devecocli run --skip-build` 启动；输出 `Smoke: PASS` 即安装 + 冷启动通过，可作为运行期 Smoke test 的证据。
+- 先 `devecocli device list` 确认设备；单设备自动选择，多设备用 `question` 让用户选择或传 `--device <serial>`。真机优先。
+- UI 操作与取证（可脚本化）：`devecocli ui click <x> <y>`、`devecocli ui swipe <x1> <y1> <x2> <y2>`、`devecocli ui layout --format json`（dump 组件 bounds 排查布局/残留问题）、`devecocli ui screenshot --path <file>`（路径不可复用，已存在会报错，用新文件名）。
+- 截图裁剪排查用 `ffmpeg -vf "crop=W:H:X:Y"`；不要用 `sips -c`（按中心裁剪，`--cropOffset` 语义与预期不符，易误判区域）。
+- 运行日志：`devecocli log --bundle-name me.ash.reader.harmony --from 10m --tail N`。
