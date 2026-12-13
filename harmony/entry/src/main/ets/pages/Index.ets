@@ -53,6 +53,8 @@ struct Index {
   @StorageLink('darkMode') @Watch('onSystemBarThemeChange') darkMode: boolean = false;
   @StorageProp('themeIndex') @Watch('onSystemBarThemeChange') themeIndex: number = 0;
   @StorageProp('navMainTitle') navMainTitle: string = '未读文章';
+  @StorageProp('splitReaderActive') splitReaderActive: boolean = false;
+  @StorageProp('splitPaneWidth') splitPaneWidth: number = 220;
   @StorageProp('firstRunTick') @Watch('onFirstRunTick') firstRunTick: number = 0;
   private firstRunGuided: boolean = false;
   private guideTimer: number = 0;
@@ -80,6 +82,11 @@ struct Index {
           feedId: '', groupId: '', filter: '', searchText: '',
         } as ArticleScope,
         listIds: (param as ReadingParam).listIds ?? [],
+        // Publish paging so a split-reader restore re-opens the article the
+        // user actually landed on, not the one originally promoted.
+        onArticleChanged: (articleId: string): void => {
+          AppStorage.setOrCreate<string>('routeReaderArticleId', articleId);
+        },
       });
     } else if (name === ROUTE_SETTINGS) {
       SettingsView();
@@ -177,10 +184,17 @@ struct Index {
       headerTitle: this.navMainTitle,
       padTop: 14,
       padBottom: 4,
+      readerMode: this.splitReaderActive,
+      splitPaneWidth: this.splitPaneWidth,
+      // The drawer/split toggle keeps its slot; the reader's back button is
+      // added at the article column's original position, and more on the
+      // right, so all of them stay on the outermost bar.
       onLeadingClick: (): void => { bumpTick('hdsDrawerTick'); },
       onSearchClick: (): void => { bumpTick('hdsSearchTick'); },
       onMarkReadClick: (): void => { bumpTick('hdsMarkReadTick'); },
       onRowClick: (): void => { bumpTick('hdsScrollTopTick'); },
+      onReaderBackClick: (): void => { bumpTick('splitReaderBackTick'); },
+      onMoreClick: (): void => { bumpTick('splitReaderMoreTick'); },
     })
   }
 
@@ -200,9 +214,15 @@ struct Index {
   private rootTitleBarOpts(): HdsNavigationTitleBarOptions {
     const bgColor: string = themeBackgroundColor(this.themeIndex, this.darkMode);
     const titleColor: string = themeTextColor(this.themeIndex, this.darkMode);
-    const bgOriginal: HdsNavigationBackgroundStyle = { backgroundColor: bgColor };
+    const bgOriginal: HdsNavigationBackgroundStyle = {
+      backgroundColor: bgColor,
+      // Lower blur-mask extension under the bar (default 32vp). Smaller value
+      // raises the visible gradient boundary without changing bar height.
+      maskExtraHeight: 16,
+    };
     const bgEffect: HdsNavigationBackgroundStyle = {
       backgroundColor: bgColor,
+      maskExtraHeight: 16,
     };
     const barTitleStyle: HdsNavigationTitleStyle = { mainTitleColor: titleColor };
     const contentOriginal: HdsTitleBarContentStyle = { titleStyle: barTitleStyle };
@@ -256,6 +276,11 @@ struct Index {
     return titleBarOpts;
   }
 
+  /** The root bar's immersive material samples the article list scroller. */
+  private boundScrollers(): Scroller[] {
+    return [rootListScroller];
+  }
+
   build() {
     Column() {
       // Immersive full-screen: no spacer reserves the status-bar area, so
@@ -277,7 +302,7 @@ struct Index {
       // renders in MINI mode, so it must be hidden explicitly here.
       .hideBackButton(true)
       .titleBar(this.rootTitleBarOpts())
-      .bindToScrollable([rootListScroller])
+      .bindToScrollable(this.boundScrollers())
       .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
       .clip(false)
     }

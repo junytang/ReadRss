@@ -89,12 +89,30 @@ export struct ReadingView {
   // Ordered ids of the visible list. Prev/next walks THIS snapshot (Android
   // parity) so a 2-article unread list does not wander into hidden read rows.
   @Prop listIds: string[] = [];
+  // Split view: the reader is nested in the article column below the root
+  // title bar, so the status-bar inset is already handled by the host.
+  @Prop embedded: boolean = false;
+  // Split view: height of the area above the article column (status bar +
+  // outer title bar). The embedded reader extends under it and pads its HTML
+  // by this amount, so scrolling text passes under the immersive bar.
+  @Prop embeddedTopInset: number = 0;
+  // Navigation owner: the root stack by default. In split view ArticleListView
+  // passes its own pop so the reader closes inside the article column instead
+  // of the whole page.
+  onBack: () => void = (): void => { goBack(); };
+  // Split view only: keep the host's copy of the open article in sync so a
+  // later promotion to full-screen reopens the article actually being read.
+  onArticleChanged: (articleId: string) => void = (_articleId: string): void => {};
   @StorageLink('darkMode') darkMode: boolean = false;
   @StorageProp('themeIndex') @Watch('onStyleChanged') themeIndex: number = 0;
   @StorageProp('fontDataTick') fontDataTick: number = 0;
   @StorageProp('systemFontFamily') systemFontFamily: string = 'sans-serif';
   @StorageProp('topInset') topInset: number = 0;
   @StorageProp('bottomInset') bottomInset: number = 0;
+  // Outer-bar actions in split view (the embedded reader has no header of its
+  // own): ticks route the root title bar's back/more buttons here.
+  @StorageProp('splitReaderBackTick') @Watch('onSplitReaderBack') splitReaderBackTick: number = 0;
+  @StorageProp('splitReaderMoreTick') @Watch('onSplitReaderMore') splitReaderMoreTick: number = 0;
   @StorageProp('readerBodyFontSize') @Watch('onStyleChanged') readerBodyFontSize: number = 17;
   @StorageProp('readerPageMargin') @Watch('onStyleChanged') readerPageMargin: number = 16;
   @StorageProp('readerLineSpacing') @Watch('onStyleChanged') readerLineSpacing: number = 1.75;
@@ -250,6 +268,7 @@ export struct ReadingView {
   private async load(): Promise<void> {
     const seq: number = ++this.loadSeq;
     const articleId: string = this.currentArticleId;
+    this.onArticleChanged(articleId);
     // DB-only read: render the cached body immediately. A body-less row
     // (empty server html / read-state-only ids) is backfilled in the
     // background below instead of blocking the first frame on the network.
@@ -664,9 +683,20 @@ export struct ReadingView {
     return ReaderWebSupport.fontCss(this.readerFontFamily, settingsStore.get().customFontPath);
   }
 
+  private topInsetVp(): number {
+    return this.embedded ? 0 : this.topInset;
+  }
+
   /** Total on-screen height of the reader header: status-bar inset, the
    *  vertical paddings and the 38vp control row. */
   private headerTotalVp(): number {
+    // Embedded in the split article column: the reader draws no floating
+    // header (the host's outer navigation bar carries back/more). It extends
+    // under the bar, and the HTML is padded by that height so the first line
+    // starts below it while scrolled text passes underneath.
+    if (this.embedded) {
+      return this.embeddedTopInset;
+    }
     return this.topInset + 14 + 38 + 20;
   }
 
@@ -819,6 +849,29 @@ export struct ReadingView {
     });
   }
 
+  /** Reader overlays in the app-top modal layer so their scrims cover the
+   *  outer HDS navigation bar too (an in-page overlay would sit below it). */
+  @Builder
+  readerCover(): void {
+    if (this.showMoreMenu) {
+      CenterMenuView({
+        items: this.moreMenuItems(),
+        onDismiss: () => { this.setMoreMenuVisible(false); },
+      })
+        .width('100%')
+        .height('100%')
+    } else if (this.zoomImageUrl.length > 0) {
+      ReaderImageViewer({
+        url: this.zoomImageUrl,
+        originRect: this.zoomOrigin,
+        referer: this.article?.link ?? '',
+        onClose: (): void => { this.zoomImageUrl = ''; },
+      })
+        .width('100%')
+        .height('100%')
+    }
+  }
+
   private textColor(): string {
     return themeTextColor(this.themeIndex, this.darkMode);
   }
@@ -848,6 +901,19 @@ export struct ReadingView {
     return `#CC${this.bgColor().replace('#', '')}`;
   }
 
+  /** Root title bar back/more actions while embedded in the split column. */
+  onSplitReaderBack(): void {
+    if (this.embedded) {
+      this.handleBack();
+    }
+  }
+
+  onSplitReaderMore(): void {
+    if (this.embedded) {
+      this.setMoreMenuVisible(true);
+    }
+  }
+
   /** Back prioritises WebView history created by in-article links: the first
    *  presses walk back through those pages, and only when history is exhausted
    *  does it close the reader (same as the original behaviour). */
@@ -869,7 +935,7 @@ export struct ReadingView {
       }
       this.webNavigated = false;
     }
-    goBack();
+    this.onBack();
   }
 
   /** System back follows the same rule as the on-screen button. Called only
@@ -892,7 +958,11 @@ export struct ReadingView {
       }
       this.webNavigated = false;
     }
-    return false;
+    // Close through the owner-provided action so an embedded stack (split
+    // view) pops only the article column instead of being dismissed by the
+    // root Navigation behind it.
+    this.onBack();
+    return true;
   }
 
   private dateText(): string {
@@ -904,8 +974,8 @@ export struct ReadingView {
     return `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()} ${date.getHours()}:${date.getMinutes().toString().padStart(2, '0')}`;
   }
 
-  build() {
-    HdsNavDestination() {
+  @Builder
+  readerContent(): void {
       Stack() {
       Column() {
         if (this.html.length > 0) {
@@ -1051,7 +1121,7 @@ export struct ReadingView {
       // wash behind it instead of overlapping the raw article text.
       Column()
         .width('100%')
-        .height(this.topInset)
+        .height(this.topInsetVp())
         .backgroundColor(this.statusScrimColor())
 
       // Scroll-linked header overlay. The WebView fills the full height and
@@ -1060,6 +1130,9 @@ export struct ReadingView {
       // out of the screen, scrolling back slides it in. Solid background so
       // the text scrolling underneath never bleeds through; stays below the
       // image viewer and the "more" menu in z-order.
+      // Embedded mode hides it: the host's outer navigation bar owns the
+      // back/more actions, so they never scroll out of reach.
+      if (!this.embedded) {
       Column() {
         Row() {
           Button() {
@@ -1116,43 +1189,51 @@ export struct ReadingView {
       }
       .width('100%')
       .alignItems(HorizontalAlign.Start)
-      .padding({ left: 12, right: 16, top: this.topInset + 14, bottom: 20 })
+      .padding({ left: 12, right: 16, top: this.topInsetVp() + 14, bottom: 20 })
       .backgroundColor(this.bgColor())
       .translate({ y: -this.headerOffset })
-
-      // Full-screen image viewer is above the article; taps and pinch gestures
-      // never reach the WebView while it is shown.
-      if (this.zoomImageUrl.length > 0) {
-        ReaderImageViewer({
-          url: this.zoomImageUrl,
-          originRect: this.zoomOrigin,
-          referer: this.article?.link ?? '',
-          onClose: (): void => { this.zoomImageUrl = ''; },
-        })
-          // A custom component has no implicit size. Without an explicit
-          // 100%x100% on the component itself, its root Column's height('100%')
-          // resolves against a content-sized wrapper and the image area
-          // collapses / shifts instead of filling the screen.
-          .width('100%')
-          .height('100%')
       }
 
-      // "More" menu: shared centered popup, above everything else in the reader.
-      if (this.showMoreMenu) {
-        CenterMenuView({
-          items: this.moreMenuItems(),
-          onDismiss: () => { this.setMoreMenuVisible(false); },
-        })
-          .width('100%')
-          .height('100%')
-      }
+      // Full-screen image viewer / more menu are rendered via
+      // bindContentCover below so their scrims cover the outer navigation bar.
       }
       .alignContent(Alignment.TopStart)
       .width('100%')
       .height('100%')
+      // Same bottom-safe-area extension as the full-screen route: without it
+      // the split column leaves the home-indicator strip uncovered, showing
+      // the previous page. Route mode already expands on HdsNavDestination;
+      // repeating it on the child is a no-op there.
+      .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
+      .bindContentCover(
+        this.showMoreMenu || this.zoomImageUrl.length > 0,
+        this.readerCover(),
+        {
+          backgroundColor: Color.Transparent,
+          transition: TransitionEffect.OPACITY.animation({ duration: 220, curve: Curve.EaseInOut }),
+          onWillDismiss: (action: DismissContentCoverAction) => {
+            if (this.showMoreMenu) {
+              this.setMoreMenuVisible(false);
+            } else if (this.zoomImageUrl.length > 0) {
+              this.zoomImageUrl = '';
+            }
+            action.dismiss();
+          },
+        },
+      )
+  }
+
+  build() {
+    if (this.embedded) {
+      // Split view: rendered as a plain child of the article column.
+      this.readerContent()
+    } else {
+      HdsNavDestination() {
+        this.readerContent()
+      }
+      .onBackPressed(() => this.handleSystemBack())
+      .hideTitleBar(true)
+      .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
     }
-    .onBackPressed(() => this.handleSystemBack())
-    .hideTitleBar(true)
-    .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
   }
 }

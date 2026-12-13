@@ -13,10 +13,10 @@ import { ArticlePaging, AppendResult } from '../rss/ArticlePaging';
 import { Logger } from '../common/Logger';
 import { settingsStore } from '../data/SettingsStore';
 import { readStatusStore } from '../rss/ReadStatusStore';
-import { goBack, openArticle, openSettings, rootListScroller } from '../common/NavigationService';
+import { goBack, navStack, openArticle, openSettings, rootListScroller } from '../common/NavigationService';
 import {
-  DESC_LONG, DESC_NONE, DESC_SHORT, FILTER_ALL, FILTER_STARRED, FILTER_UNREAD,
-  SWIPE_NONE, SWIPE_TOGGLE_READ, SWIPE_TOGGLE_STARRED,
+  ArticleScope, DESC_LONG, DESC_NONE, DESC_SHORT, FILTER_ALL, FILTER_STARRED, FILTER_UNREAD,
+  ROUTE_READING, SWIPE_NONE, SWIPE_TOGGLE_READ, SWIPE_TOGGLE_STARRED,
 } from '../common/Constants';
 import { FilterBarView } from './FilterBarView';
 import { HeaderTitleRow } from './HeaderTitleRow';
@@ -30,6 +30,7 @@ import { accountRepository } from '../account/AccountRepository';
 import { accountTypeShortName, AccountType, Account } from '../account/AccountModels';
 import { FeedListView } from './FeedListView';
 import { ArticleRowView } from './ArticleRowView';
+import { ReadingView } from './ReadingView';
 import { ArticleDataSource } from './ArticleDataSource';
 import { CenterMenuView, CenterMenuItem } from './CenterMenuView';
 import { FeedEditDialog } from './FeedEditDialog';
@@ -79,9 +80,28 @@ export struct ArticleListView {
   @StorageProp('systemFontFamily') systemFontFamily: string = 'sans-serif';
   @StorageProp('topInset') topInset: number = 0;
   @StorageProp('windowWidthVp') @Watch('onWindowWidthChanged') windowWidthVp: number = 0;
-  @State splitWidth: number = 220;
+  // Reactive mirror of the window height so the wide/split decision re-evaluates
+  // on rotation (width and height swap together).
+  @StorageProp('windowHeightVp') winHeightVp: number = 0;
+  // True on tablet / 2in1 / unfolded foldable (published by EntryAbility).
+  @StorageProp('wideFormFactor') splitCapable: boolean = false;
+  // Control-center rotation lock (published by EntryAbility); split stays off
+  // while locked even if the window is landscape.
+  @StorageProp('rotationLocked') rotationLocked: boolean = false;
+  @State @Watch('onSplitWidthChanged') splitWidth: number = 220;
   @State splitHidden: boolean = false;
   private splitDragStart: number = 220;
+  // Split view only: the reader replaces the article column while the
+  // subscription pane stays visible. Portrait and the pushed Flow page keep
+  // using the root navStack (full-screen).
+  @State innerReadingOpen: boolean = false;
+  // Measured y of the article page's content top (below the HDS title bar).
+  // The split reader is anchored to the window top so it covers the bar and
+  // home-indicator bands instead of guessing their heights.
+  @State contentTopVp: number = 0;
+  private innerArticleId: string = '';
+  private innerScope: ArticleScope = { feedId: '', groupId: '', filter: '', searchText: '' };
+  private innerListIds: string[] = [];
   @StorageProp('hdsDrawerTick') @Watch('onHdsDrawerTick') hdsDrawerTick: number = 0;
   @StorageProp('hdsSearchTick') @Watch('onHdsSearchTick') hdsSearchTick: number = 0;
   @StorageProp('hdsMarkReadTick') @Watch('onHdsMarkReadTick') hdsMarkReadTick: number = 0;
@@ -199,11 +219,109 @@ export struct ArticleListView {
   }
 
   private isWideLayout(): boolean {
-    return this.isRoot && this.windowWidthVp >= WIDE_LAYOUT_MIN_WIDTH;
+    // Two-pane split is a large-screen feature only: a tablet / unfolded
+    // foldable (published by EntryAbility as `wideFormFactor`), in a landscape
+    // window, with the control-center rotation lock OFF. A plain phone rotated
+    // to landscape must stay single-column, and a locked rotation must never
+    // enter split mode even if the window is landscape.
+    if (!this.isRoot || !this.splitCapable || this.rotationLocked
+      || this.windowWidthVp < WIDE_LAYOUT_MIN_WIDTH) {
+      return false;
+    }
+    const h: number = this.winHeightVp > 0 ? this.winHeightVp : this.fullWindowHeight();
+    return h > 0 && this.windowWidthVp > h;
   }
 
   private splitVisible(): boolean {
     return this.isWideLayout() && !this.splitHidden;
+  }
+
+  private splitColumnWidth(): number {
+    return this.windowWidthVp - this.splitWidth;
+  }
+
+  private fullWindowHeight(): number {
+    const stored: number | undefined = AppStorage.get<number>('windowHeightVp');
+    return stored !== undefined && stored > 0 ? stored : this.windowHeightVp;
+  }
+
+  /** Distance from the window top to the article content (status bar + the
+   *  HDS title bar), measured from the live layout when available. */
+  private embeddedReaderTopInset(): number {
+    return this.contentTopVp > 0 ? this.contentTopVp : this.topInset + 66;
+  }
+
+  /** Close the split-view reader without touching the root route stack. */
+  private dismissInnerReader(): void {
+    if (!this.innerReadingOpen) {
+      return;
+    }
+    this.innerReadingOpen = false;
+    AppStorage.setOrCreate<boolean>('splitReaderActive', false);
+  }
+
+  private closeInnerReader(): void {
+    this.dismissInnerReader();
+    // The list is not re-shown by a Navigation pop here, so refresh read/star
+    // state the reader may have changed.
+    this.load(false, this.isSyncing, false);
+  }
+
+  /** Leaving split view while an article is open: keep the article by moving
+   *  it onto the root stack at full width. When the window shrank (rotation to
+   *  portrait), remember enough to restore the split reader once the window
+   *  widens again; an explicit split-pane close does not restore later. */
+  private pendingSplitRestore: boolean = false;
+  private pendingSplitScope: ArticleScope = { feedId: '', groupId: '', filter: '', searchText: '' };
+  private pendingSplitListIds: string[] = [];
+
+  private promoteInnerReaderToRoot(restoreOnSplit: boolean): void {
+    if (!this.innerReadingOpen) {
+      return;
+    }
+    const articleId: string = this.innerArticleId;
+    const scope: ArticleScope = this.innerScope;
+    const listIds: string[] = this.innerListIds;
+    if (restoreOnSplit) {
+      this.pendingSplitRestore = true;
+      this.pendingSplitScope = scope;
+      this.pendingSplitListIds = listIds;
+      // The pushed reader may page to another article; it publishes the
+      // current id here so the restore re-opens what the user is reading.
+      AppStorage.setOrCreate<string>('routeReaderArticleId', articleId);
+    }
+    this.dismissInnerReader();
+    openArticle(articleId, scope, listIds);
+  }
+
+  /** Rotating back to a wide window: if we promoted the reader to the root
+   *  stack on shrink, pop it and re-open it inside the split column so the
+   *  split reading session survives the rotation round-trip. */
+  private restoreSplitReaderIfPending(): void {
+    if (!this.pendingSplitRestore) {
+      return;
+    }
+    this.pendingSplitRestore = false;
+    const names: string[] = navStack.getAllPathName();
+    const top: string = names.length > 0 ? names[names.length - 1] : '';
+    // Only restore if our promoted reader is still the top route; if the user
+    // navigated elsewhere while in portrait, leave that screen alone.
+    if (top !== ROUTE_READING) {
+      return;
+    }
+    const storedId: string | undefined = AppStorage.get<string>('routeReaderArticleId');
+    const articleId: string = storedId !== undefined && storedId.length > 0 ? storedId : '';
+    if (articleId.length === 0) {
+      return;
+    }
+    this.innerArticleId = articleId;
+    this.innerScope = this.pendingSplitScope;
+    this.innerListIds = this.pendingSplitListIds;
+    this.innerReadingOpen = true;
+    AppStorage.setOrCreate<boolean>('splitReaderActive', true);
+    // Pop the full-width reader route, revealing the root page whose split
+    // column now hosts the reader again.
+    goBack();
   }
 
   /** Page X offset: split pane width in wide mode, drawer width when the
@@ -221,6 +339,13 @@ export struct ArticleListView {
       // Entering wide layout retires the overlay drawer: its dim layer and
       // tap catcher would otherwise linger above the split pane.
       this.showFeedDrawer = false;
+      this.restoreSplitReaderIfPending();
+    } else {
+      // No article column to host the nested reader any more: promote it onto
+      // the root stack so portrait gets the real full-screen reader (own
+      // header, working list drawer). It is restored to the split column when
+      // the window widens again.
+      this.promoteInnerReaderToRoot(true);
     }
   }
   // Context switches replace the rows while the List keeps its old scroll
@@ -798,12 +923,19 @@ export struct ArticleListView {
   async aboutToAppear(): Promise<void> {
     this.disposed = false;
     this.currentFeedId = this.feedId;
+    // Publish the split pane width so the outer title bar can place the
+    // reader's back button at the article column's leading edge.
+    AppStorage.setOrCreate<number>('splitPaneWidth', this.splitWidth);
     // First paint must not wait on the account DB read: load() only needs the
     // cached activeAccountId (settingsStore). Load account name/type in the
     // background so the header fills in without blocking the list.
     this.loadAccount();
     this.publishNavTitle();
     this.load();
+  }
+
+  onSplitWidthChanged(): void {
+    AppStorage.setOrCreate<number>('splitPaneWidth', this.splitWidth);
   }
 
   aboutToDisappear(): void {
@@ -1228,13 +1360,37 @@ export struct ArticleListView {
       return;
     }
     if (this.isWideLayout()) {
-      this.splitHidden = !this.splitHidden;
+      this.toggleSplitPane();
       return;
     }
     // Toggle: the title bar stays put above the open drawer, so the
     // button must close it too, not just re-open.
     this.getUIContext().animateTo({ duration: 240, curve: Curve.EaseInOut }, () => {
       this.showFeedDrawer = !this.showFeedDrawer;
+    });
+  }
+
+  /** Open/close the pinned split pane with the article column sliding to the
+   *  matching edge (same 240ms EaseInOut as the overlay drawer). */
+  private toggleSplitPane(): void {
+    if (this.splitHidden) {
+      this.getUIContext().animateTo({ duration: 240, curve: Curve.EaseInOut }, () => {
+        this.splitHidden = false;
+      });
+      return;
+    }
+    this.closeSplitPane();
+  }
+
+  private closeSplitPane(): void {
+    if (this.splitHidden) {
+      return;
+    }
+    // Collapsing while reading moves the article full width instead of
+    // hiding the embedded reader with the column (no split restore on resize).
+    this.promoteInnerReaderToRoot(false);
+    this.getUIContext().animateTo({ duration: 240, curve: Curve.EaseInOut }, () => {
+      this.splitHidden = true;
     });
   }
 
@@ -1333,12 +1489,24 @@ export struct ArticleListView {
     }
     // Carry the visible list scope so prev/next in the reader stay inside it
     // (e.g. the "全部" tab spans every feed, not just this article's feed).
-    openArticle(article.id, {
+    const scope: ArticleScope = {
       feedId: this.currentFeedId,
       groupId: this.currentGroupId,
       filter: this.currentFilter,
       searchText: this.searchText,
-    }, this.articles.map((item: Article): string => item.id));
+    };
+    const listIds: string[] = this.articles.map((item: Article): string => item.id);
+    if (this.splitVisible()) {
+      // Split view: show the reader inside the article column only, leaving
+      // the subscription pane on the left untouched.
+      this.innerArticleId = article.id;
+      this.innerScope = scope;
+      this.innerListIds = listIds;
+      this.innerReadingOpen = true;
+      AppStorage.setOrCreate<boolean>('splitReaderActive', true);
+      return;
+    }
+    openArticle(article.id, scope, listIds);
   }
 
   /** Mark unread articles as read. `days <= 0` means all; otherwise only
@@ -1736,6 +1904,7 @@ export struct ArticleListView {
   /** Drawer callbacks. The drawer panel (FeedListView) reports the selection;
    *  this view keeps the slide animation and scope switching. */
   private onDrawerSelectGlobal(): void {
+    this.dismissInnerReader();
     const key: string = '__global__';
     if (key !== this.currentSelectionKey()) {
       this.prepareSlide(this.drawerSlideDirection(key));
@@ -1747,6 +1916,7 @@ export struct ArticleListView {
   }
 
   private onDrawerSelectFeed(feedId: string): void {
+    this.dismissInnerReader();
     const key: string = `f:${feedId}`;
     if (key !== this.currentSelectionKey()) {
       this.prepareSlide(this.drawerSlideDirection(key));
@@ -1765,6 +1935,7 @@ export struct ArticleListView {
   }
 
   private onDrawerSelectGroup(groupId: string): void {
+    this.dismissInnerReader();
     const key: string = `g:${groupId}`;
     if (key !== this.currentSelectionKey()) {
       this.prepareSlide(this.drawerSlideDirection(key));
@@ -2140,6 +2311,45 @@ export struct ArticleListView {
       // the drawer width. The translate animates inside the same animateTo
       // that flips showFeedDrawer, so page and panel move as one unit.
       .translate({ x: this.pageOffsetX() })
+      // Measure the article column's top (status bar + HDS title bar). Its
+      // globalPosition is already in vp, so the split reader can be pinned to
+      // the real window top (the immersive title bar then blurs the reader
+      // content behind it). The filter capsule must NOT be measured here: it
+      // floats near the bottom.
+      .onAreaChange((oldValue: Area, newValue: Area) => {
+        const top: number = newValue.globalPosition.y as number;
+        if (top > 0 && top < 200 && Math.abs(top - this.contentTopVp) > 0.5) {
+          this.contentTopVp = top;
+        }
+      })
+
+      if (this.splitVisible() && this.innerReadingOpen) {
+        // The reader is anchored to the window top and sized to the full
+        // window, so its own background covers the title-bar and
+        // home-indicator bands (no overlay needed).
+        Stack() {
+          ReadingView({
+            articleId: this.innerArticleId,
+            scope: this.innerScope,
+            listIds: this.innerListIds,
+            embedded: true,
+            embeddedTopInset: this.embeddedReaderTopInset(),
+            onBack: (): void => { this.closeInnerReader(); },
+            onArticleChanged: (articleId: string): void => { this.innerArticleId = articleId; },
+          })
+            .width('100%')
+            .height('100%')
+        }
+        .width(this.splitColumnWidth())
+        .height(this.fullWindowHeight())
+        .position({ x: this.splitWidth, y: -this.embeddedReaderTopInset() })
+        .clip(false)
+        .transition(
+          TransitionEffect.translate({ x: '100%' })
+            .animation({ duration: 260, curve: Curve.EaseOut })
+        )
+        .zIndex(20)
+      }
 
 
       if (this.splitVisible()) {
@@ -2161,7 +2371,7 @@ export struct ArticleListView {
           onSelectFeed: (feedId: string) => this.onDrawerSelectFeed(feedId),
           onSelectGroup: (groupId: string) => this.onDrawerSelectGroup(groupId),
           onSelectGlobal: () => this.onDrawerSelectGlobal(),
-          onClose: () => { this.splitHidden = true; },
+          onClose: () => { this.closeSplitPane(); },
           onEditFeed: (feed: Feed) => this.openEditFeed(feed),
           onAddFeed: () => this.openSubscribeDialog(),
         })
@@ -2171,6 +2381,10 @@ export struct ArticleListView {
           // filter capsule relies on it), so the pane must pin itself to
           // the left edge explicitly, like the divider does.
           .position({ x: 0, y: 0 })
+          .transition(
+            TransitionEffect.translate({ x: '-100%' })
+              .animation({ duration: 240, curve: Curve.EaseInOut })
+          )
 
         // Draggable divider: resizes the left pane (clamped to a usable
         // range and at most 60% of the window width).
@@ -2185,6 +2399,7 @@ export struct ArticleListView {
         .justifyContent(FlexAlign.Center)
         .alignItems(HorizontalAlign.Center)
         .position({ x: this.splitWidth - 8, y: 0 })
+        .transition(TransitionEffect.OPACITY.animation({ duration: 240, curve: Curve.EaseInOut }))
         .gesture(
           PanGesture({ direction: PanDirection.Horizontal })
             .onActionStart((): void => { this.splitDragStart = this.splitWidth; })
@@ -2204,6 +2419,7 @@ export struct ArticleListView {
             if (this.currentFilter === filter) {
               return;
             }
+            this.dismissInnerReader();
             const order: string[] = [FILTER_UNREAD, FILTER_STARRED, FILTER_ALL];
             const newIndex: number = order.indexOf(filter);
             const direction: number = newIndex > this.selectedFilterIndex ? 1 : -1;
@@ -2217,7 +2433,7 @@ export struct ArticleListView {
           // (same width rule as the column itself); portrait keeps full width.
           .width(this.splitVisible() ? this.windowWidthVp - this.splitWidth : '100%')
           // The floating filter capsule belongs to the pushed article page.
-          .translate({ x: this.pageOffsetX() })
+      .translate({ x: this.pageOffsetX() })
       }
 
       // Dim layer over the pushed article page (Android modal-drawer scrim).
@@ -2356,6 +2572,15 @@ export struct ArticleListView {
       )
     }
     .hideTitleBar(true)
+    // System back in split view closes the embedded reader (through the reader
+    // so in-article WebView history is walked first) instead of exiting.
+    .onBackPressed(() => {
+      if (this.innerReadingOpen) {
+        bumpTick('splitReaderBackTick');
+        return true;
+      }
+      return false;
+    })
     .clip(false)
     // The destination itself extends edge-to-edge under the transparent
     // system bars (explicit, not relying on defaults).

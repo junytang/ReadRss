@@ -22,11 +22,18 @@ export struct HeaderTitleRow {
   @Prop headerTitle: string = '';
   @Prop padTop: number = 0;
   @Prop padBottom: number = 0;
+  // Split view reader: the leading drawer/split toggle stays where it was;
+  // back is placed at the article column's original left edge and more stays
+  // on the right, so both live on the outermost bar and never scroll away.
+  @Prop readerMode: boolean = false;
+  @Prop splitPaneWidth: number = 220;
   leadingIcon: Resource = $r('app.media.ic_back');
   onLeadingClick: () => void = () => {};
   onSearchClick: () => void = () => {};
   onMarkReadClick: () => void = () => {};
   onRowClick: () => void = () => {};
+  onReaderBackClick: () => void = () => {};
+  onMoreClick: () => void = () => {};
 
   private fs(size: number): number {
     return uiFontSize(size, this.fontScale);
@@ -60,21 +67,47 @@ export struct HeaderTitleRow {
     .onClick((): void => { action(); })
   }
 
+  /** Width of the left-pane title region in split-reader mode: keep the same
+   *  leading geometry as list mode (12 padding + 38 button + 8 gap = 58), so
+   *  the title text never shifts; the back button then lands exactly at the
+   *  article column's left edge plus its 12vp inset. */
+  private readerTitleWidth(): number {
+    const width: number = this.splitPaneWidth - 46;
+    return width > 0 ? width : 0;
+  }
+
   build() {
     Row() {
-      this.headerButton(this.leadingIcon, { right: 8 }, this.onLeadingClick)
+      if (this.readerMode) {
+        // Left pane keeps the drawer/split toggle; the back button sits at
+        // the article column's original leading position instead of taking
+        // the toggle's slot.
+        this.headerButton(this.leadingIcon, { right: 8 }, this.onLeadingClick)
+        Text(this.headerTitle).fontFamily(this.appFont())
+          .fontSize(this.fs(19))
+          .fontWeight(FontWeight.Medium)
+          .fontColor(themeTextColor(this.themeIndex, this.darkMode))
+          .width(this.readerTitleWidth())
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+        this.headerButton($r('app.media.ic_back'), { left: 0, right: 8 }, this.onReaderBackClick)
+        Blank()
+        this.headerButton($r('app.media.ic_more'), { left: 8 }, this.onMoreClick)
+      } else {
+        this.headerButton(this.leadingIcon, { right: 8 }, this.onLeadingClick)
 
-      Text(this.headerTitle).fontFamily(this.appFont())
-        .fontSize(this.fs(19))
-        .fontWeight(FontWeight.Medium)
-        .fontColor(themeTextColor(this.themeIndex, this.darkMode))
-        .layoutWeight(1)
-        .maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        Text(this.headerTitle).fontFamily(this.appFont())
+          .fontSize(this.fs(19))
+          .fontWeight(FontWeight.Medium)
+          .fontColor(themeTextColor(this.themeIndex, this.darkMode))
+          .layoutWeight(1)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
 
-      this.headerButton($r('app.media.ic_settings'), { left: 8 }, (): void => { openSettings(); })
-      this.headerButton($r('app.media.ic_search'), { left: 8 }, this.onSearchClick)
-      this.headerButton($r('app.media.ic_mark_read'), { left: 8 }, this.onMarkReadClick)
+        this.headerButton($r('app.media.ic_settings'), { left: 8 }, (): void => { openSettings(); })
+        this.headerButton($r('app.media.ic_search'), { left: 8 }, this.onSearchClick)
+        this.headerButton($r('app.media.ic_mark_read'), { left: 8 }, this.onMarkReadClick)
+      }
     }
     .width('100%')
     .padding({ left: 12, right: 16, top: this.padTop, bottom: this.padBottom })

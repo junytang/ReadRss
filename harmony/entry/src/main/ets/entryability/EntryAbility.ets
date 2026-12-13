@@ -1,5 +1,6 @@
 import { AbilityConstant, ConfigurationConstant, UIAbility, Want } from '@kit.AbilityKit';
 import { window, display } from '@kit.ArkUI';
+import { deviceInfo, settings } from '@kit.BasicServicesKit';
 import { database } from '../data/Database';
 import { settingsStore } from '../data/SettingsStore';
 import { accountRepository } from '../account/AccountRepository';
@@ -17,6 +18,52 @@ export default class EntryAbility extends UIAbility {
   private mainWindow?: window.Window;
   private avoidAreaCallback?: () => void;
   private sizeChangeCallback?: (data: window.Size) => void;
+  private foldCallback?: (status: display.FoldStatus) => void;
+
+  /** Whether the current device is a large-screen form factor (tablet / 2in1,
+   *  or an unfolded foldable). Only these may use the two-pane split layout;
+   *  a plain phone rotated to landscape must NOT enter split mode. */
+  private computeWideFormFactor(): boolean {
+    try {
+      const type: string = deviceInfo.deviceType;
+      if (type === 'tablet' || type === '2in1') {
+        return true;
+      }
+    } catch (error) {
+      Logger.warn(`deviceType unavailable: ${(error as Error).message}`);
+    }
+    try {
+      if (display.isFoldable()) {
+        return display.getFoldStatus() === display.FoldStatus.FOLD_STATUS_EXPANDED;
+      }
+    } catch (error) {
+      Logger.warn(`fold status unavailable: ${(error as Error).message}`);
+    }
+    return false;
+  }
+
+  private publishWideFormFactor(): void {
+    AppStorage.setOrCreate<boolean>('wideFormFactor', this.computeWideFormFactor());
+  }
+
+  /** Control-center rotation lock state. `0` in the system setting means
+   *  auto-rotation is disabled (locked). Split mode must stay off while
+   *  locked, even if the window ends up landscape. */
+  private readRotationLocked(): boolean {
+    try {
+      const value: string = settings.getValueSync(
+        this.context, settings.general.ACCELEROMETER_ROTATION_STATUS, '1'
+      );
+      return value === '0';
+    } catch (error) {
+      Logger.warn(`rotation lock unavailable: ${(error as Error).message}`);
+      return false;
+    }
+  }
+
+  private publishRotationLock(): void {
+    AppStorage.setOrCreate<boolean>('rotationLocked', this.readRotationLocked());
+  }
 
   /** Convert physical pixels to vp using the standard display density API. */
   private pxToVp(px: number): number {
@@ -72,6 +119,10 @@ export default class EntryAbility extends UIAbility {
       AppStorage.setOrCreate<number>('windowHeightVp', 800);
       AppStorage.setOrCreate<number>('windowWidthVp', 400);
     }
+    // Form factor is re-evaluated on every size/rotation change so a fold can
+    // enable/disable the split layout live.
+    this.publishWideFormFactor();
+    this.publishRotationLock();
   }
 
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
@@ -124,6 +175,18 @@ export default class EntryAbility extends UIAbility {
         // wide split layout engages/disengages with the current width.
         this.sizeChangeCallback = (data: window.Size): void => this.applySafeArea(win, data);
         win.on('windowSizeChange', this.sizeChangeCallback);
+        // Fold/unfold changes the usable form factor even without a rotation.
+        try {
+          if (display.isFoldable()) {
+            this.foldCallback = (status: display.FoldStatus): void => {
+              Logger.info(`foldStatusChange -> ${status}`);
+              this.publishWideFormFactor();
+            };
+            display.on('foldStatusChange', this.foldCallback);
+          }
+        } catch (error) {
+          Logger.warn(`foldStatusChange listen skipped: ${(error as Error).message}`);
+        }
       })
       .catch((error: Error) => {
         Logger.error(`Window setup failed: ${error.message}`);
@@ -177,6 +240,10 @@ export default class EntryAbility extends UIAbility {
       AppStorage.setOrCreate<number>('readStatusTick', 0);
       AppStorage.setOrCreate<number>('readStatusFlushedTick', 0);
       AppStorage.setOrCreate<number>('feedIconTick', 0);
+      AppStorage.setOrCreate<number>('splitReaderBackTick', 0);
+      AppStorage.setOrCreate<number>('splitReaderMoreTick', 0);
+      AppStorage.setOrCreate<boolean>('splitReaderActive', false);
+      AppStorage.setOrCreate<number>('splitPaneWidth', 220);
       rssRepository.cleanExpiredArticles(settingsStore.get().keepArticleDays)
         .catch((error: Error) => {
           Logger.error(`Article cleanup failed: ${error.message}`);
@@ -219,14 +286,26 @@ export default class EntryAbility extends UIAbility {
     if (this.mainWindow !== undefined && this.sizeChangeCallback !== undefined) {
       this.mainWindow.off('windowSizeChange', this.sizeChangeCallback);
     }
+    if (this.foldCallback !== undefined) {
+      try {
+        display.off('foldStatusChange', this.foldCallback);
+      } catch (error) {
+        Logger.warn(`foldStatusChange unlisten skipped: ${(error as Error).message}`);
+      }
+    }
     this.mainWindow = undefined;
     this.avoidAreaCallback = undefined;
     this.sizeChangeCallback = undefined;
+    this.foldCallback = undefined;
     Logger.info('EntryAbility onWindowStageDestroy');
   }
 
   onForeground(): void {
     Logger.info('EntryAbility onForeground');
+    // The user may have toggled the rotation lock in the control center while
+    // the app was backgrounded.
+    this.publishRotationLock();
+    this.publishWideFormFactor();
   }
 
   onBackground(): void {
