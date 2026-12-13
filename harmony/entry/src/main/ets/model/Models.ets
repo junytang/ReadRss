@@ -4,6 +4,8 @@
  * trimmed to the fields needed by the core reading flow.
  */
 
+import { DEFAULT_THEME_INDEX } from '../common/ThemePalette';
+
 export interface Feed {
   id: string;
   title: string;
@@ -99,7 +101,7 @@ export function defaultSettings(): AppSettings {
   return {
     activeAccountId: '1',
     darkMode: false,
-    themeIndex: 0,
+    themeIndex: DEFAULT_THEME_INDEX,
     syncOnLaunch: false,
     markReadOnOpen: true,
     markReadOnScroll: false,

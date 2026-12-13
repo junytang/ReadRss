@@ -8,6 +8,9 @@ import { goBack, openFontPicker } from '../common/NavigationService';
 import { settingsStore } from '../data/SettingsStore';
 import { THEME_PALETTES, ThemePalette } from '../common/ThemePalette';
 
+/** Swatch geometry: paletteItem is 72vp wide and the Row uses 12vp spacing. */
+const THEME_ITEM_PITCH: number = 84;
+
 /** System-wide appearance: text scale, font family and dark mode. */
 @Component
 export struct SystemStyleView {
@@ -24,10 +27,54 @@ export struct SystemStyleView {
   @State fontScaleValue: number = 1.0;
   @State fontKey: string = 'sans-serif';
 
+  // Theme rail auto-scrolls once on open so the active swatch is visible.
+  private themeScroller: Scroller = new Scroller();
+  private themeRailWidth: number = 0;
+  private themeScrolled: boolean = false;
+  private themeScrollTimer: number = -1;
+
   aboutToAppear(): void {
     const settings = settingsStore.get();
     this.fontScaleValue = settings.systemFontScale;
     this.fontKey = settings.systemFontFamily;
+    this.scheduleThemeScroll();
+  }
+
+  aboutToDisappear(): void {
+    if (this.themeScrollTimer >= 0) {
+      clearTimeout(this.themeScrollTimer);
+      this.themeScrollTimer = -1;
+    }
+  }
+
+  private scheduleThemeScroll(): void {
+    if (this.themeScrollTimer >= 0) {
+      clearTimeout(this.themeScrollTimer);
+    }
+    // Defer until the rail has laid out and reported its width.
+    this.themeScrollTimer = setTimeout(() => {
+      this.themeScrollTimer = -1;
+      this.scrollToSelectedTheme();
+    }, 30);
+  }
+
+  /** Center the selected palette in the horizontally scrolling rail. */
+  private scrollToSelectedTheme(): void {
+    if (this.themeScrolled || this.themeRailWidth <= 0) {
+      return;
+    }
+    if (this.themeIndex < 0 || this.themeIndex >= THEME_PALETTES.length) {
+      return;
+    }
+    const itemCenter: number =
+      this.themeIndex * THEME_ITEM_PITCH + THEME_ITEM_PITCH / 2;
+    const offset: number = Math.max(0, itemCenter - this.themeRailWidth / 2);
+    try {
+      this.themeScroller.scrollTo({ xOffset: offset, yOffset: 0, animation: false });
+      this.themeScrolled = true;
+    } catch (error) {
+      // Ignore: rail may not have laid out yet; onAreaChange retries.
+    }
   }
 
   onFontChanged(): void {
@@ -195,7 +242,7 @@ export struct SystemStyleView {
               Text('主题配色').fontSize(this.fs(15)).fontFamily(this.appFont()).fontColor(this.textColor())
               Text('选择应用整体配色').fontSize(this.fs(13)).fontFamily(this.appFont())
                 .fontColor(this.secondaryColor()).margin({ top: 3 })
-              Scroll() {
+              Scroll(this.themeScroller) {
                 Row({ space: 12 }) {
                   ForEach(THEME_PALETTES, (palette: ThemePalette, index: number) => {
                     this.paletteItem(palette, index)
@@ -207,6 +254,13 @@ export struct SystemStyleView {
               .scrollable(ScrollDirection.Horizontal)
               .scrollBar(BarState.Off)
               .width('100%')
+              .onAreaChange((oldValue: Area, newValue: Area) => {
+                const width: number = newValue.width as number;
+                if (width > 0 && width !== this.themeRailWidth) {
+                  this.themeRailWidth = width;
+                  this.scheduleThemeScroll();
+                }
+              })
             }
             .width('100%')
             .alignItems(HorizontalAlign.Start)

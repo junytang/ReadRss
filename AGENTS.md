@@ -15,7 +15,7 @@
 
 **状态 / 列表**：DB 已提交但服务端失败的标记放 `remoteReads`/`remoteStars`，不回写 `diffs`；`@Watch` tick 全用单调计数，不用 `Date.now()`；行 key 含 `isRead`/`isStarred`（`articleRowKey`），`onDataReloaded` 只出自 `replace()`，行级变更用 `notifyKeysChanged`、追加用 `notifyAppended`，滚动路径禁止全量重载；上/下篇与范围标记按可见快照 index（`listIds`/`neighborIdsFromList`/`selectMarkDirectionIds`），不用 DB 全表或时间戳；抽屉数组用 `@Link` 不用 `@Prop`；`syncLoad(true)` 禁用于网络 URL；账号切换先清 articles、按稳定身份映射（`remapSelectionToAccount`）。
 
-**数据 / 设置**：`dbId` 分隔符 `$`，账号清理前缀 `${accountId}$`；`themeIndex` 按下标持久化，勿重排 `THEME_PALETTES`。
+**数据 / 设置**：`dbId` 分隔符 `$`，账号清理前缀 `${accountId}$`；`themeIndex` 按下标持久化，`THEME_PALETTES` 按强调色色相升序排列（灰色在前，蓝色默认在索引 11），重排会漂移用户已选主题，改动须同步迁移或明确说明。
 
 ## 3. 提交前验证
 

@@ -7,11 +7,11 @@
  *  reading and each has a dark variant, so the existing dark-mode switch keeps
  *  working on top of any theme.
  *
- * Ordering rule: palettes are sorted by BACKGROUND color first (near-neutral
- * surfaces lead, then background hue ascending red → orange → yellow → green
- * → cyan → blue → purple), with the ACCENT (highlight) color as the secondary
- * key inside a background family. Keep new entries inserted at their sorted
- * position.
+ * Ordering rule: palettes are sorted by the ACCENT (primary/highlight) hue
+ * ascending, so the selector swatch row reads like a color wheel — neutral,
+ * red, brown, orange, gold, olive, green, teal, cyan, blue, indigo, purple,
+ * magenta, pink. Blue stays the default palette even though it is no longer at
+ * index 0.
  *
  * Mirrors the spirit of Android's five "basic color" palettes, but the HarmonyOS
  * port has no Material You dynamic color: every role below is an explicit,
@@ -47,18 +47,7 @@ export interface ThemePalette {
 }
 
 export const THEME_PALETTES: ThemePalette[] = [
-  // --- Near-neutral backgrounds first (default stays at index 0). ---
-  {
-    key: 'blue', name: '蓝色', seed: '#2663D6',
-    bgLight: '#F7F8FA', surfaceLight: '#FFFFFF',
-    textLight: '#1A1C1E', secondaryLight: '#5E636A', readTextLight: '#9AA0A6',
-    dividerLight: '#ECEFF2',
-    selectedBgLight: '#E8F0FE', primaryLight: '#2663D6', starLight: '#F9A825',
-    bgDark: '#15171A', surfaceDark: '#1F2226',
-    textDark: '#E8EAED', secondaryDark: '#9AA0A6', readTextDark: '#6B7076',
-    dividerDark: '#2A2D31',
-    selectedBgDark: '#3A4657', primaryDark: '#8AB4F8', starDark: '#F9A825',
-  },
+  // --- Neutral accent (no hue) leads the wheel. ---
   {
     key: 'gray', name: '暖灰', seed: '#8C7A66',
     bgLight: '#F0EFED', surfaceLight: '#F9F8F6',
@@ -70,7 +59,7 @@ export const THEME_PALETTES: ThemePalette[] = [
     dividerDark: '#322F2B',
     selectedBgDark: '#403A33', primaryDark: '#C4A98C', starDark: '#C7A269',
   },
-  // --- Warm backgrounds, hue ascending (red → yellow). ---
+  // --- Warm accents, hue ascending (red → orange → gold). ---
   {
     key: 'crimson', name: '绯红', seed: '#B04438',
     bgLight: '#F8ECE9', surfaceLight: '#FBF3F1',
@@ -83,28 +72,6 @@ export const THEME_PALETTES: ThemePalette[] = [
     selectedBgDark: '#4A2C28', primaryDark: '#E28B7C', starDark: '#D3A45E',
   },
   {
-    key: 'mocha', name: '摩卡', seed: '#96604C',
-    bgLight: '#F2EBE6', surfaceLight: '#F9F3F0',
-    textLight: '#302622', secondaryLight: '#6F5F57', readTextLight: '#9E8E85',
-    dividerLight: '#E5D8D0',
-    selectedBgLight: '#EDDCD2', primaryLight: '#8A5A4A', starLight: '#B8862B',
-    bgDark: '#171210', surfaceDark: '#211B18',
-    textDark: '#EDE4DF', secondaryDark: '#A99A91', readTextDark: '#7B6E66',
-    dividerDark: '#332B26',
-    selectedBgDark: '#463028', primaryDark: '#D19A82', starDark: '#D3A45E',
-  },
-  {
-    key: 'apricot', name: '杏桃', seed: '#C4633C',
-    bgLight: '#F9EEE6', surfaceLight: '#FCF5EF',
-    textLight: '#362A22', secondaryLight: '#76655A', readTextLight: '#A6958A',
-    dividerLight: '#EEDDD0',
-    selectedBgLight: '#F4DFD1', primaryLight: '#C05F38', starLight: '#C08A2E',
-    bgDark: '#1B1512', surfaceDark: '#251E19',
-    textDark: '#EFE5DC', secondaryDark: '#AC9C90', readTextDark: '#7E7068',
-    dividerDark: '#382E26',
-    selectedBgDark: '#4E3628', primaryDark: '#E8A37E', starDark: '#D3A45E',
-  },
-  {
     key: 'coffee', name: '咖啡', seed: '#7A5230',
     bgLight: '#EFE8DE', surfaceLight: '#F7F1E9',
     textLight: '#2E261E', secondaryLight: '#6A5C4C', readTextLight: '#98897A',
@@ -114,17 +81,6 @@ export const THEME_PALETTES: ThemePalette[] = [
     textDark: '#ECE5DB', secondaryDark: '#A8998A', readTextDark: '#7A6E62',
     dividerDark: '#332C24',
     selectedBgDark: '#453527', primaryDark: '#C99F72', starDark: '#D3A45E',
-  },
-  {
-    key: 'sepia', name: '米黄', seed: '#C9A227',
-    bgLight: '#F5EFE2', surfaceLight: '#FDF9F0',
-    textLight: '#3A3125', secondaryLight: '#786B58', readTextLight: '#A2957E',
-    dividerLight: '#E3D8C2',
-    selectedBgLight: '#EEE0C2', primaryLight: '#A4682A', starLight: '#C68A2E',
-    bgDark: '#1B1712', surfaceDark: '#262019',
-    textDark: '#EDE3D4', secondaryDark: '#A99C87', readTextDark: '#7A6E5D',
-    dividerDark: '#3A3025',
-    selectedBgDark: '#4A3A26', primaryDark: '#D9A566', starDark: '#D9A566',
   },
   {
     // Orange highlight on a warm yellow page: the background/surface pair is
@@ -140,6 +96,18 @@ export const THEME_PALETTES: ThemePalette[] = [
     selectedBgDark: '#4E3C1E', primaryDark: '#F5A94F', starDark: '#E8A93F',
   },
   {
+    // Deep gold accent on the classic cream page.
+    key: 'sepia', name: '米黄', seed: '#C9A227',
+    bgLight: '#F5EFE2', surfaceLight: '#FDF9F0',
+    textLight: '#3A3125', secondaryLight: '#786B58', readTextLight: '#A2957E',
+    dividerLight: '#E3D8C2',
+    selectedBgLight: '#EEE0C2', primaryLight: '#8F6A12', starLight: '#B8862B',
+    bgDark: '#1B1712', surfaceDark: '#262019',
+    textDark: '#EDE3D4', secondaryDark: '#A99C87', readTextDark: '#7A6E5D',
+    dividerDark: '#3A3025',
+    selectedBgDark: '#4A3A26', primaryDark: '#D9A566', starDark: '#D9A566',
+  },
+  {
     key: 'olive', name: '橄榄', seed: '#7A8434',
     bgLight: '#F0EEDD', surfaceLight: '#F7F5E8',
     textLight: '#2A2B1C', secondaryLight: '#68684E', readTextLight: '#96967B',
@@ -150,7 +118,7 @@ export const THEME_PALETTES: ThemePalette[] = [
     dividerDark: '#302F24',
     selectedBgDark: '#42432B', primaryDark: '#B9C36E', starDark: '#D3A45E',
   },
-  // --- Green / cyan / blue backgrounds, hue ascending. ---
+  // --- Green / teal / cyan accents, hue ascending. ---
   {
     key: 'green', name: '淡绿', seed: '#4CAF7D',
     bgLight: '#EEF3EC', surfaceLight: '#F8FAF7',
@@ -174,6 +142,17 @@ export const THEME_PALETTES: ThemePalette[] = [
     selectedBgDark: '#264A38', primaryDark: '#7CC9A4', starDark: '#D3A45E',
   },
   {
+    key: 'teal', name: '松石', seed: '#1E8A82',
+    bgLight: '#EAF3F1', surfaceLight: '#F5F9F8',
+    textLight: '#1E2C2A', secondaryLight: '#556B67', readTextLight: '#8CA19D',
+    dividerLight: '#D7E6E2',
+    selectedBgLight: '#D7EBE5', primaryLight: '#1E7D75', starLight: '#C08A2E',
+    bgDark: '#111A19', surfaceDark: '#182422',
+    textDark: '#E1EDE9', secondaryDark: '#93ABA5', readTextDark: '#6B827D',
+    dividerDark: '#253431',
+    selectedBgDark: '#254A45', primaryDark: '#6FD0C6', starDark: '#D3A45E',
+  },
+  {
     key: 'ice', name: '冰青', seed: '#237B8A',
     bgLight: '#EFF5F6', surfaceLight: '#F7FAFB',
     textLight: '#1C2A2E', secondaryLight: '#54666C', readTextLight: '#8FA0A5',
@@ -184,6 +163,7 @@ export const THEME_PALETTES: ThemePalette[] = [
     dividerDark: '#28343A',
     selectedBgDark: '#2A4650', primaryDark: '#7BC5D4', starDark: '#D3A45E',
   },
+  // --- Blue / indigo accents. ---
   {
     key: 'slate', name: '钢青', seed: '#3E6478',
     bgLight: '#ECF0F2', surfaceLight: '#F4F6F8',
@@ -196,17 +176,29 @@ export const THEME_PALETTES: ThemePalette[] = [
     selectedBgDark: '#2E4553', primaryDark: '#8FB6CC', starDark: '#D3A45E',
   },
   {
-    key: 'cool', name: '淡蓝', seed: '#5B9BD5',
-    bgLight: '#EDF2F8', surfaceLight: '#F8FAFD',
-    textLight: '#1E2833', secondaryLight: '#5A6B7D', readTextLight: '#8E9BAA',
-    dividerLight: '#D8E1EC',
-    selectedBgLight: '#DEE9F7', primaryLight: '#34699E', starLight: '#C08A2E',
-    bgDark: '#131820', surfaceDark: '#1C2530',
-    textDark: '#E3EAF2', secondaryDark: '#98AABD', readTextDark: '#728394',
-    dividerDark: '#2A3746',
-    selectedBgDark: '#2C4058', primaryDark: '#8AB4F8', starDark: '#D3A45E',
+    // Default accent: the pre-theme brand blue, kept byte-for-byte.
+    key: 'blue', name: '蓝色', seed: '#2663D6',
+    bgLight: '#F7F8FA', surfaceLight: '#FFFFFF',
+    textLight: '#1A1C1E', secondaryLight: '#5E636A', readTextLight: '#9AA0A6',
+    dividerLight: '#ECEFF2',
+    selectedBgLight: '#E8F0FE', primaryLight: '#2663D6', starLight: '#F9A825',
+    bgDark: '#15171A', surfaceDark: '#1F2226',
+    textDark: '#E8EAED', secondaryDark: '#9AA0A6', readTextDark: '#6B7076',
+    dividerDark: '#2A2D31',
+    selectedBgDark: '#3A4657', primaryDark: '#8AB4F8', starDark: '#F9A825',
   },
-  // --- Purple / pink backgrounds close the hue wheel. ---
+  {
+    key: 'indigo', name: '靛蓝', seed: '#4A55B0',
+    bgLight: '#EDEFF9', surfaceLight: '#F6F7FC',
+    textLight: '#1F2233', secondaryLight: '#585E7C', readTextLight: '#8C91A8',
+    dividerLight: '#DBDFEE',
+    selectedBgLight: '#E0E3F5', primaryLight: '#424FA6', starLight: '#C08A2E',
+    bgDark: '#12141F', surfaceDark: '#1A1D2B',
+    textDark: '#E4E6F2', secondaryDark: '#979DBB', readTextDark: '#70768F',
+    dividerDark: '#272B3D',
+    selectedBgDark: '#2C3352', primaryDark: '#9FA9F0', starDark: '#D3A45E',
+  },
+  // --- Purple / magenta / pink accents close the hue wheel. ---
   {
     key: 'lilac', name: '藕紫', seed: '#7B5EA7',
     bgLight: '#F1EDF6', surfaceLight: '#F8F5FB',
@@ -217,6 +209,17 @@ export const THEME_PALETTES: ThemePalette[] = [
     textDark: '#E9E4EF', secondaryDark: '#A49BB5', readTextDark: '#767085',
     dividerDark: '#302A3B',
     selectedBgDark: '#3F3352', primaryDark: '#BBA0DE', starDark: '#D3A45E',
+  },
+  {
+    key: 'magenta', name: '品红', seed: '#B03E7E',
+    bgLight: '#F8EDF3', surfaceLight: '#FCF5F9',
+    textLight: '#33212D', secondaryLight: '#755E6C', readTextLight: '#A38C99',
+    dividerLight: '#EBDAE4',
+    selectedBgLight: '#F3DAE7', primaryLight: '#A43A73', starLight: '#C08A2E',
+    bgDark: '#1A1217', surfaceDark: '#241920',
+    textDark: '#EFE2E9', secondaryDark: '#AC94A1', readTextDark: '#7E6874',
+    dividerDark: '#362830',
+    selectedBgDark: '#4A2B3D', primaryDark: '#E48FBE', starDark: '#D3A45E',
   },
   {
     key: 'sakura', name: '樱粉', seed: '#C24D62',
@@ -231,8 +234,9 @@ export const THEME_PALETTES: ThemePalette[] = [
   },
 ];
 
-/** Default is blue — matches the pre-theme light/dark colors exactly. */
-export const DEFAULT_THEME_INDEX: number = 0;
+/** Default is blue — matches the pre-theme light/dark colors exactly. Not at
+ *  index 0 because palettes are hue-sorted. */
+export const DEFAULT_THEME_INDEX: number = 11;
 
 /** Semantic danger color (delete actions, error text). Not palette-tinted. */
 export const DANGER_COLOR: string = '#D93025';
