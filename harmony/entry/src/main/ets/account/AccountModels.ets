@@ -1,6 +1,5 @@
 import { cryptoFramework } from '@kit.CryptoArchitectureKit';
 import { buffer } from '@kit.ArkTS';
-import { SuppressWarnings, SuppressWarningsType } from '@kit.BasicServicesKit';
 import { Logger } from '../common/Logger';
 import { md5Hex } from '../common/Md5';
 
@@ -142,9 +141,7 @@ function fromBytes(bytes: Uint8Array): string {
 
 /** cryptoFramework APIs are @throws and their syscaps are not declared for every
  *  device type. Each call is wrapped in exception handling that logs and
- *  rethrows; the static "not supported on all devices" advisory is suppressed
- *  because the failure path is handled and surfaced to the caller. */
-@SuppressWarnings({ rules: [SuppressWarningsType.SYSCAP] })
+ *  rethrows, so a missing capability surfaces as a handled error. */
 export class CredentialCodec {
   private static key(): cryptoFramework.SymKey {
     try {
