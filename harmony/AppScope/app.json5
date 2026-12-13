@@ -2,7 +2,7 @@
   "app": {
     "bundleName": "me.ash.reader.harmony",
     "vendor": "ReadRss",
-    "versionCode": 11341,
+    "versionCode": 11500,
     "versionName": "1.4.7",
     "icon": "$media:layered_image",
     "label": "$string:app_name"
