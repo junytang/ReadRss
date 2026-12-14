@@ -51,6 +51,12 @@ export interface ArticleCursor {
  * with accounts and groups for Fever / Google Reader sync.
  */
 class ReadYouDatabase {
+  /** Bump whenever the CREATE/ALTER block below changes: the fast path then
+   *  re-runs the (idempotent) DDL once and records the new version. */
+  private static readonly SCHEMA_VERSION: number = 1;
+  private static readonly SCHEMA_META_TABLE: string =
+    'CREATE TABLE IF NOT EXISTS schema_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)';
+
   private store?: relationalStore.RdbStore;
   private initTask?: Promise<void>;
   // Explicit transactions (beginTransaction) hold the store's single write
@@ -115,6 +121,18 @@ class ReadYouDatabase {
     } catch (error) {
       Logger.error(`Open database failed: ${(error as Error).message}`);
       throw new Error(`Open database failed: ${(error as Error).message}`);
+    }
+
+    // Schema version fast path: every cold start used to run ~20 sequential
+    // DDL statements before the first frame (loadContent is gated on
+    // database.init). The version row lives in the DB itself, so deleting the
+    // database resets it naturally; a crash mid-DDL leaves the row absent and
+    // the next launch replays the idempotent statements.
+    await this.exec(ReadYouDatabase.SCHEMA_META_TABLE);
+    const storedVersion: number = await this.readSchemaVersion();
+    if (storedVersion === ReadYouDatabase.SCHEMA_VERSION) {
+      Logger.info('Database schema up to date');
+      return;
     }
 
     // exec() wraps relationalStore's @throws executeSql API with logging and
@@ -218,6 +236,35 @@ class ReadYouDatabase {
       'CREATE INDEX IF NOT EXISTS idx_article_account_state ON article(account_id, is_read, is_starred)'
     );
     Logger.info('Database schema ready (multi-account)');
+    await this.writeSchemaVersion(ReadYouDatabase.SCHEMA_VERSION);
+  }
+
+  /** Current schema version, or -1 when the row/table does not exist yet. */
+  private async readSchemaVersion(): Promise<number> {
+    let rs: relationalStore.ResultSet | undefined = undefined;
+    try {
+      rs = await this.query("SELECT value FROM schema_meta WHERE key = 'version'");
+      if (!this.nextRow(rs)) {
+        return -1;
+      }
+      const raw: string = this.str(rs, this.colIndex(rs, 'value'));
+      const parsed: number = Number.parseInt(raw, 10);
+      return Number.isNaN(parsed) ? -1 : parsed;
+    } catch (error) {
+      // Treat an unreadable version as "needs the DDL pass".
+      return -1;
+    } finally {
+      if (rs !== undefined) {
+        this.closeRs(rs);
+      }
+    }
+  }
+
+  private async writeSchemaVersion(version: number): Promise<void> {
+    await this.exec(
+      "INSERT OR REPLACE INTO schema_meta(key, value) VALUES('version', ?)",
+      [`${version}`]
+    );
   }
 
 

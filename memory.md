@@ -6,6 +6,7 @@
 
 ## 1. 数据层（Database.ets）
 
+- 启动快路径：`schema_meta(key,value)` 记录 `SCHEMA_VERSION`（`Database.ets`）。冷启动先建/读该表，版本一致则跳过全部 `CREATE/ALTER` DDL（原先每次启动 ~20 条串行 DDL 卡在 `loadContent` 前）；改 schema 必须 +1 并保持 DDL 幂等，崩溃导致的缺版本会在下次启动重放。
 - 表：`account`（主键 `id`，含 `update_at`/`last_article_id`/6 个同步偏好列）、`feed_group`/`feed`（`account_id`、`group_id`、`icon_url`）、`article`（`account_id`、`feed_id`、`published_at`、`is_read`/`is_starred`、`content`/`full_content`）。升级用 `tryExecute` 吞掉重复列错误。
 - 索引围绕 `account_id + published_at/id`（全量与 keyset 分页）、read/star 状态、feed/group、状态聚合。
 - `listArticles` 的 keyset SQL：`WHERE account_id = ?` + 可选 `feed_id`；unread 为 `(is_read = 0 OR id IN pending.unreadIds) AND id NOT IN pending.readIds`，starred 同理；group 用 `feed_id IN (SELECT id FROM feed WHERE group_id = ?)`；search 的前置 LIKE 不走索引；游标 `(published_at > ? OR (= AND id > ?))`（ASC，DESC 反向）+ `ORDER BY published_at, id LIMIT ?`。`lightweight = true` 省略正文，按需取。
