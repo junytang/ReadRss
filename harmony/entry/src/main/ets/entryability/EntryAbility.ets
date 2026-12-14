@@ -239,6 +239,7 @@ export default class EntryAbility extends UIAbility {
       AppStorage.setOrCreate<number>('listSettingsTick', 0);
       AppStorage.setOrCreate<number>('readStatusTick', 0);
       AppStorage.setOrCreate<number>('readStatusFlushedTick', 0);
+      AppStorage.setOrCreate<number>('rowsTick', 0);
       AppStorage.setOrCreate<number>('feedIconTick', 0);
       AppStorage.setOrCreate<number>('splitReaderBackTick', 0);
       AppStorage.setOrCreate<number>('splitReaderMoreTick', 0);

@@ -24,7 +24,7 @@ function art(id: string, read: boolean, starred: boolean): Article {
 
 /**
  * Executable form of the design constraints documented in README / AGENTS.md.
- * Several regressions (read-body fetch on fresh sync, id-only ForEach key,
+ * Several regressions (read-body fetch on fresh sync, id-only row identity,
  * id-based first-screen order, full-width feed names) slipped through because
  * the rule existed only in prose. These assertions make it fail in CI instead.
  */
@@ -60,12 +60,18 @@ export default function designInvariantsTest(): void {
   });
 
   describe('UI identity / optimistic marks', () => {
-    it('row key includes read and star state so marks refresh immediately', 0, () => {
-      const base: string = articleRowKey(art('a1', false, false));
-      expect(articleRowKey(art('a1', true, false)) === base).assertFalse();
-      expect(articleRowKey(art('a1', false, true)) === base).assertFalse();
-      expect(articleRowKey(art('a1', false, false))).assertEqual(base);
-      expect(articleRowKey(art('a2', false, false)) === base).assertFalse();
+    it('row key is the id ONLY: state flips must never rebuild a row node', 0, () => {
+      // LazyForEach destroys and recreates a node on every key change. With
+      // read/star in the key, scroll marking rebuilt the rows still rendering
+      // behind the immersive frosted bar and the bar's material sampled the
+      // rebuild — the 导航栏 background flash on finger release. State now
+      // re-renders rows IN PLACE (row-side ticks + live lookups), so the key
+      // must stay state-free.
+      expect(articleRowKey(art('a1', false, false))).assertEqual('a1');
+      expect(articleRowKey(art('a1', true, false))).assertEqual('a1');
+      expect(articleRowKey(art('a1', false, true))).assertEqual('a1');
+      expect(articleRowKey(art('a1', true, true))).assertEqual('a1');
+      expect(articleRowKey(art('a2', false, false))).assertEqual('a2');
     });
   });
 

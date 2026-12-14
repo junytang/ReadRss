@@ -32,6 +32,10 @@ class ReadStatusStore {
   // the count to 0 while genuinely unread rows still render unread.
   private remoteReads: StatusDiffs = new StatusDiffs();
   private remoteStars: StatusDiffs = new StatusDiffs();
+  // Ids whose effective read/star state changed since the last tick consumer
+  // drained them. Lets the article list notify only those rows instead of
+  // re-keying every loaded row on each optimistic mark / scroll-settle batch.
+  private changedIds: Set<string> = new Set<string>();
   private timer: number = -1;
   private remoteTimer: number = -1;
   private cacheTimer: number = -1;
@@ -84,6 +88,7 @@ class ReadStatusStore {
     this.diffs.clearAll();
     this.remoteReads.clearAll();
     this.remoteStars.clearAll();
+    this.changedIds.clear();
     pendingStatusRegistry.clear();
     if (this.context !== undefined) {
       try {
@@ -100,6 +105,7 @@ class ReadStatusStore {
     this.diffs.clearAccount(accountId);
     this.remoteReads.clearAccount(accountId);
     this.remoteStars.clearAccount(accountId);
+    this.changedIds.clear();
     pendingStatusRegistry.clearAccount(accountId);
     this.markCacheDirty();
     this.flushCache();
@@ -261,6 +267,7 @@ class ReadStatusStore {
   ): void {
     if (this.diffs.markRead(articleId, unread, currentUnread, feedId, groupId)) {
       pendingStatusRegistry.add(articleId);
+      this.changedIds.add(articleId);
     }
     // A fresh local change supersedes any older server retry for this id.
     this.remoteReads.clear(articleId);
@@ -274,6 +281,7 @@ class ReadStatusStore {
   ): void {
     if (this.diffs.markRead(articleId, unread, currentUnread, feedId, groupId)) {
       pendingStatusRegistry.add(articleId);
+      this.changedIds.add(articleId);
     }
     this.remoteReads.clear(articleId);
     this.publish(silent);
@@ -285,6 +293,7 @@ class ReadStatusStore {
   ): void {
     if (this.diffs.markStarred(articleId, starred, currentStarred, feedId)) {
       pendingStatusRegistry.add(articleId);
+      this.changedIds.add(articleId);
     }
     this.remoteStars.clear(articleId);
     this.publish(silent);
@@ -294,6 +303,20 @@ class ReadStatusStore {
   /** Publish once after a batch of silent mark* calls. */
   notifyChanged(): void {
     this.publish(false);
+  }
+
+  /** IDs whose effective read/star state changed since the last call; the
+   *  buffer is cleared. Consumers use it to notify only the affected rows. */
+  drainChangedIds(): string[] {
+    if (this.changedIds.size === 0) {
+      return [];
+    }
+    const ids: string[] = [];
+    this.changedIds.forEach((id: string): void => {
+      ids.push(id);
+    });
+    this.changedIds.clear();
+    return ids;
   }
 
   private publish(silent: boolean = false): void {

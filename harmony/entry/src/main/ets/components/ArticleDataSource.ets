@@ -9,20 +9,20 @@ import { Article } from '../model/Models';
  * of "scroll gets laggier the further you go").
  *
  * The component keeps `articles` as the canonical array and mirrors every
- * change here. Three notification paths:
- *  - replace(): full onDataReloaded — rows whose articleRowKey
- *    (id+isRead+isStarred) changed are rebuilt, unchanged rows reuse their
- *    existing nodes. Used when the whole set (or row display state) changes.
+ * change here. Two notification paths:
+ *  - replace(): full onDataReloaded — the row key is the article id only
+ *    (RowIdentity), so every surviving row reuses its node and NO row is ever
+ *    rebuilt by a reload; reused rows re-read state through their live
+ *    lookups on the rowsTick the component bumps. Used when the whole set
+ *    changes (load, filter/sort switch, sync batch).
  *  - notifyAppended(): per-index onDataAdd for a tail append — LazyForEach
  *    builds only the new rows and never re-keys the visible ones. A full
  *    onDataReloaded for appends re-anchored the List mid-scroll and made the
  *    screen blink whenever loadMore/expand landed during a fling.
- *  - notifyKeysChanged(): per-index onDataChange for rows whose key changed
- *    since the last sync (in-place writes / element swaps on the shared
- *    array). Rows with unchanged keys are not notified at all — a full
- *    onDataReloaded here re-keyed and re-anchored the whole list whenever an
- *    optimistic mark fired (screen blink when markScrolledArticles ran on
- *    finger release).
+ * notifyKeysChanged()/notifyIdsChanged() exist for read-status ticks, but with
+ * an id-only key a row's key never changes, so both are no-ops on this build
+ * — kept because the store's tick path still calls them and a future key
+ * change (id collision handling, sort keys) would make them meaningful again.
  * `data` is the component's `articles` array BY REFERENCE (replace stores it
  * as-is), so in-place element writes are visible to getData immediately; the
  * component pushes appended rows itself and then calls notifyAppended.
@@ -111,12 +111,36 @@ export class ArticleDataSource implements IDataSource {
 
   /** Re-diff every row's key against the mirror and fire onDataChange ONLY
    *  for rows whose key changed since the last sync (the component wrote
-   *  elements of the shared array in place or swapped them). LazyForEach
-   *  rebuilds exactly those nodes; rows with unchanged keys are not notified,
-   *  so a scroll-triggered optimistic mark no longer re-anchors the list. */
+   *  elements of the shared array in place or swapped them). With the id-only
+   *  row key this never fires — kept as the generic key-diff path. */
   notifyKeysChanged(): void {
     for (let i: number = 0; i < this.data.length; i++) {
       const key: string = this.keyOf(this.data[i]);
+      if (key === this.keys[i]) {
+        continue;
+      }
+      this.keys[i] = key;
+      for (const listener of this.listeners) {
+        listener.onDataChange(i);
+      }
+    }
+  }
+
+  /** Same as notifyKeysChanged(), but only for the rows whose id is in
+   *  `ids`. With the id-only row key a row's key never changes, so this is a
+   *  no-op — rows re-render read/star state in place through their
+   *  readStatusTick subscription instead. */
+  notifyIdsChanged(ids: string[]): void {
+    if (ids.length === 0) {
+      return;
+    }
+    const targets: Set<string> = new Set<string>(ids);
+    for (let i: number = 0; i < this.data.length; i++) {
+      const article: Article = this.data[i];
+      if (!targets.has(article.id)) {
+        continue;
+      }
+      const key: string = this.keyOf(article);
       if (key === this.keys[i]) {
         continue;
       }

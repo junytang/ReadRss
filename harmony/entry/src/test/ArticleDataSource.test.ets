@@ -1,14 +1,19 @@
 import { describe, it, expect } from '@ohos/hypium';
 import { ArticleDataSource } from '../main/ets/components/ArticleDataSource';
+import { articleRowKey } from '../main/ets/model/RowIdentity';
 import { Article } from '../main/ets/model/Models';
 
 /**
  * Unit tests for the LazyForEach data source. The list's row refresh depends
- * on replace() firing onDataReloaded for every registered listener (rows with
- * a changed articleRowKey are then rebuilt), on notifyKeysChanged() firing
- * onDataChange ONLY for rows whose key changed (a stray reload re-anchors the
- * whole list mid-scroll — the "blink on finger release" regression), and on
- * getData() never crashing on a stray index.
+ * on replace() firing onDataReloaded for every registered listener, on
+ * notifyKeysChanged()/notifyIdsChanged() firing onDataChange ONLY for rows
+ * whose key changed (a stray reload re-anchors the whole list mid-scroll),
+ * and on getData() never crashing on a stray index.
+ *
+ * The production row key is the article id ONLY (RowIdentity): read/star
+ * display state re-renders rows in place (row-side ticks + live lookups), so
+ * the key-diff paths are exercised here with a SYNTHETIC state-bearing key —
+ * they stay correct for any future key shape.
  */
 
 /** Counts onDataReloaded/onDataAdd/onDataChange calls; other members are no-ops. */
@@ -56,7 +61,8 @@ function makeArticle(id: string): Article {
   };
 }
 
-/** Same key shape as the real articleRowKey: id + display state. */
+/** Synthetic state-bearing key: lets the key-diff tests observe WHICH rows a
+ *  diff would touch. The real production key is articleRowKey (id only). */
 function keyOf(article: Article): string {
   return `${article.id}$${article.isRead ? 1 : 0}$${article.isStarred ? 1 : 0}`;
 }
@@ -264,6 +270,54 @@ export default function articleDataSourceTest(): void {
       source.replace([readRow]);
       source.notifyKeysChanged();
       expect(listener.changedIndexes.length).assertEqual(0);
+    });
+
+    it('notifyIdsChanged touches only the listed ids', 0, () => {
+      const source: ArticleDataSource = makeSource();
+      const listener: CountingListener = new CountingListener();
+      source.registerDataChangeListener(listener);
+      const shared: Article[] = [makeArticle('a'), makeArticle('b'), makeArticle('c')];
+      source.replace(shared);
+      // Two rows changed state, but the tick only reports 'b': the read-status
+      // store's changed-id buffer is authoritative for the hot path.
+      shared[0].isRead = true;
+      shared[1].isRead = true;
+      source.notifyIdsChanged(['b']);
+      expect(listener.reloadCount).assertEqual(1);
+      expect(listener.changedIndexes.length).assertEqual(1);
+      expect(listener.changedIndexes[0]).assertEqual(1);
+    });
+
+    it('with the REAL id-only row key, state flips never notify (in-place design)', 0, () => {
+      // articleRowKey is the id only, so read/star/icon changes are invisible
+      // to every key-diff path — rows re-render in place through their own
+      // tick subscriptions instead. If this test starts failing, mutable state
+      // leaked back into the row key and scroll marking will flash the
+      // immersive bar again.
+      const source: ArticleDataSource = new ArticleDataSource(articleRowKey);
+      const listener: CountingListener = new CountingListener();
+      source.registerDataChangeListener(listener);
+      const shared: Article[] = [makeArticle('a'), makeArticle('b')];
+      source.replace(shared);
+      shared[0].isRead = true;
+      shared[1].isStarred = true;
+      source.notifyKeysChanged();
+      source.notifyIdsChanged(['a', 'b']);
+      expect(listener.changedIndexes.length).assertEqual(0);
+      expect(listener.reloadCount).assertEqual(1); // the initial replace only
+    });
+
+    it('notifyIdsChanged ignores unchanged ids and empty lists', 0, () => {
+      const source: ArticleDataSource = makeSource();
+      const listener: CountingListener = new CountingListener();
+      source.registerDataChangeListener(listener);
+      const shared: Article[] = [makeArticle('a')];
+      source.replace(shared);
+      source.notifyIdsChanged([]);
+      source.notifyIdsChanged(['missing']);
+      source.notifyIdsChanged(['a']);
+      expect(listener.changedIndexes.length).assertEqual(0);
+      expect(listener.reloadCount).assertEqual(1);
     });
   });
 }

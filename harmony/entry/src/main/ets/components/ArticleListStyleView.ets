@@ -86,7 +86,6 @@ export struct ArticleListStyleView {
         content: '', fullContent: '', imageUrl: 'preview',
         publishedAt: 0, isRead: false, isStarred: false,
       } as Article,
-      feedIconSrc: '',
       dateTextOverride: '11-21',
       preview: true,
     })

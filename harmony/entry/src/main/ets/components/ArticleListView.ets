@@ -6,6 +6,7 @@ import { Article, Feed, FeedGroup, filterFeedsByDrawer } from '../model/Models';
 import { remapSelectionToAccount } from '../model/AccountSelection';
 import { articleRowKey } from '../model/RowIdentity';
 import { selectMarkDirectionIds } from '../model/MarkDirection';
+import { collectScrollMarkIndices } from '../model/ScrollMark';
 import { rssRepository } from '../rss/RssRepository';
 import { ArticleCounts } from '../data/Database';
 import { fullContentPrefetcher } from '../rss/FullContentPrefetcher';
@@ -63,9 +64,6 @@ const EXPAND_CHUNK: number = 100;
 const LOAD_MORE_STEP: number = 100;
 /** Bound in-memory rows in a long scrolling session; older pages stay in DB. */
 const MAX_LOADED_ARTICLES: number = 1000;
-/** Largest single scroll jump treated as genuine scrolling. Bigger jumps are
- *  stale offsets from a context switch and must not mass-mark articles read. */
-const MAX_SCROLL_MARK_STEP: number = 30;
 
 /** Article list for one feed (or all feeds when feedId is empty). */
 @Component
@@ -145,6 +143,14 @@ export struct ArticleListView {
   @StorageLink('currentFilter') currentFilter: string = FILTER_UNREAD;
 
   @State articles: Article[] = [];
+  // Lazily rebuilt id snapshot for prev/next navigation (invalidated on every
+  // replace/append, not on read/star changes which keep the same ids).
+  private articleIdCache: string[] | undefined = undefined;
+  // Lazily rebuilt id -> live element map backing articleById(): rows read
+  // read/star state through it (id-only row key, in-place mutations), so the
+  // lookup must hit the current element, never a copy. Invalidated on
+  // replace/append; in-place field writes keep it valid.
+  private articleMap: Map<string, Article> | undefined = undefined;
   @State feeds: Feed[] = [];
   // Full, unfiltered feed list used only for article icon lookup. `feeds` is
   // filtered by "only unread feeds" for the drawer, which can drop a source
@@ -170,7 +176,24 @@ export struct ArticleListView {
   // the frost vanished at the moment a row scrolled out. No UI reads it.
   private firstVisibleIndex: number = 0;
   private visibleCount: number = 0;
-  private lastMarkedIndex: number = 0;
+  // Array generation: bumped by setArticles (the only full-replacement
+  // point). firstVisibleGen records the generation the List last reported
+  // firstVisibleIndex against; a mismatch means the reported index predates
+  // the current array and marking must not use it.
+  private layoutGen: number = 0;
+  private firstVisibleGen: number = 0;
+  // True once the user has genuinely scrolled (Dragging/Inertial) since the
+  // current rows were laid out. The Android-aligned sweep marks EVERYTHING
+  // above the viewport, so a stale large viewport report that slips past the
+  // context-switch guard (a cancelled pre-switch fling delivering its
+  // onScrollIndex late, after the guard lifted — the real scenario the old
+  // MAX_SCROLL_MARK_STEP re-anchor used to catch) would mass-mark the whole
+  // list above the fold; the gen guard cannot stop it because that report is
+  // accepted through the normal onScrollIndex branch. Gating the sweep on
+  // this flag keeps fast flings markable (unlike a step clamp) while making
+  // stale/programmatic settles harmless; a skipped settle is self-healing
+  // because the next settle re-sweeps everything above.
+  private userScrolledSinceLayout: boolean = false;
   // Pagination state machine (stale-result guards / hasMore / dedupe) is a pure
   // class so it can be unit-tested; the component adds DB/UI side effects.
   private paging: ArticlePaging = new ArticlePaging();
@@ -210,6 +233,14 @@ export struct ArticleListView {
   // the viewport keep rendering behind the frosted bar + status bar (沉浸式).
   @State slideClipping: boolean = false;
   private scrollOffset: number = 0;
+  // Current List scroll state; a sync-batch reload is deferred while the user
+  // is dragging/flinging so it cannot re-key/re-anchor the list mid-scroll.
+  private scrollState: ScrollState = ScrollState.Idle;
+  private syncReloadRetryTimer: number = -1;
+  // Set once the destination has been shown for the first time; later shows
+  // (back from reader/settings) only refresh rows, not feeds/groups/counts.
+  private hasBeenShown: boolean = false;
+  private lastSortUnreadEarliest: boolean = false;
   // Drives the visible article list; used by the title-bar tap to scroll to top.
   private listScroller: Scroller = new Scroller();
 
@@ -381,8 +412,8 @@ export struct ArticleListView {
   // DB queries and touching state after the component is gone.
   private disposed: boolean = false;
   // A sync-batch list reload is in flight: scroll marking defers to the
-  // reload's re-anchor so the mid-reload lastMarkedIndex reset cannot sweep
-  // freshly inserted rows into a scroll mark.
+  // reload's re-anchor so the stale viewport index cannot sweep freshly
+  // inserted rows into a scroll mark.
   private syncListRefreshInFlight: boolean = false;
   // Coalesces row reloads during a commit storm into one replace (counts still
   // update per commit via applyCountsDelta).
@@ -433,21 +464,56 @@ export struct ArticleListView {
 
   /** Canonical setter: keep `articles` and the LazyForEach source in sync. */
   private setArticles(items: Article[]): void {
+    // The reported viewport index stays valid across this replacement only
+    // when the same article still sits at it; otherwise the List must
+    // re-report (onScrollIndex) before scroll marking may use it again.
+    const anchorIndex: number = this.firstVisibleIndex;
+    const sameAnchor: boolean = anchorIndex < items.length && anchorIndex < this.articles.length
+      && items[anchorIndex].id === this.articles[anchorIndex].id;
+    this.layoutGen++;
+    this.firstVisibleGen = sameAnchor ? this.layoutGen : this.layoutGen - 1;
+    // New rows: no user scroll has happened against them yet. The sweep in
+    // markScrolledArticles stays disabled until a real Dragging/Inertial
+    // frame re-arms it (see userScrolledSinceLayout).
+    this.userScrolledSinceLayout = false;
     this.articles = items;
+    this.articleIdCache = undefined;
+    this.articleMap = undefined;
     this.dataSource.replace(items);
+    // Rows render read/star/icon state through live lookups (id-only row
+    // key), so a reload must wake reused nodes to re-read the fresh array:
+    // without this bump, a server-side state change would not re-render
+    // mounted rows until they were recycled.
+    bumpTick('rowsTick');
   }
 
   onReadStatusChanged(): void {
     // The store is the single source of truth. Re-project its diffs onto the
     // loaded rows (keeping read rows gray in the list) and re-derive counts.
     readStatusStore.applyTo(this.articles);
+    // Rows re-render on their own readStatusTick @StorageProp; subscriber
+    // order versus this @Watch carries no contract (same class as the icon
+    // map in onFeedIconChanged), and a row that rendered BEFORE applyTo read
+    // the stale array with that tick already consumed (ReadingView marks are
+    // NOT pre-flipped list-side, so split mode / returning to the list showed
+    // stale read state). Re-arm every mounted row AFTER the projection.
+    bumpTick('rowsTick');
     // Rows were mutated in place (applyTo) or swapped (markScrolledArticles);
     // notify ONLY the rows whose articleRowKey changed. The unconditional
     // replace() here fired onDataReloaded on every optimistic mark — that
     // re-keyed and re-anchored the whole list, and the screen blinked the
     // moment unread rows scrolled out and markScrolledArticles ran on finger
     // release.
-    this.dataSource.notifyKeysChanged();
+    //
+    // The store also reports WHICH ids changed, so the common path only
+    // re-keys those rows; the full diff stays as a fallback for ticks that
+    // arrive without a recorded id (e.g. restored/legacy paths).
+    const changedIds: string[] = readStatusStore.drainChangedIds();
+    if (changedIds.length > 0) {
+      this.dataSource.notifyIdsChanged(changedIds);
+    } else {
+      this.dataSource.notifyKeysChanged();
+    }
     // Purely local diff change: re-derive counts from the cached DB baseline.
     this.applyCountsDelta();
   }
@@ -701,10 +767,21 @@ export struct ArticleListView {
   }
 
   onFeedIconChanged(): void {
+    // Rows subscribe to feedIconTick themselves and re-read the icon through
+    // their iconSrcFor callback, so no per-row notify is needed here (the old
+    // notifyRowsChanged path never re-rendered same-key rows anyway —
+    // LazyForEach only re-renders on a key change, faqs-arkui-828). Just
+    // refresh the src lookup map and the drawer's feed rows.
     this.rebuildIconMap();
-    this.dataSource.replace(this.articles);
+    // The drawer reads icons straight from the feed rows.
     this.feeds = this.feeds.slice();
     this.iconFeeds = this.iconFeeds.slice();
+    // Listener order between this @Watch and the rows' own feedIconTick
+    // re-render is NOT guaranteed: a row may re-evaluate BEFORE this rebuild
+    // and read the stale icon map, and that tick is then spent. Bump
+    // rowsTick AFTER the rebuild so every mounted row re-reads the fresh map
+    // regardless of order (one extra minimal-update pass, 300ms-coalesced).
+    bumpTick('rowsTick');
   }
 
   /** First content batch landed: stop the spinner AND reload the list so the
@@ -718,12 +795,14 @@ export struct ArticleListView {
     // the reader's anchor. Without this the list would keep showing stale data
     // until onSyncFinished, so the UI would jump only when the final toast
     // appears.
+    this.cancelQueuedSyncRowsRefresh();
     this.reloadSyncList();
   }
 
   /** The whole sync has ended. Reload once with everything committed; only
    *  startup syncs (no page-level pull) show their toast here. */
   onSyncFinished(): void {
+    this.cancelQueuedSyncRowsRefresh();
     this.reloadSyncList();
     // Read the authoritative AppStorage values: @StorageProp may not have
     // propagated yet, which could otherwise show a stale "success" or miss the
@@ -764,30 +843,41 @@ export struct ArticleListView {
    *  ticks coalesce inside reloadSyncList, so clustered commits still cost at
    *  most one extra reload. */
   onSyncRows(): void {
-    // Keep the navigation unread badge (N) live per committed batch: re-derive
-    // counts from the cached DB baseline + local delta (no DB query). Row
-    // reloads are coalesced (below) so a commit storm does not re-anchor the
-    // whole list per batch.
-    this.applyCountsDelta();
+    // Counts still refresh within one coalescing window (300ms) instead of
+    // running the O(pending-diff) delta scans + AppStorage writes on every
+    // single commit; rows share the same coalesced reload.
     if (this.syncRowsReloadTimer === -1) {
       this.syncRowsReloadTimer = setTimeout((): void => {
         this.syncRowsReloadTimer = -1;
+        this.applyCountsDelta();
         this.reloadSyncList();
       }, 300);
     }
   }
 
   /** Sync-driven list reload that preserves the reader's anchor: captures the
-   *  top visible article before the reload, then realigns scroll and the
-   *  scroll-mark cursor to it afterwards. Rows a batch inserted above the
-   *  viewport are therefore never mistaken for "scrolled past" and cannot be
-   *  mass-marked read by the next scroll settle. At the top no realignment is
-   *  needed: the newly inserted head rows are what the user should see next.
-   *  Called from a 300ms coalescing timer (onSyncRows) and on first/final
-   *  batch, so a commit storm costs at most one reload per window. */
+   *  top visible article before the reload, then realigns scroll to it
+   *  afterwards. Rows a batch inserted above the viewport are therefore
+   *  never mistaken for "scrolled past" and cannot be mass-marked read by
+   *  the next scroll settle (the generation guard also blocks the stale
+   *  pre-reload viewport index until the List re-reports). At the top no
+   *  realignment is needed: the newly inserted head rows are what the user
+   *  should see next. Called from a 300ms coalescing timer (onSyncRows) and
+   *  on first/final batch, so a commit storm costs at most one reload per
+   *  window. */
   private async reloadSyncList(): Promise<void> {
     if (this.disposed) {
       return;
+    }
+    // Never re-key/re-anchor the list while the user is actively dragging or
+    // flinging: retry once the settle callback reports Idle.
+    if (this.scrollState !== ScrollState.Idle) {
+      this.scheduleSyncReloadRetry();
+      return;
+    }
+    if (this.syncReloadRetryTimer !== -1) {
+      clearTimeout(this.syncReloadRetryTimer);
+      this.syncReloadRetryTimer = -1;
     }
     // A context switch / slide / account switch owns the list right now; its
     // own load is authoritative and a beginLoad here would supersede it and
@@ -807,12 +897,13 @@ export struct ArticleListView {
         ? this.articles[anchorIndex] : undefined;
     this.syncListRefreshInFlight = true;
     try {
-      if (!(await this.load(false, true))) {
+      // rowsOnly: a sync batch only changes article rows; feeds/groups are
+      // unaffected and their queries are the expensive ones.
+      if (!(await this.load(false, true, true, undefined, true))) {
         return;
       }
       if (anchorArticle === undefined) {
-        // At the top (or the list was empty): lastMarkedIndex = 0 from load()
-        // is already correct.
+        // At the top (or the list was empty): nothing to realign.
         return;
       }
       const newIndex: number = this.articles.findIndex(
@@ -820,10 +911,10 @@ export struct ArticleListView {
       );
       if (newIndex < 0) {
         // The anchor row left the current filter (e.g. reconciliation marked
-        // it read on the UNREAD tab). Keep the List's reported position as
-        // the mark cursor; any residual jump is still caught by the
-        // MAX_SCROLL_MARK_STEP re-anchor.
-        this.lastMarkedIndex = this.firstVisibleIndex;
+        // it read on the UNREAD tab). Do NOT write the List's (possibly
+        // stale) position anywhere: the generation guard keeps the stale
+        // pre-reload viewport index out of scroll marking until the List
+        // re-reports against the new array.
         return;
       }
       if (newIndex !== anchorIndex) {
@@ -835,7 +926,6 @@ export struct ArticleListView {
         }
       }
       this.firstVisibleIndex = newIndex;
-      this.lastMarkedIndex = newIndex;
     } finally {
       this.syncListRefreshInFlight = false;
       if (this.syncReloadQueued) {
@@ -843,6 +933,27 @@ export struct ArticleListView {
         this.reloadSyncList();
       }
     }
+  }
+
+  /** Drop a queued coalesced sync-rows reload: a first/final batch reload is
+   *  about to run, and letting the timer fire afterwards would reload twice. */
+  private cancelQueuedSyncRowsRefresh(): void {
+    if (this.syncRowsReloadTimer !== -1) {
+      clearTimeout(this.syncRowsReloadTimer);
+      this.syncRowsReloadTimer = -1;
+    }
+  }
+
+  /** Retry a scroll-deferred sync reload shortly (also woken immediately by
+   *  the Idle scroll callback, so it normally runs on finger-up). */
+  private scheduleSyncReloadRetry(): void {
+    if (this.syncReloadRetryTimer !== -1) {
+      return;
+    }
+    this.syncReloadRetryTimer = setTimeout((): void => {
+      this.syncReloadRetryTimer = -1;
+      this.reloadSyncList();
+    }, 300);
   }
 
   async onAccountSwitched(): Promise<void> {
@@ -895,9 +1006,15 @@ export struct ArticleListView {
     }
   }
 
-  /** A list-behavior setting changed (sort / display toggles): reload so the
-   *  query uses the new sort order and rows render with the new visibility. */
+  /** A list-behavior setting changed. Only the sort order needs a DB re-query;
+   *  icon/name/image/summary/swipe toggles are @StorageProp-bound inside the
+   *  rows and repaint themselves, so reloading the whole list for them just
+   *  burned a DB round trip and re-anchored the scroll. */
   onListSettingsChanged(): void {
+    if (this.sortUnreadEarliest === this.lastSortUnreadEarliest) {
+      return;
+    }
+    this.lastSortUnreadEarliest = this.sortUnreadEarliest;
     this.load();
   }
 
@@ -931,6 +1048,7 @@ export struct ArticleListView {
     // background so the header fills in without blocking the list.
     this.loadAccount();
     this.publishNavTitle();
+    this.lastSortUnreadEarliest = settingsStore.get().sortUnreadEarliest;
     this.load();
   }
 
@@ -966,6 +1084,10 @@ export struct ArticleListView {
       clearTimeout(this.syncRowsReloadTimer);
       this.syncRowsReloadTimer = -1;
     }
+    if (this.syncReloadRetryTimer !== -1) {
+      clearTimeout(this.syncReloadRetryTimer);
+      this.syncReloadRetryTimer = -1;
+    }
     readStatusStore.flush();
   }
 
@@ -974,82 +1096,64 @@ export struct ArticleListView {
    *  continuous scroll does not fire it on every frame. Mirrors Android: unread
    *  tab only. */
   private markScrolledArticles(start: number): void {
-    if (!this.markReadOnScroll || this.currentFilter !== FILTER_UNREAD
-      || start <= this.lastMarkedIndex) {
+    if (!this.markReadOnScroll || this.currentFilter !== FILTER_UNREAD) {
       return;
     }
-    // A sync-batch reload is mid-flight: load() already reset the mark cursor
-    // and the re-anchor has not run yet, so an Idle here would sweep the rows
+    // The reported viewport index predates the current array (a reload just
+    // replaced it and the List has not re-reported yet): marking against it
+    // would hit whatever articles NOW sit at those indexes. The next
+    // onScrollIndex re-accepts the index.
+    if (this.firstVisibleGen !== this.layoutGen) {
+      return;
+    }
+    // No genuine user scroll since these rows were laid out: programmatic
+    // settles (anchor re-align, snap-to-top) and the stale large
+    // onScrollIndex a cancelled pre-switch fling can deliver after the
+    // context-switch guard lifts must not sweep anything. With the full
+    // sweep (no cursor, no MAX_SCROLL_MARK_STEP re-anchor) such a report
+    // would mark EVERYTHING above the viewport; re-arming happens on the
+    // first Dragging/Inertial frame, and a skipped settle self-heals on the
+    // next one (the sweep re-scans everything above).
+    if (!this.userScrolledSinceLayout) {
+      return;
+    }
+    // A sync-batch reload is mid-flight: load() already replaced the rows and
+    // the re-anchor has not run yet, so an Idle here would sweep the rows
     // the batch just inserted above the viewport. Defer to the reload's own
     // re-anchor; the next scroll settle marks normally.
     if (this.syncListRefreshInFlight) {
       return;
     }
-    // Normal scrolling advances `start` by only a few rows per frame. A large
-    // single jump means a stale scroll offset from a context switch slipped
-    // through (e.g. a delayed onScrollIndex delivered after the guard lifted).
-    // Re-anchor instead of mass-marking off-screen articles as read.
-    if (start - this.lastMarkedIndex > MAX_SCROLL_MARK_STEP) {
-      this.lastMarkedIndex = start;
-      return;
-    }
+    // Android-aligned sweep (FlowPage.kt): every scroll stop re-sweeps
+    // EVERYTHING above the first visible row and marks the unread ones —
+    // no cursor, no mark-once. A cursor made a manually-reverted row
+    // (scroll-marked read, then hand-marked unread) permanently immune to
+    // scroll marking once it sat above the cursor (滚出屏幕手动标未读后
+    // 再滚出仍为未读). Read rows are skipped, so steady-state scrolling
+    // flips exactly the newly exited rows — same work as the old cursor.
+    const indices: number[] = collectScrollMarkIndices(this.articles, start);
     let markedCount: number = 0;
-    for (let i = this.lastMarkedIndex; i < start && i < this.articles.length; i++) {
-      const article: Article = this.articles[i];
-      if (!article.isRead) {
-        // Local diff is the source of truth; the store publishes a tick that
-        // re-projects rows and re-derives counts. markRead is silent so the
-        // batch publishes ONE tick (notifyChanged below) -> one LazyForEach
-        // reload instead of a reload per marked row.
-        this.articles[i] = ArticleListView.withReadState(article, true);
-        readStatusStore.markRead(article.id, false, true, article.feedId, this.currentGroupId, true);
-        markedCount++;
-      }
+    for (let i: number = 0; i < indices.length; i++) {
+      const article: Article = this.articles[indices[i]];
+      // Local diff is the source of truth; the store publishes a tick that
+      // re-projects rows and re-derives counts. markRead is silent so the
+      // batch publishes ONE tick (notifyChanged below) -> one in-place row
+      // re-render instead of one per marked row.
+      // Flip the field IN PLACE: the row key is the id only, so rows read
+      // state through the live array (articleById) and re-render in place
+      // on the tick — replacing the element (the old withReadState) changed
+      // the row key and made LazyForEach destroy/rebuild the rows still
+      // rendering behind the immersive frosted bar (导航栏背景闪一下).
+      article.isRead = true;
+      readStatusStore.markRead(article.id, false, true, article.feedId, this.currentGroupId, true);
+      markedCount++;
     }
     if (markedCount > 0) {
       readStatusStore.notifyChanged();
     }
-    this.lastMarkedIndex = start;
     if (markedCount > 0) {
       Logger.info(`Marked ${markedCount} articles read on scroll`);
     }
-  }
-
-  /** Create a fresh instance so ForEach detects the change (ArkTS has no object spread). */
-  private static withReadState(article: Article, isRead: boolean): Article {
-    return {
-      id: article.id,
-      feedId: article.feedId,
-      feedTitle: article.feedTitle,
-      title: article.title,
-      author: article.author,
-      link: article.link,
-      summary: article.summary,
-      content: article.content,
-      fullContent: article.fullContent,
-      imageUrl: article.imageUrl,
-      publishedAt: article.publishedAt,
-      isRead: isRead,
-      isStarred: article.isStarred,
-    };
-  }
-
-  private static withStarredState(article: Article, isStarred: boolean): Article {
-    return {
-      id: article.id,
-      feedId: article.feedId,
-      feedTitle: article.feedTitle,
-      title: article.title,
-      author: article.author,
-      link: article.link,
-      summary: article.summary,
-      content: article.content,
-      fullContent: article.fullContent,
-      imageUrl: article.imageUrl,
-      publishedAt: article.publishedAt,
-      isRead: article.isRead,
-      isStarred: isStarred,
-    };
   }
 
   /** Optimistic UI update: change rows first, persist in the background. */
@@ -1059,26 +1163,42 @@ export struct ArticleListView {
     }
     // Set lookup keeps this O(rows) instead of O(rows × ids) on big selections.
     const targets: Set<string> = new Set<string>(ids);
-    const next: Article[] = [];
-    for (const article of this.articles) {
-      next.push(targets.has(article.id)
-        ? ArticleListView.withReadState(article, read) : article);
+    let changed: boolean = false;
+    // Flip the matching elements' fields IN PLACE (rows read state through
+    // the live array — id-only row key) and wake reused nodes with rowsTick.
+    // Rebuilding the array and calling setArticles() fired onDataReloaded,
+    // i.e. one tap re-keyed/re-anchored the whole list.
+    for (let i: number = 0; i < this.articles.length; i++) {
+      const article: Article = this.articles[i];
+      if (!targets.has(article.id) || article.isRead === read) {
+        continue;
+      }
+      article.isRead = read;
+      changed = true;
     }
-    this.setArticles(next);
+    if (changed) {
+      bumpTick('rowsTick');
+    }
   }
 
   private setLocalStarred(id: string, starred: boolean): void {
-    const next: Article[] = [];
-    for (const article of this.articles) {
-      next.push(article.id === id
-        ? ArticleListView.withStarredState(article, starred) : article);
+    let changed: boolean = false;
+    for (let i: number = 0; i < this.articles.length; i++) {
+      const article: Article = this.articles[i];
+      if (article.id !== id || article.isStarred === starred) {
+        continue;
+      }
+      article.isStarred = starred;
+      changed = true;
     }
-    this.setArticles(next);
+    if (changed) {
+      bumpTick('rowsTick');
+    }
   }
 
   private async load(
     resetPaging: boolean = true, fromSync: boolean = false, snapToTop: boolean = true,
-    prefetchedLists?: [Feed[], FeedGroup[]]
+    prefetchedLists?: [Feed[], FeedGroup[]], rowsOnly: boolean = false
   ): Promise<boolean> {
     if (this.disposed) {
       return false;
@@ -1104,22 +1224,30 @@ export struct ArticleListView {
     // still reject load(); on the empty-account path the narrowed promises
     // resolve to [] and are simply discarded. Callers that already read the
     // lists (account switch) pass them in instead of re-querying.
-    const feedsPromise: Promise<Feed[]> = prefetchedLists !== undefined
-      ? Promise.resolve(prefetchedLists[0])
-      : rssRepository.listFeeds().catch((error: Error): Feed[] => {
-        if (error.message === '没有可用账号') {
-          return [];
-        }
-        throw error;
-      });
-    const groupsPromise: Promise<FeedGroup[]> = prefetchedLists !== undefined
-      ? Promise.resolve(prefetchedLists[1])
-      : rssRepository.listGroups().catch((error: Error): FeedGroup[] => {
-        if (error.message === '没有可用账号') {
-          return [];
-        }
-        throw error;
-      });
+    // rowsOnly (sync-batch reloads) skips feeds/groups: a sync never renames a
+    // feed or changes its group, and listFeeds/listGroups are the two most
+    // expensive queries (whole-table aggregate + per-group correlated
+    // subquery). Drawer badges are refreshed on the throttled feedDataTick.
+    const feedsPromise: Promise<Feed[]> = rowsOnly
+      ? Promise.resolve<Feed[]>([])
+      : (prefetchedLists !== undefined
+        ? Promise.resolve(prefetchedLists[0])
+        : rssRepository.listFeeds().catch((error: Error): Feed[] => {
+          if (error.message === '没有可用账号') {
+            return [];
+          }
+          throw error;
+        }));
+    const groupsPromise: Promise<FeedGroup[]> = rowsOnly
+      ? Promise.resolve<FeedGroup[]>([])
+      : (prefetchedLists !== undefined
+        ? Promise.resolve(prefetchedLists[1])
+        : rssRepository.listGroups().catch((error: Error): FeedGroup[] => {
+          if (error.message === '没有可用账号') {
+            return [];
+          }
+          throw error;
+        }));
     // 首装不再自动创建账号：没有账号时直接呈现空列表，避免 activeAccount()
     // 抛出「没有可用账号」，此时引导页正在让用户添加远程账号。用已缓存的
     // activeAccountId 判空（ensureDefault 之后即权威），省掉每次 load 的一次
@@ -1155,21 +1283,24 @@ export struct ArticleListView {
       this.beginContextSwitch();
     }
     // Feeds and groups are independent account-scoped reads; fetch them in one
-    // round so the first paint is not delayed by two serial DB queries.
-    const lists: [Feed[], FeedGroup[]] = await Promise.all([feedsPromise, groupsPromise]);
-    const allFeeds: Feed[] = lists[0];
-    const allGroups: FeedGroup[] = lists[1];
-    if (this.paging.isStale(seq, this.paging.getPageSeq(), this.paging.getOrderKey())) return false;
-    // Update the drawer sources even when the lists were prefetched (account
-    // switch): applyFeedFilter() alone keeps the PREVIOUS account's iconFeeds/
-    // allGroups, leaving the drawer's feed/group list empty under the new
-    // account (only the banner count showed).
-    this.iconFeeds = allFeeds;
-    this.rebuildIconMap();
-    if (seq !== this.paging.getLoadSeq()) return false;
-    this.allGroups = allGroups;
-    this.applyFeedFilter();
-    FeedIcon.prefetch(this.getUIContext().getHostContext() as common.Context, this.feeds);
+    // round so the first paint is not delayed by two serial DB queries. A
+    // rows-only reload keeps the drawer sources from the previous full load.
+    if (!rowsOnly) {
+      const lists: [Feed[], FeedGroup[]] = await Promise.all([feedsPromise, groupsPromise]);
+      const allFeeds: Feed[] = lists[0];
+      const allGroups: FeedGroup[] = lists[1];
+      if (this.paging.isStale(seq, this.paging.getPageSeq(), this.paging.getOrderKey())) return false;
+      // Update the drawer sources even when the lists were prefetched (account
+      // switch): applyFeedFilter() alone keeps the PREVIOUS account's iconFeeds/
+      // allGroups, leaving the drawer's feed/group list empty under the new
+      // account (only the banner count showed).
+      this.iconFeeds = allFeeds;
+      this.rebuildIconMap();
+      if (seq !== this.paging.getLoadSeq()) return false;
+      this.allGroups = allGroups;
+      this.applyFeedFilter();
+      FeedIcon.prefetch(this.getUIContext().getHostContext() as common.Context, this.feeds);
+    }
     const articles: Article[] = await rssRepository.listArticles(
       this.currentFeedId, this.currentFilter, this.paging.getDisplayLimit(),
       this.currentGroupId, this.sortAscending(), this.searchText, true
@@ -1191,7 +1322,6 @@ export struct ArticleListView {
     // list stuck at firstPageSize when the final reload ran with isSyncing
     // still true, and behaved differently for background syncs.
     this.scheduleExpand(seq);
-    this.lastMarkedIndex = 0;
     if (seq !== this.paging.getLoadSeq()) return false;
     // Derive counts from DB + local diff (refreshCounts does both queries).
     await this.refreshCounts();
@@ -1224,7 +1354,6 @@ export struct ArticleListView {
     readStatusStore.applyTo(articles);
     this.setArticles(articles);
     this.paging.updateHasMore(articles.length, this.paging.getDisplayLimit());
-    this.lastMarkedIndex = 0;
     this.finishSlide();
     this.finishContextSwitch();
     fullContentPrefetcher.ensureWindow(this.articles, this.firstVisibleIndex, this.visibleCount);
@@ -1290,6 +1419,8 @@ export struct ArticleListView {
       for (let i: number = this.articles.length; i < merged.articles.length; i++) {
         this.articles.push(merged.articles[i]);
       }
+      this.articleIdCache = undefined;
+      this.articleMap = undefined;
       this.dataSource.notifyAppended(addedCount);
     }
     // addedCount === 0: mergeAppend returned this.articles unchanged — no
@@ -1482,6 +1613,31 @@ export struct ArticleListView {
     }
   }
 
+  /** Visible-list id snapshot for prev/next, cached per load (the same ids are
+   *  rebuilt as a fresh array on every row tap otherwise). */
+  private articleIdsSnapshot(): string[] {
+    if (this.articleIdCache === undefined) {
+      this.articleIdCache = this.articles.map((item: Article): string => item.id);
+    }
+    return this.articleIdCache;
+  }
+
+  /** Live-element lookup by id for row rendering and row interactions. The
+   *  row key is the id only (RowIdentity), so a reused row node's captured
+   *  data is frozen at node-build time; every read of mutable state (read /
+   *  star / icon) must go through the live array instead. In-place mutations
+   *  keep the map valid; replaces and appends invalidate it. */
+  private articleById(id: string): Article | undefined {
+    if (this.articleMap === undefined) {
+      const map: Map<string, Article> = new Map<string, Article>();
+      for (const article of this.articles) {
+        map.set(article.id, article);
+      }
+      this.articleMap = map;
+    }
+    return this.articleMap.get(id);
+  }
+
   private open(article: Article): void {
     // A long press that opens the menu can still be followed by a click event.
     if (this.showArticleMenu) {
@@ -1495,7 +1651,7 @@ export struct ArticleListView {
       filter: this.currentFilter,
       searchText: this.searchText,
     };
-    const listIds: string[] = this.articles.map((item: Article): string => item.id);
+    const listIds: string[] = this.articleIdsSnapshot();
     if (this.splitVisible()) {
       // Split view: show the reader inside the article column only, leaving
       // the subscription pane on the left untouched.
@@ -1568,18 +1724,26 @@ export struct ArticleListView {
 
   /** Optimistically toggle read state for one row (shared by swipe + menu). */
   private toggleRead(article: Article): void {
-    const read: boolean = !article.isRead;
+    // Capture the baseline BEFORE setLocalRead: it flips the field IN PLACE,
+    // so reading article.isRead afterwards yields the NEW value and the store
+    // would see target === baseline, drop the diff and never persist/push
+    // (the swipe-toggle regression: UI flips, DB and server never hear).
+    const wasRead: boolean = article.isRead;
+    const read: boolean = !wasRead;
     // Immediate local row update for instant UI; markRead publishes a tick that
     // re-derives counts and re-projects all rows (no explicit refreshCounts).
     this.setLocalRead([article.id], read);
-    readStatusStore.markRead(article.id, !read, !article.isRead, article.feedId, this.currentGroupId);
+    readStatusStore.markRead(article.id, !read, !wasRead, article.feedId, this.currentGroupId);
   }
 
   /** Optimistically toggle starred state for one row (shared by swipe + menu). */
   private toggleStar(article: Article): void {
-    const starred: boolean = !article.isStarred;
+    // Same baseline rule as toggleRead: setLocalStarred flips isStarred in
+    // place, so the previous value must be captured first.
+    const wasStarred: boolean = article.isStarred;
+    const starred: boolean = !wasStarred;
     this.setLocalStarred(article.id, starred);
-    readStatusStore.markStarred(article.id, starred, article.isStarred, article.feedId);
+    readStatusStore.markStarred(article.id, starred, wasStarred, article.feedId);
   }
 
   /** Mark-as-read time-window options (Android MarkAsReadBar): the newest N
@@ -1624,18 +1788,19 @@ export struct ArticleListView {
 
   /** Icon-only action button shown by a swipe. A fixed-size container with a
    *  centred icon avoids the icon being squeezed by padding (ArkUI width/height
-   *  includes padding), which otherwise shows only a small gray circle. */
+   *  includes padding), which otherwise shows only a small gray circle.
+   *  Takes the article ID, not the element: a reused node's swipe closure can
+   *  hold an element object from before a reload (same id, new object), so the
+   *  state must be resolved live at render/tap time. */
   @Builder
-  swipeActionButton(article: Article, action: number): void {
+  swipeActionButton(articleId: string, action: number): void {
     if (action === SWIPE_TOGGLE_READ || action === SWIPE_TOGGLE_STARRED) {
       Row() {
         // Icons show the ACTION (what a tap will do), consistent with the
         // long-press menu and the reader menu: a filled star means "collect",
         // an outline star means "uncollect"; a check means "mark read", a ring
         // means "mark unread".
-        Image(action === SWIPE_TOGGLE_READ
-          ? (article.isRead ? $r('app.media.ic_filter_unread') : $r('app.media.ic_mark_read'))
-          : (article.isStarred ? $r('app.media.ic_star_outline') : $r('app.media.ic_filter_star')))
+        Image(this.swipeActionIcon(articleId, action))
           .width(22)
           .height(22)
           // Android uses a soft tertiaryContainer background with a tertiary
@@ -1650,13 +1815,32 @@ export struct ArticleListView {
       .backgroundColor(themeSelectedBgColor(this.themeIndex, this.darkMode))
       .borderRadius(26)
       .onClick(() => {
+        const live: Article | undefined = this.articleById(articleId);
+        if (live === undefined) {
+          return;
+        }
         if (action === SWIPE_TOGGLE_READ) {
-          this.toggleRead(article);
+          this.toggleRead(live);
         } else {
-          this.toggleStar(article);
+          this.toggleStar(live);
         }
       })
     }
+  }
+
+  /** Icon for a swipe action button, resolved from the live list state. */
+  private swipeActionIcon(articleId: string, action: number): Resource {
+    const live: Article | undefined = this.articleById(articleId);
+    // The id is gone from the live list only on a stale node about to be
+    // recycled; any icon keeps the button measureable until then.
+    const isRead: boolean = live !== undefined ? live.isRead : false;
+    const isStarred: boolean = live !== undefined ? live.isStarred : false;
+    // Icons show the ACTION (what a tap will do): a check means "mark read",
+    // a ring "mark unread"; an outline star "collect", a filled one "uncollect".
+    if (action === SWIPE_TOGGLE_READ) {
+      return isRead ? $r('app.media.ic_filter_unread') : $r('app.media.ic_mark_read');
+    }
+    return isStarred ? $r('app.media.ic_star_outline') : $r('app.media.ic_filter_star');
   }
 
   @Builder
@@ -1664,11 +1848,19 @@ export struct ArticleListView {
     // Reuses the same row layout as the Settings > Article List preview.
     ArticleRowView({
       article: article,
-      feedIconSrc: this.iconForFeed(article.feedId),
+      // Rows read read/star state and icons through these live lookups: the
+      // row key is the id only (RowIdentity), so a reused node's @Prop copy
+      // never re-syncs and must not be the source of mutable display state.
+      liveArticleFor: (id: string): Article | undefined => this.articleById(id),
+      iconSrcFor: (feedId: string): string => this.iconForFeed(feedId),
       onLongPress: () => {
+        // Resolve the live element: the captured `article` is the live array
+        // element while the row is fresh, but a reused node can still hold an
+        // element object from before a reload (same id, new object).
+        const live: Article | undefined = this.articleById(article.id);
         this.menuArticleId = article.id;
-        this.menuArticleRead = article.isRead;
-        this.menuArticleStarred = article.isStarred;
+        this.menuArticleRead = live !== undefined ? live.isRead : article.isRead;
+        this.menuArticleStarred = live !== undefined ? live.isStarred : article.isStarred;
         this.setArticleMenuVisible(true);
       },
     })
@@ -1832,7 +2024,6 @@ export struct ArticleListView {
     readStatusStore.applyTo(articles);
     this.setArticles(articles);
     this.paging.updateHasMore(articles.length, this.paging.getDisplayLimit());
-    this.lastMarkedIndex = 0;
     this.finishSlide();
     this.finishContextSwitch();
     fullContentPrefetcher.ensureWindow(this.articles, this.firstVisibleIndex, this.visibleCount);
@@ -2034,7 +2225,9 @@ export struct ArticleListView {
     this.contextSeq++;
     this.suppressScrollMark = true;
     this.awaitingTopConfirm = true;
-    this.lastMarkedIndex = 0;
+    // The pre-switch scroll (including any cancelled fling) does not count
+    // as scrolling against the incoming rows.
+    this.userScrolledSinceLayout = false;
   }
 
   /** Settle a replaced list and release the marking guard. When snapToTop is
@@ -2068,10 +2261,13 @@ export struct ArticleListView {
         } catch (error) {
           // ignore
         }
-        // Force-release even if no onScrollIndex fired (e.g. empty list).
+        // Force-release even if no onScrollIndex fired (e.g. empty list):
+        // also accept the generation so the generation guard does not keep
+        // scroll marking blocked forever (an accepted index of 0 sweeps
+        // nothing, and the next genuine onScrollIndex re-accepts anyway).
         this.firstVisibleIndex = 0;
+        this.firstVisibleGen = this.layoutGen;
       }
-      this.lastMarkedIndex = this.firstVisibleIndex;
       this.awaitingTopConfirm = false;
       this.suppressScrollMark = false;
     }, 150);
@@ -2191,15 +2387,18 @@ export struct ArticleListView {
                 .onClick(() => this.open(article))
                 .swipeAction({
                   start: this.swipeStartAction === SWIPE_NONE ? undefined : {
-                    builder: () => { this.swipeActionButton(article, this.swipeStartAction); },
+                    builder: () => { this.swipeActionButton(article.id, this.swipeStartAction); },
                   },
                   end: this.swipeEndAction === SWIPE_NONE ? undefined : {
-                    builder: () => { this.swipeActionButton(article, this.swipeEndAction); },
+                    builder: () => { this.swipeActionButton(article.id, this.swipeEndAction); },
                   },
                 })
-              // Stable identity that includes display state: this ArkUI build
-              // does not refresh a reused node's @Prop, so an id-only key makes
-              // optimistic marks appear ineffective. Enforced by RowIdentity tests.
+              // Id-only identity (RowIdentity): read/star/icon display state
+              // lives outside the key and re-renders rows IN PLACE through
+              // live lookups + in-row ticks, so a mark never rebuilds a node.
+              // (A state-bearing key made LazyForEach destroy/rebuild the rows
+              // still rendering behind the immersive frosted bar — the 导航栏
+              // background flash on scroll mark / finger release.)
               }, (article: Article) => articleRowKey(article))
 
               if (this.isRoot) {
@@ -2214,7 +2413,7 @@ export struct ArticleListView {
             .width('100%')
             .height('100%')
             .translate({ y: this.curOffset })
-            .cachedCount(5, true)
+            .cachedCount(8, true)
             .clip(false)
             .divider({ strokeWidth: 1, color: themeDividerColor(this.themeIndex, this.darkMode) })
             .onReachEnd(() => { this.loadMore(); })
@@ -2229,7 +2428,7 @@ export struct ArticleListView {
                     // Snap confirmed: the visible list is genuinely at the top.
                     this.firstVisibleIndex = 0;
                     this.visibleCount = end >= start ? end - start + 1 : 0;
-                    this.lastMarkedIndex = 0;
+                    this.firstVisibleGen = this.layoutGen;
                     this.awaitingTopConfirm = false;
                     this.suppressScrollMark = false;
                   }
@@ -2240,12 +2439,14 @@ export struct ArticleListView {
                   // suppress marking until the safety net releases the guard.
                   this.firstVisibleIndex = start;
                   this.visibleCount = end >= start ? end - start + 1 : 0;
+                  this.firstVisibleGen = this.layoutGen;
                 }
                 return;
               }
 
               this.firstVisibleIndex = start;
               this.visibleCount = end >= start ? end - start + 1 : 0;
+              this.firstVisibleGen = this.layoutGen;
               // Deferred reveal from toggleSearch: the list is now at the top,
               // so inserting the search bar cannot trigger the auto-hide below.
               if (start === 0 && this.pendingShowSearch) {
@@ -2268,15 +2469,27 @@ export struct ArticleListView {
             // below run once on Idle instead of on every scroll frame.
             .onDidScroll((offset: number, scrollState: ScrollState) => {
               this.scrollOffset = offset;
+              this.scrollState = scrollState;
+              if (scrollState !== ScrollState.Idle) {
+                // Genuine user scrolling against the current layout: arm the
+                // sweep (see userScrolledSinceLayout).
+                this.userScrolledSinceLayout = true;
+              }
               if (scrollState === ScrollState.Idle) {
                 // Mark everything scrolled past in one pass when scrolling
                 // stops (single readStatusTick -> one LazyForEach reload).
-                // lastMarkedIndex guards against a stale large jump being
-                // mistaken for genuine scrolling.
+                // The generation guard keeps a stale jump (from a replaced
+                // list) from being mistaken for genuine scrolling.
                 this.markScrolledArticles(this.firstVisibleIndex);
                 // Scrolling settled: now fill the full-content window for the
                 // rows the user is likely to tap next.
                 fullContentPrefetcher.ensureWindow(this.articles, this.firstVisibleIndex, this.visibleCount);
+                // A sync reload deferred during the drag/fling can run now.
+                if (this.syncReloadRetryTimer !== -1) {
+                  clearTimeout(this.syncReloadRetryTimer);
+                  this.syncReloadRetryTimer = -1;
+                  this.reloadSyncList();
+                }
               }
             })
             }
@@ -2432,6 +2645,17 @@ export struct ArticleListView {
           // Keep the floating capsule inside the article column in split mode
           // (same width rule as the column itself); portrait keeps full width.
           .width(this.splitVisible() ? this.windowWidthVp - this.splitWidth : '100%')
+          // Transparent must sit on THIS node — the Stack's direct child and
+          // therefore the TOPMOST node of the bottom band. Hit-test blocking
+          // happens at the topmost overlapping node (ts-appendix-enums): the
+          // custom-component wrapper defaults to HitTestMode.Default, which
+          // blocks the list sibling across the whole 144vp band — clicks on
+          // rows near the capsule were dead even though HdsTabs itself is
+          // Transparent (its setting cannot unblock past the wrapper).
+          // With the wrapper Transparent the band's empty area falls through
+          // to the rows; capsule taps still win the gesture arena over the
+          // row behind (topmost chain claims the tap, faqs-arkui-component-1).
+          .hitTestBehavior(HitTestMode.Transparent)
           // The floating filter capsule belongs to the pushed article page.
       .translate({ x: this.pageOffsetX() })
       }
@@ -2585,14 +2809,18 @@ export struct ArticleListView {
     // The destination itself extends edge-to-edge under the transparent
     // system bars (explicit, not relying on defaults).
     .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
-    // Returning from the reader or accounts page: load() already refreshes
-    // feeds, groups and counts; repeating them here issued duplicate queries.
-    // resetPaging=false: keep the user's paging depth (displayLimit) so a list
-    // scrolled past the first page does not collapse back and re-expand; the
-    // rows themselves are still re-queried to pick up read/star changes.
+    // Returning from the reader / accounts page. The first onShown right after
+    // aboutToAppear would duplicate that initial load, so skip it. Later shows
+    // only need the article rows re-queried (to pick up read/star changes);
+    // feeds, groups and count baselines are already maintained by the store
+    // ticks and the account-switch path, so a full load here was two extra
+    // expensive queries on every back navigation.
     .onShown(async () => {
-      await this.loadAccount();
-      await this.load(false, this.isSyncing, false);
+      if (!this.hasBeenShown) {
+        this.hasBeenShown = true;
+        return;
+      }
+      await this.load(false, this.isSyncing, false, undefined, true);
     })
   }
 }

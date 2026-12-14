@@ -16,14 +16,29 @@ import {
 @Component
 export struct ArticleRowView {
   @Prop article: Article;
-  // Resolved feed-icon src; empty falls back to app_icon (matches real list).
-  @Prop feedIconSrc: string = '';
+  // Live-array lookup by id. The row key is the id only (RowIdentity), so a
+  // reused node's @Prop copy is frozen at the state of the last node build;
+  // read/star display must therefore read the LIVE array element instead.
+  // Undefined (id no longer in the live list: slide snapshot, preview) falls
+  // back to the @Prop copy.
+  liveArticleFor: (id: string) => Article | undefined = (id: string) => undefined;
+  // Live feed-icon src; empty falls back to app_icon (matches real list).
+  iconSrcFor: (feedId: string) => string = (feedId: string) => '';
   // Preview passes a fixed date label; the real list formats publishedAt.
   @Prop dateTextOverride: string = '';
   // Preview uses a placeholder thumbnail instead of article.imageUrl.
   @Prop preview: boolean = false;
   // Optional; when set, the row reacts to long press (real list only).
   onLongPress: () => void = () => {};
+
+  // In-place re-render ticks: read/star changes (readStatusTick, bumped by
+  // ReadStatusStore.publish), row reloads (rowsTick, bumped by setArticles)
+  // and feed-icon resolution (feedIconTick, bumped by FeedIconCache) all
+  // re-render the row node in place — no LazyForEach key change, so the node
+  // behind the immersive frosted bar is never destroyed and rebuilt.
+  @StorageProp('readStatusTick') readStatusTick: number = 0;
+  @StorageProp('rowsTick') rowsTick: number = 0;
+  @StorageProp('feedIconTick') feedIconTick: number = 0;
 
   // Read-only in the row; @StorageProp avoids a write-back notification.
   @StorageProp('darkMode') darkMode: boolean = false;
@@ -60,8 +75,99 @@ export struct ArticleRowView {
   // network source makes ArkUI download it synchronously on the main thread
   // during list layout, which freezes the app when the server is slow or
   // unreachable (APP_INPUT_BLOCK). Only local file/data sources may sync-load.
-  private isRemoteIconSrc(): boolean {
-    return this.feedIconSrc.startsWith('http://') || this.feedIconSrc.startsWith('https://');
+  private isRemoteIconSrc(src: string): boolean {
+    return src.startsWith('http://') || src.startsWith('https://');
+  }
+
+  private live(): Article | undefined {
+    return this.liveArticleFor(this.article.id);
+  }
+
+  /** Read state from the live array element; the @Prop copy is only a fallback
+   *  (id not in the live list: slide snapshot / preview). */
+  private isReadNow(): boolean {
+    // Dependency anchor: ArkUI's minimal update only refreshes bindings that
+    // READ the changed state variable during the previous render (收集依赖 —
+    // arkts-state-management-introduce). Read state is a plain field no
+    // observed variable tracks, so the tick reads here register every binding
+    // that displays read state for re-evaluation on each mark/reload tick.
+    // Without them the tick bumped nothing dirty and the rows never
+    // re-rendered (滚动标记已读视觉完全失效). The guard is never true; it
+    // keeps the reads inside the binding's evaluation path.
+    if (this.readStatusTick + this.rowsTick < 0) {
+      return false;
+    }
+    const current: Article | undefined = this.live();
+    return current !== undefined ? current.isRead : this.article.isRead;
+  }
+
+  private isStarredNow(): boolean {
+    // Same dependency anchor as isReadNow(): star flips bump readStatusTick
+    // (store publish) and rowsTick (setLocalStarred), so both must be read
+    // during binding evaluation for the star row/visibility to refresh.
+    if (this.readStatusTick + this.rowsTick < 0) {
+      return false;
+    }
+    const current: Article | undefined = this.live();
+    return current !== undefined ? current.isStarred : this.article.isStarred;
+  }
+
+  private iconSrcNow(): string {
+    // Same dependency anchor: icon resolution bumps feedIconTick, reloads
+    // bump rowsTick.
+    if (this.feedIconTick + this.rowsTick < 0) {
+      return '';
+    }
+    return this.iconSrcFor(this.article.feedId);
+  }
+
+  // ---- Live content fields (@Prop fallback) ----
+  // Content (title/summary/feedTitle/date/image) changes only through a
+  // reload (setArticles bumps rowsTick: sync INSERT OR REPLACE, feedTitle
+  // backfill), so each accessor anchors on rowsTick: the text bindings
+  // re-evaluate on every reload and a reused same-id node never keeps stale
+  // text until it scrolls out and recycles. The live element wins when the
+  // id is still in the list; otherwise (slide snapshot / preview) the @Prop
+  // copy is the source.
+
+  private titleNow(): string {
+    if (this.rowsTick < 0) {
+      return '';
+    }
+    const current: Article | undefined = this.live();
+    return current !== undefined ? current.title : this.article.title;
+  }
+
+  private summaryNow(): string {
+    if (this.rowsTick < 0) {
+      return '';
+    }
+    const current: Article | undefined = this.live();
+    return current !== undefined ? current.summary : this.article.summary;
+  }
+
+  private feedTitleNow(): string {
+    if (this.rowsTick < 0) {
+      return '';
+    }
+    const current: Article | undefined = this.live();
+    return current !== undefined ? current.feedTitle : this.article.feedTitle;
+  }
+
+  private imageUrlNow(): string {
+    if (this.rowsTick < 0) {
+      return '';
+    }
+    const current: Article | undefined = this.live();
+    return current !== undefined ? current.imageUrl : this.article.imageUrl;
+  }
+
+  private publishedAtNow(): number {
+    if (this.rowsTick < 0) {
+      return 0;
+    }
+    const current: Article | undefined = this.live();
+    return current !== undefined ? current.publishedAt : this.article.publishedAt;
   }
 
   private formatDate(timestamp: number): string {
@@ -81,7 +187,7 @@ export struct ArticleRowView {
 
   private dateText(): string {
     return this.dateTextOverride.length > 0
-      ? this.dateTextOverride : this.formatDate(this.article.publishedAt);
+      ? this.dateTextOverride : this.formatDate(this.publishedAtNow());
   }
 
   build() {
@@ -89,17 +195,17 @@ export struct ArticleRowView {
       // Content row: text block + optional thumbnail (only this row is squeezed).
       Row() {
         Column() {
-          Text(this.article.title).fontFamily(this.listFont())
+          Text(this.titleNow()).fontFamily(this.listFont())
             .fontSize(this.articleTitleFontSize * this.fontScale)
-            .fontWeight(this.article.isRead ? FontWeight.Normal : FontWeight.Medium)
-            .fontColor(this.article.isRead ? this.readColor() : this.textColor())
+            .fontWeight(this.isReadNow() ? FontWeight.Normal : FontWeight.Medium)
+            .fontColor(this.isReadNow() ? this.readColor() : this.textColor())
             .maxLines(2)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
           // Summary length follows the "摘要长度" setting.
-          if (this.articleDescLength !== DESC_NONE && this.article.summary.length > 0) {
-            Text(this.article.summary).fontFamily(this.listFont())
+          if (this.articleDescLength !== DESC_NONE && this.summaryNow().length > 0) {
+            Text(this.summaryNow()).fontFamily(this.listFont())
               .fontSize(this.articleSummaryFontSize * this.fontScale)
-              .fontColor(this.article.isRead ? this.readColor() : this.secondaryColor())
+              .fontColor(this.isReadNow() ? this.readColor() : this.secondaryColor())
               .maxLines(this.articleDescLength === DESC_LONG ? 3 : 2)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
               .margin({ top: 6 * this.fontScale })
@@ -116,8 +222,8 @@ export struct ArticleRowView {
               .width(64).height(64).borderRadius(6)
               .objectFit(ImageFit.Cover).margin({ left: 10 })
               .syncLoad(true)
-          } else if (this.article.imageUrl.length > 0) {
-            Image(this.article.imageUrl)
+          } else if (this.imageUrlNow().length > 0) {
+            Image(this.imageUrlNow())
               .width(64).height(64).borderRadius(6)
               .objectFit(ImageFit.Cover).margin({ left: 10 })
               .syncLoad(false)
@@ -129,10 +235,10 @@ export struct ArticleRowView {
       // Full-width meta row so the date right-aligns with/without a thumbnail.
       Row() {
         if (this.showFeedIcon) {
-          if (this.feedIconSrc.length > 0) {
-            Image(this.feedIconSrc)
+          if (this.iconSrcNow().length > 0) {
+            Image(this.iconSrcNow())
               .width(14).height(14).borderRadius(3)
-              .syncLoad(!this.isRemoteIconSrc())
+              .syncLoad(!this.isRemoteIconSrc(this.iconSrcNow()))
               .margin({ right: 4 })
           } else {
             Image($r('app.media.app_icon'))
@@ -140,22 +246,22 @@ export struct ArticleRowView {
           }
         }
         if (this.showFeedName) {
-          Text(this.article.feedTitle).fontFamily(this.listFont())
+          Text(this.feedTitleNow()).fontFamily(this.listFont())
             .fontSize(this.articleMetaFontSize * this.fontScale)
-            .fontColor(this.article.isRead ? this.readColor() : this.secondaryColor())
+            .fontColor(this.isReadNow() ? this.readColor() : this.secondaryColor())
             .layoutWeight(1)
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
         } else {
           Blank()
         }
-        if (this.article.isStarred) {
+        if (this.isStarredNow()) {
           Text('★').fontFamily(this.appFont()).fontSize(this.fs(12)).fontColor(this.starColor())
             .margin({ right: 6 })
         }
         Text(this.dateText()).fontFamily(this.listFont())
           .fontSize(this.articleMetaFontSize * this.fontScale)
-          .fontColor(this.article.isRead ? this.readColor() : this.secondaryColor())
+          .fontColor(this.isReadNow() ? this.readColor() : this.secondaryColor())
       }
       .width('100%')
       .margin({ top: 6 * this.fontScale })

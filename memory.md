@@ -22,7 +22,7 @@
 可单测、无平台依赖的纯函数：
 - `model/AccountSelection.ets` —— `remapSelectionToAccount()`（feed 按规范化 URL→标题→路径后缀匹配，group 按名称，找不到回「全部」）、`normalizeIdentity()`（全角→半角/去空白/小写/去尾斜杠）、`neighborIdsFromList()`（可见列表 index±1，对齐 Android `itemSnapshotList`）。
 - `model/FeedDisplay.ets` —— `normalizeFeedText()`：只把 URL 形态的全角分隔符转半角，中文标题保留标点。
-- `model/RowIdentity.ets` —— `articleRowKey = ${id}-${isRead}-${isStarred}`（ArkUI 对 key 不变的复用节点不刷新 `@Prop`）。
+- `model/RowIdentity.ets` —— `articleRowKey = article.id`（**纯 id**）。key 变化 = LazyForEach 销毁重建节点：state 进 key 会让滚动标记重建磨砂栏后仍渲染的行，栏采样重建帧导致导航栏背景闪（关滚动标记即不闪）。已读/星标/图标视觉走**行内原地重渲染**：`ArticleRowView` 订阅 `readStatusTick`/`rowsTick`/`feedIconTick` 三个 `@StorageProp`，经 `liveArticleFor`/`iconSrcFor` 回调读实时数组（ArkUI 对 key 不变的复用节点不刷新 `@Prop`，所以可变状态绝不能来自 `@Prop` 副本）。**关键：ArkUI 最小化更新只重估"渲染时读过变化状态变量"的绑定**（收集依赖，arkts-state-management-introduce）——`isReadNow`/`isStarredNow`/`iconSrcNow` 必须在方法体内**读 tick 作依赖锚点**，否则 tick bump 后行内绑定不重估（滚动标记已读视觉完全失效的回归）；**文本字段同理**：`titleNow`/`summaryNow`/`feedTitleNow`/`imageUrlNow`/`publishedAtNow` 各自读 `rowsTick` 锚点 + live 元素优先、`@Prop` 兜底，防同 id 复用节点的 title/summary/feedTitle/图/日期在 reload 后陈旧（同步 INSERT OR REPLACE、feedTitle 回填）。列表侧**原地改字段**（`article.isRead = true`，绝不换数组元素——换元素会断掉所有捕获旧对象的闭包）+ `articleById()` 惰性 id→活元素 Map（`setArticles`/`fetchAppend` 失效）。`setLocalRead/Starred` 与 `setArticles` 用 `bumpTick('rowsTick')` 唤醒复用行（revert 路径无 store 发布，必须显式 bump）。**原地翻转后传 store 的 baseline 必须是翻转前捕获的值**（`toggleRead`/`toggleStar` 的 `wasRead`/`wasStarred`，守卫强制）：翻转后再读 `article.isRead` 会把新值传给 `StatusDiffs`，target===baseline 直接丢 diff，滑动切换不落库不推服务端（UI 变、DB 不变的回归）。**@Watch 与行重渲染顺序无契约**：父组件 `@Watch` 与行自身 `@StorageProp` 重渲染的相对顺序无保证——`onFeedIconChanged` 重建 `iconSrcMap` 后、`onReadStatusChanged` 的 `applyTo`（活数组重投影）后都必须在**变更之后** `bumpTick('rowsTick')`；否则行的 tick 重渲染可能先执行、读到旧数据且该 tick 已消耗（图标：旧 map 且 `feedIconTick` 已耗尽；读状态：ReadingView 标记不在列表侧预翻转，行读到未投影数组且 `readStatusTick` 已耗尽，分屏/返回列表可见陈旧）。守卫检查 bump 在 applyTo 之后。
 - `model/MarkDirection.ets` —— `selectMarkDirectionIds()`：「以上/以下」按可见列表 index 选择，不用时间戳（同时间戳平局会漏行）。
 - `rss/EntryPublishedTime.ets` —— 数字 <1e11 当秒 ×1000；仅 >24h 的未来值截断（设备时钟偏差容错）。
 - `rss/RemoteStateResolver.ets` —— `resolveRemoteItemState()`（权威 ID 流优先，截断才回退 categories）、`selectContentFetchIds()`（只取未读+星标）、`reconcileRemoteStates()`（跳过 pending）。
@@ -56,18 +56,19 @@
 ### 乐观状态
 
 - `diffs`（本地未提交，唯一驱动计数与行）、`remoteReads`/`remoteStars`（DB 已提交但服务端失败，分开防重复扣）；`DEBOUNCE_MS=5000`、`MAX_ATTEMPTS=5`、退避 5s→60s；缓存 `read_status_diffs.txt` 只持久化 diffs。
-- `markRead`/`markStarred` 加入 `pendingStatusRegistry` 并 bump `readStatusTick`（单调），flush 后 bump `readStatusFlushedTick`；`flush()` 若正在 flush 则 await 同一 task（防对账读到旧视图）。
+- `markRead`/`markStarred` 加入 `pendingStatusRegistry` 并 bump `readStatusTick`（单调），flush 后 bump `readStatusFlushedTick`；`flush()` 若正在 flush 则 await 同一 task（防对账读到旧视图）。diff 真实变化时把 id 记入 store 的 `changedIds`，`drainChangedIds()` 供列表只通知受影响行（避免整表重算 row key）。
 - `clearAccount(accountId)` 用 `${accountId}$` 前缀（`dbId` 分隔符 `$`）。
 
 ---
 
 ## 4. UI 关键机制
 
-- `ArticleListView`：`load()` 受 `disposed`/`isSyncing` 与 `paging`（`beginLoad`/双 seq/`orderKey`）护栏；`onSyncFirstBatch` 停转圈、`onSyncRows` 逐批带锚点 reload、`feedDataTick` 只刷徽标、`onSyncFinished` 最终 reload；同步 reload 与上下文切换竞争时放弃本次 tick。滚动标记只在 unread + Idle + `start>lastMarkedIndex`，跳变 >30 行重锚不批量标已读。
-- `LazyForEach`/`ArticleDataSource`：追加用 `notifyAppended`、行级状态变用 `notifyKeysChanged`（key 镜像 diff），`onDataReloaded` 只出自 `replace()`（滚动热路径禁用，否则闪烁）；显式 `cachedCount(4)`。
+- `ArticleListView`：`load()` 受 `disposed`/`isSyncing` 与 `paging`（`beginLoad`/双 seq/`orderKey`）护栏；`onSyncFirstBatch` 停转圈、`onSyncRows` 300ms 合并计数 delta + 带锚点 reload、`feedDataTick` 只刷徽标、`onSyncFinished` 最终 reload；同步 reload 在 `ScrollState != Idle` 时推迟到滚动停稳，与上下文切换竞争时放弃本次 tick。同步批次用 `load(..., rowsOnly=true)` 跳过 feeds/groups 查询（同步不改这些）；返回列表的 `onShown` 首次跳过、之后仅 rowsOnly。显示类设置靠行内 `@StorageProp` 自刷，只有排序变化才 `load()`。滚动标记**对齐 Android**（FlowPage.kt）：只在 unread + Idle，每次停稳重扫视口上方全部未读（纯函数 `collectScrollMarkIndices`，跳过已读行，稳态翻转集合与游标方案相同），**无游标、无 mark-once**——游标会让手动标未读的行永远免于滚动标记（用户报告的偏差）；过期的视口下标由 `setArticles` 的 `layoutGen`/`firstVisibleGen` 代数守卫挡住（替换后锚点 id 不变才接受 `firstVisibleIndex`，否则等 List 重报，`markScrolledArticles` 开头 `firstVisibleGen !== layoutGen` 直接返回）。**sweep 还必须过 `userScrolledSinceLayout` 门**：全量重扫没有 `MAX_SCROLL_MARK_STEP` 重锚兜底，被取消的切换前惯性滚动延迟投递的 `onScrollIndex(大 start)` 会从 onScrollIndex 正常分支被接受（gen 守卫挡不住，守卫释放后 gen=layoutGen），一次 Idle 即把视口以上整片误标；该标志在 `onDidScroll` 的 Dragging/Inertial 帧置位、`setArticles`/`beginContextSwitch` 清零，`markScrolledArticles` 未置位直接返回——只挡"无用户滚动的 settle"（程序性滚动、迟到惯性事件），快速甩动照常标记，漏掉的 settle 在重扫语义下自愈（下次停稳重扫上方）。
+- `LazyForEach`/`ArticleDataSource`：追加用 `notifyAppended`、行级状态变用 `notifyKeysChanged`（key 镜像 diff），`onDataReloaded` 只出自 `replace()`（滚动热路径禁用，否则闪烁）；key 只含 id 后同 key 行靠行内 tick 重渲染，`notifyRowsChanged` 已删除（faqs-arkui-828：同 key 不重渲染，`notifyKeysChanged`/`notifyIdsChanged` 在 id-only key 下为 no-op，见 ArticleDataSource 头注释）；feed 图标下载完成靠 `feedIconTick` 行内刷新。单行乐观标记原地改元素、不再整表 replace；上/下篇 id 快照按加载缓存；显式 `cachedCount(8)`。
 - 上/下篇传 `ReadingParam.listIds` 快照 + `neighborIdsFromList`，不查 DB 全表邻居。
 - `ReadingView`：WebView 经 `ReaderBridgeHandler`（类，接口字面量 ArkTS 不接受）；`onInterceptRequest` 拦截 AVIF 虚拟 URL 与自定义字体 URL；`loadData` 带 `baseUrl=article.link` 提供 Referer；翻页等 `onPageReady`（1300ms 兜底）。
 - ArkUI 平台坑：key 不变时复用节点不刷新 `@Prop`；快照 List 留树（`Visibility.None`）避免 translate 绑定混淆；纯视觉覆盖层必须显式 `.hitTestBehavior(HitTestMode.None)`；`Image.syncLoad(true)` 禁用于网络 URL（APP_INPUT_BLOCK）；自定义组件需显式 100%×100%。
+- **触摸测试与自定义组件包装节点**：`HdsTabs` 在 `FilterBarView` 里只有 144vp 高，但作为**自定义组件**挂进 Stack 后，包装节点是 Stack 直接子节点 = 底部横带的**最上层节点**；其默认 `HitTestMode.Default` 让整个 144vp 带全宽阻塞下层 List（"hdstab 附近点击无效"的根因，胶囊外的行点不开），`HdsTabs` 自身的 `hitTestBehavior(HitTestMode.Transparent)` 救不了——阻塞由**最上层重叠节点**决定（ts-appendix-enums），必须在 `FilterBarView` **使用处**链 `.hitTestBehavior(HitTestMode.Transparent)`（ArticleListView，已加守卫）。胶囊内 tab 点击靠手势竞争裁决（faqs-arkui-component-1：并行链同类 onClick 最上层触发），不会误开背后文章。注意 `devecocli ui layout` 会**省略非交互容器节点**（包装节点、纯容器不出现在 dump 里），dump 看不到不代表不在触摸测试树；守卫检测的 smoke crash 检查会被设备上遗留的旧 jscrash 文件误报（模拟器无 root 删不掉，重跑即恢复），crash 归因先看文件时间戳与 versionCode。
 
 ---
 
