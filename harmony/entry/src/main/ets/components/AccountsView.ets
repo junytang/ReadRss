@@ -1,4 +1,6 @@
 import { HdsNavDestination } from '@kit.UIDesignKit';
+import { navDestinationTitleBar } from '../common/NavTitleBar';
+import { HeaderTitleRow } from './HeaderTitleRow';
 import { Account, accountTypeName } from '../account/AccountModels';
 import { accountRepository } from '../account/AccountRepository';
 import { goBack, openAccountEditor } from '../common/NavigationService';
@@ -100,42 +102,56 @@ export struct AccountsView {
     return uiFont(this.fontDataTick, this.systemFontFamily);
   }
 
+  /** Pushed-page header hosted by HdsNavDestination.titleBar so its buttons
+   *  get the system 沉浸光感 material (unavailable in the content area). */
+  @Builder
+  navTitleContent(): void {
+    HeaderTitleRow({
+      leadingIcon: $r('app.media.ic_back'),
+      headerTitle: '账号管理',
+      padTop: 14,
+      padBottom: 4,
+      showActions: false,
+      showAdd: true,
+      onAddClick: (): void => { openAccountEditor(''); },
+      onLeadingClick: (): void => { goBack(); },
+    })
+  }
+
+  /** 10vp strip below the title row: grows the system 56vp slot to the same
+   *  66vp as the root article list bar, so bar heights match across pages. */
+  @Builder
+  navTitleBottomSpacer(): void {
+    Column()
+      .width('100%')
+      .height(10)
+      // The bottom strip sits outside the title bar's background plate; paint
+      // it with the page background or a white 10vp block sweeps in with the
+      // destination transition.
+      .backgroundColor(themeBackgroundColor(this.themeIndex, this.darkMode))
+  }
+
+  /** Full-screen delete confirmation (bindContentCover) so the scrim covers
+   *  the HDS title bar/status bar, not just the content below it. */
+  @Builder
+  confirmCover(): void {
+    if (this.pendingDelete !== undefined) {
+      ConfirmDialogView({
+        title: '删除账号',
+        description: `确定删除「${this.pendingDelete.name}」吗？`,
+        confirmLabel: '删除',
+        onCancel: () => { this.dismissDelete(); },
+        onConfirm: () => { this.doDelete(); },
+        onScrimClick: () => { this.dismissDelete(); },
+      })
+        .width('100%')
+        .height('100%')
+    }
+  }
+
   build() {
     HdsNavDestination() {
       Column() {
-        Row() {
-          Button() {
-            Image($r('app.media.ic_back'))
-              .width(19)
-              .height(19)
-              .fillColor(this.primaryColor())
-          }
-          .type(ButtonType.Circle)
-          .width(38)
-          .height(38)
-          .backgroundColor(this.surfaceColor())
-          .margin({ right: 8 })
-          .onClick(() => goBack())
-          Text('账号管理').fontFamily(this.appFont())
-            .fontSize(this.fs(19))
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.textColor())
-          Blank()
-          // Same nav-bar icon button style/size used on the other pages.
-          Button() {
-            Image($r('app.media.ic_add'))
-              .width(19)
-              .height(19)
-              .fillColor(this.primaryColor())
-          }
-          .type(ButtonType.Circle)
-          .width(38)
-          .height(38)
-          .backgroundColor(this.surfaceColor())
-          .onClick(() => openAccountEditor(''))
-        }
-        .width('100%')
-        .padding({ left: 12, right: 16, top: this.topInset + 14, bottom: 20 })
 
         if (this.accounts.length === 0 && !this.isLoading) {
           Text('暂无账号').fontFamily(this.appFont()).fontSize(this.fs(15)).fontColor(this.secondaryColor())
@@ -212,6 +228,7 @@ export struct AccountsView {
           }
           .width('100%')
           .layoutWeight(1)
+          .padding({ top: 12 })
           .divider({ strokeWidth: 1, color: themeDividerColor(this.themeIndex, this.darkMode) })
         }
 
@@ -221,28 +238,33 @@ export struct AccountsView {
         //  .fontColor(this.secondaryColor())
         //  .padding(16)
 
-        if (this.pendingDelete) {
-          ConfirmDialogView({
-            title: '删除账号',
-            description: `确定删除「${this.pendingDelete.name}」吗？`,
-            confirmLabel: '删除',
-            onCancel: () => { this.dismissDelete(); },
-            onConfirm: () => { this.doDelete(); },
-            onScrimClick: () => { this.dismissDelete(); },
-          })
-            // Absolute like the old inline overlay: takes the layer out of the
-            // Column flow, otherwise its full-height Stack collapses the
-            // layoutWeight(1) list and pushes the footer hint to the top.
-            .width('100%')
-            .height('100%')
-            .position({ x: 0, y: 0 })
-        }
       }
       .width('100%')
       .height('100%')
       .backgroundColor(themeBackgroundColor(this.themeIndex, this.darkMode))
+      // Content-Stack host (not HdsNavDestination) so the title-bar material /
+      // back-button color does not cross-fade when the cover opens.
+      .bindContentCover(
+        this.pendingDelete !== undefined,
+        this.confirmCover(),
+        {
+          backgroundColor: Color.Transparent,
+          transition: TransitionEffect.OPACITY.animation({ duration: 220, curve: Curve.EaseInOut }),
+          onWillDismiss: (action: DismissContentCoverAction) => { this.dismissDelete(); },
+        }
+      )
     }
-    .hideTitleBar(true)
+    // Paint the whole destination (including the area behind the title
+    // bar) with the theme background: the push transition otherwise
+    // reveals the window's default white plate as it slides in.
+    .backgroundColor(themeBackgroundColor(this.themeIndex, this.darkMode))
+    .titleBar(navDestinationTitleBar(
+      themeBackgroundColor(this.themeIndex, this.darkMode),
+      themeTextColor(this.themeIndex, this.darkMode),
+      (): void => { this.navTitleContent(); },
+      (): void => { this.navTitleBottomSpacer(); }
+    ))
+    .hideBackButton(true)
     .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
     .onShown(() => this.load())
   }

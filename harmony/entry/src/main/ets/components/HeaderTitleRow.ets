@@ -1,6 +1,7 @@
 import { openSettings } from '../common/NavigationService';
+import { navBarButtonMaterial } from '../common/NavBarMaterial';
 import {
-  uiFontSize, uiFont, themeBackgroundColor, themeSurfaceColor, themeTextColor,
+  uiFontSize, uiFont, themeSurfaceColor, themeTextColor,
   themePrimaryColor,
 } from '../common/UiKit';
 
@@ -27,6 +28,10 @@ export struct HeaderTitleRow {
   // on the right, so both live on the outermost bar and never scroll away.
   @Prop readerMode: boolean = false;
   @Prop splitPaneWidth: number = 220;
+  // Root list header shows the settings/search/mark-read trio; simple pushed
+  // pages show only the back button, or a single trailing add button.
+  @Prop showActions: boolean = true;
+  @Prop showAdd: boolean = false;
   leadingIcon: Resource = $r('app.media.ic_back');
   onLeadingClick: () => void = () => {};
   onSearchClick: () => void = () => {};
@@ -34,6 +39,7 @@ export struct HeaderTitleRow {
   onRowClick: () => void = () => {};
   onReaderBackClick: () => void = () => {};
   onMoreClick: () => void = () => {};
+  onAddClick: () => void = () => {};
 
   private fs(size: number): number {
     return uiFontSize(size, this.fontScale);
@@ -57,12 +63,12 @@ export struct HeaderTitleRow {
     .type(ButtonType.Circle)
     .width(38)
     .height(38)
+    // Fallback only: when the system material renders it replaces this
+    // background. No border/ring is drawn any more — the halo comes from the
+    // 沉浸光感 material itself (borderWidth is overridden when it applies).
     .backgroundColor(themeSurfaceColor(this.themeIndex, this.darkMode))
-    // 2vp page-background outline around the surface circle: bg and surface
-    // are near-identical hues, so a 1vp hairline was sub-perceptual; 2vp
-    // reads as a visible separation ring between the button and the page
-    // background (and the frosted bar material under it).
-    .border({ width: 2, color: themeBackgroundColor(this.themeIndex, this.darkMode) })
+    // System 沉浸光感 (the halo/light rim on built-in apps' nav buttons).
+    .systemMaterial(navBarButtonMaterial())
     .margin(marginValue)
     .onClick((): void => { action(); })
   }
@@ -104,9 +110,13 @@ export struct HeaderTitleRow {
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
 
-        this.headerButton($r('app.media.ic_settings'), { left: 8 }, (): void => { openSettings(); })
-        this.headerButton($r('app.media.ic_search'), { left: 8 }, this.onSearchClick)
-        this.headerButton($r('app.media.ic_mark_read'), { left: 8 }, this.onMarkReadClick)
+        if (this.showActions) {
+          this.headerButton($r('app.media.ic_settings'), { left: 8 }, (): void => { openSettings(); })
+          this.headerButton($r('app.media.ic_search'), { left: 8 }, this.onSearchClick)
+          this.headerButton($r('app.media.ic_mark_read'), { left: 8 }, this.onMarkReadClick)
+        } else if (this.showAdd) {
+          this.headerButton($r('app.media.ic_add'), { left: 8 }, this.onAddClick)
+        }
       }
     }
     .width('100%')

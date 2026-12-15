@@ -1,4 +1,5 @@
 import { HdsNavDestination } from '@kit.UIDesignKit';
+import { navDestinationTitleBar } from '../common/NavTitleBar';
 import { common } from '@kit.AbilityKit';
 import { systemShare } from '@kit.ShareKit';
 import { uniformTypeDescriptor as utd } from '@kit.ArkData';
@@ -2309,25 +2310,43 @@ export struct ArticleListView {
     }
   }
 
+  /** Pushed-page header hosted by the destination's title bar, so the icon
+   *  buttons get the system 沉浸光感 material (content-area material is not
+   *  rendered by the platform). */
+  @Builder
+  navTitleContent(): void {
+    HeaderTitleRow({
+      leadingIcon: $r('app.media.ic_back'),
+      headerTitle: this.titleText(),
+      padTop: 14,
+      padBottom: 4,
+      onLeadingClick: (): void => { goBack(); },
+      onSearchClick: (): void => { this.toggleSearch(); },
+      onMarkReadClick: (): void => { this.setMarkReadMenuVisible(true); },
+      onRowClick: (): void => { this.scrollToTop(); },
+    })
+  }
+
+  /** 10vp strip below the title row: grows the system 56vp slot to the same
+   *  66vp as the root article list bar, so bar heights match across pages. */
+  @Builder
+  navTitleBottomSpacer(): void {
+    Column()
+      .width('100%')
+      .height(10)
+      // The bottom strip sits outside the title bar's background plate; paint
+      // it with the page background or a white 10vp block sweeps in with the
+      // destination transition.
+      .backgroundColor(themeBackgroundColor(this.themeIndex, this.darkMode))
+  }
+
   build() {
     HdsNavDestination() {
       Stack() {
       Column() {
-        // Root page: no header row in flow — the HDS title bar (with
-        // enableComponentSafeArea) already offsets the content area below
-        // the bar. Pushed pages draw their own header instead.
-        if (!this.isRoot) {
-          HeaderTitleRow({
-            leadingIcon: $r('app.media.ic_back'),
-            headerTitle: this.titleText(),
-            padTop: 14 + this.topInset,
-            padBottom: 14,
-            onLeadingClick: (): void => { goBack(); },
-            onSearchClick: (): void => { this.toggleSearch(); },
-            onMarkReadClick: (): void => { this.setMarkReadMenuVisible(true); },
-            onRowClick: (): void => { this.scrollToTop(); },
-          })
-        }
+        // Pushed pages render their header in HdsNavDestination.titleBar
+        // (see navTitleContent) so the system 沉浸光感 material applies to
+        // its buttons; the root page keeps the HDS bar from Index.
 
         if (this.showSearch) {
           Column() {
@@ -2795,7 +2814,18 @@ export struct ArticleListView {
         },
       )
     }
-    .hideTitleBar(true)
+    // Paint the whole destination (including the area behind the title
+    // bar) with the theme background: the push transition otherwise
+    // reveals the window's default white plate as it slides in.
+    .backgroundColor(themeBackgroundColor(this.themeIndex, this.darkMode))
+    .titleBar(navDestinationTitleBar(
+      themeBackgroundColor(this.themeIndex, this.darkMode),
+      themeTextColor(this.themeIndex, this.darkMode),
+      (): void => { this.navTitleContent(); },
+      (): void => { this.navTitleBottomSpacer(); }
+    ))
+    .hideBackButton(true)
+    .hideTitleBar(this.isRoot)
     // System back in split view closes the embedded reader (through the reader
     // so in-article WebView history is walked first) instead of exiting.
     .onBackPressed(() => {

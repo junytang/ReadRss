@@ -15,8 +15,8 @@ import { settingsStore } from '../data/SettingsStore';
 import { Logger } from '../common/Logger';
 import { FontManager } from '../common/FontManager';
 import {
-  uiFontSize, uiFont, themeBackgroundColor, themePrimaryColor, themeSecondaryColor,
-  themeSurfaceColor, themeTextColor, themeStarColor,
+  uiFontSize, uiFont, themeBackgroundColor, themeOnPrimaryColor, themePrimaryColor,
+  themeSecondaryColor, themeSurfaceColor, themeTextColor, themeStarColor, withAlpha,
 } from '../common/UiKit';
 import { FeedIcon } from '../common/FeedIcon';
 import { ArticleImageConverter } from '../common/ArticleImageConverter';
@@ -1135,18 +1135,9 @@ export struct ReadingView {
       if (!this.embedded) {
       Column() {
         Row() {
-          Button() {
-            Image($r('app.media.ic_back'))
-              .width(19)
-              .height(19)
-              .fillColor(this.primaryColor())
-          }
-          .type(ButtonType.Circle)
-          .width(38)
-          .height(38)
-          .backgroundColor(this.surfaceColor())
-          .margin({ right: 8 })
-          .onClick(() => this.handleBack())
+          this.readerNavButton($r('app.media.ic_back'), { right: 8 }, (): void => {
+            this.handleBack();
+          })
           if (this.feedIconUrl.length > 0) {
             Image(this.feedIconUrl)
               .width(14)
@@ -1172,18 +1163,9 @@ export struct ReadingView {
               .fontColor(this.secondaryColor())
           }
           Blank()
-          Button() {
-            Image($r('app.media.ic_more'))
-              .width(19)
-              .height(19)
-              .fillColor(this.primaryColor())
-          }
-          .type(ButtonType.Circle)
-          .width(38)
-          .height(38)
-          .backgroundColor(this.surfaceColor())
-          .margin({ left: 8 })
-          .onClick(() => { this.setMoreMenuVisible(true); })
+          this.readerNavButton($r('app.media.ic_more'), { left: 8 }, (): void => {
+            this.setMoreMenuVisible(true);
+          })
         }
         .width('100%')
       }
@@ -1221,6 +1203,64 @@ export struct ReadingView {
           },
         },
       )
+  }
+
+
+  /** Base hue of the glass rim: the theme's light role — surface in light
+   *  mode, text in dark mode. No literal colors, so every palette gets its
+   *  own neutral highlight. */
+  private haloRimBase(): string {
+    // Light: the theme's white (on-primary) is the specular rim — the same
+    // role the system material exposes for highlights; dark: the theme's
+    // light text role. No hard-coded colors.
+    return this.darkMode
+      ? themeTextColor(this.themeIndex, this.darkMode)
+      : themeOnPrimaryColor(false);
+  }
+
+  private haloShadowColor(): string {
+    const base: string = this.darkMode
+      ? themeBackgroundColor(this.themeIndex, this.darkMode)
+      : themeTextColor(this.themeIndex, this.darkMode);
+    return withAlpha(base, this.darkMode ? 0.50 : 0.055);
+  }
+
+  /** Reading-page nav button with the system title-bar look: the same 38vp
+   *  surface circle, a crisp 1vp specular rim and a light drop shadow. The
+   *  system 沉浸光感 material only renders inside a Navigation/NavDestination
+   *  title bar, and this page keeps its scroll-linked floating header, so the
+   *  rim is drawn from theme roles instead. No layout/interaction change. */
+  @Builder
+  readerNavButton(icon: Resource, marginValue: Margin, action: () => void) {
+    Button() {
+      Image(icon)
+        .width(19)
+        .height(19)
+        .fillColor(this.primaryColor())
+    }
+    .type(ButtonType.Circle)
+    .width(38)
+    .height(38)
+    // Slightly translucent surface: the system material's fill is a light
+    // wash over the bar, not the opaque card color (matches its +6 luma).
+    .backgroundColor(withAlpha(this.surfaceColor(), this.darkMode ? 0.75 : 0.45))
+    // Crisp specular rim + light drop shadow: matches the system material
+    // title-bar button (a thin white edge with a slight lift, no wide glow).
+    // Colors come from theme roles via haloRimBase(), not literals.
+    .border({
+      width: 0.75,
+      color: withAlpha(this.haloRimBase(), this.darkMode ? 0.60 : 0.95),
+    })
+    // The system material's shadow is a wide, soft drop shadow (mostly
+    // below/right), not a tight halo: large radius with a low alpha.
+    .shadow({
+      radius: 28,
+      color: this.haloShadowColor(),
+      offsetX: 0,
+      offsetY: 18,
+    })
+    .margin(marginValue)
+    .onClick((): void => { action(); })
   }
 
   build() {

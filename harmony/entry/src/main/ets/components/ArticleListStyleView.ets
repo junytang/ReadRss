@@ -1,4 +1,6 @@
 import { HdsNavDestination } from '@kit.UIDesignKit';
+import { navDestinationTitleBar } from '../common/NavTitleBar';
+import { HeaderTitleRow } from './HeaderTitleRow';
 import {
   uiFontSize, uiFont, themeBackgroundColor, themeDividerColor, themePrimaryColor,
   themeSecondaryColor, themeSelectedBgColor, themeSurfaceColor, themeTextColor,
@@ -157,28 +159,43 @@ export struct ArticleListStyleView {
     return themePrimaryColor(this.themeIndex, this.darkMode);
   }
 
+  /** Pushed-page header hosted by HdsNavDestination.titleBar so its buttons
+   *  get the system 沉浸光感 material (unavailable in the content area). */
+  @Builder
+  navTitleContent(): void {
+    HeaderTitleRow({
+      leadingIcon: $r('app.media.ic_back'),
+      headerTitle: '文章列表',
+      padTop: 14,
+      padBottom: 4,
+      showActions: false,
+      onLeadingClick: (): void => { goBack(); },
+    })
+  }
+
+  /** 10vp strip below the title row: grows the system 56vp slot to the same
+   *  66vp as the root article list bar, so bar heights match across pages. */
+  @Builder
+  navTitleBottomSpacer(): void {
+    Column()
+      .width('100%')
+      .height(10)
+      // The bottom strip sits outside the title bar's background plate; paint
+      // it with the page background or a white 10vp block sweeps in with the
+      // destination transition.
+      .backgroundColor(themeBackgroundColor(this.themeIndex, this.darkMode))
+  }
+
   build() {
     HdsNavDestination() {
       Column() {
-        Row() {
-          Button() {
-            Image($r('app.media.ic_back'))
-              .width(19).height(19).fillColor(this.controlColor())
-          }
-          .type(ButtonType.Circle)
-          .width(38).height(38).backgroundColor(this.surfaceColor())
-          .margin({ right: 8 })
-          .onClick(() => goBack())
-          Text('文章列表').fontSize(this.fs(19)).fontFamily(this.appFont()).fontWeight(FontWeight.Medium).fontColor(this.textColor())
-        }
-        .width('100%')
-        .padding({ left: 12, right: 16, top: this.topInset + 14, bottom: 12 })
 
         // Fixed preview: stays visible and live-updates while settings scroll below.
         Column() {
           Text('预览').fontSize(this.fs(14)).fontFamily(this.appFont()).fontColor(this.secondaryColor())
             .width('100%').textAlign(TextAlign.Start)
-            .padding({ left: 16, bottom: 8 })
+            .padding({ left: 16, bottom: 8})
+            .margin({ top: 16 })
           this.previewRow()
         }
         .width('100%')
@@ -466,7 +483,17 @@ export struct ArticleListStyleView {
       .alignItems(HorizontalAlign.Start)
       .backgroundColor(themeBackgroundColor(this.themeIndex, this.darkMode))
     }
-    .hideTitleBar(true)
+    // Paint the whole destination (including the area behind the title
+    // bar) with the theme background: the push transition otherwise
+    // reveals the window's default white plate as it slides in.
+    .backgroundColor(themeBackgroundColor(this.themeIndex, this.darkMode))
+    .titleBar(navDestinationTitleBar(
+      themeBackgroundColor(this.themeIndex, this.darkMode),
+      themeTextColor(this.themeIndex, this.darkMode),
+      (): void => { this.navTitleContent(); },
+      (): void => { this.navTitleBottomSpacer(); }
+    ))
+    .hideBackButton(true)
     .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
   }
 }

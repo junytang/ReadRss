@@ -1,4 +1,6 @@
 import { HdsNavDestination } from '@kit.UIDesignKit';
+import { navDestinationTitleBar } from '../common/NavTitleBar';
+import { HeaderTitleRow } from './HeaderTitleRow';
 import { settingsStore } from '../data/SettingsStore';
 import { rssRepository } from '../rss/RssRepository';
 import {
@@ -180,30 +182,67 @@ export struct SettingsView {
     .padding({ left: 16 })
   }
 
+  /** Pushed-page header hosted by HdsNavDestination.titleBar so its buttons
+   *  get the system 沉浸光感 material (unavailable in the content area). */
+  @Builder
+  navTitleContent(): void {
+    HeaderTitleRow({
+      leadingIcon: $r('app.media.ic_back'),
+      headerTitle: '设置',
+      padTop: 14,
+      padBottom: 4,
+      showActions: false,
+      onLeadingClick: (): void => { goBack(); },
+    })
+  }
+
+  /** 10vp strip below the title row: grows the system 56vp slot to the same
+   *  66vp as the root article list bar, so bar heights match across pages. */
+  @Builder
+  navTitleBottomSpacer(): void {
+    Column()
+      .width('100%')
+      .height(10)
+      // The bottom strip sits outside the title bar's background plate; paint
+      // it with the page background or a white 10vp block sweeps in with the
+      // destination transition.
+      .backgroundColor(themeBackgroundColor(this.themeIndex, this.darkMode))
+  }
+
+  /** Full-screen modal layer for the three choice menus and the clear-article
+   *  confirmation. Rendered via bindContentCover so the scrim covers the
+   *  HDS title bar/status bar too (an overlay inside the content Column only
+   *  dims the area below the bar). Same pattern as ArticleListView.menuCover. */
+  @Builder
+  menuCover(): void {
+    if (this.openMenu !== MENU_NONE) {
+      CenterMenuView({
+        items: this.openMenuItems(),
+        onDismiss: () => { this.setMenuVisible(MENU_NONE); },
+      })
+        .width('100%')
+        .height('100%')
+    } else if (this.confirmingClearArticles) {
+      ConfirmDialogView({
+        title: '清除所有文章',
+        description: '清除当前账号的本地文章并重置其同步游标？下次下拉刷新将重新下载该账号的内容。',
+        confirmLabel: '清除',
+        onCancel: () => { this.setConfirmingClearArticles(false); },
+        onConfirm: () => {
+          this.setConfirmingClearArticles(false);
+          this.doClearArticles();
+        },
+        onScrimClick: () => { this.setConfirmingClearArticles(false); },
+      })
+        .width('100%')
+        .height('100%')
+    }
+  }
+
   build() {
     HdsNavDestination() {
       Stack() {
         Column() {
-        Row() {
-          Button() {
-            Image($r('app.media.ic_back'))
-              .width(19)
-              .height(19)
-              .fillColor(this.controlColor())
-          }
-          .type(ButtonType.Circle)
-          .width(38)
-          .height(38)
-          .backgroundColor(this.surfaceColor())
-          .margin({ right: 8 })
-          .onClick(() => goBack())
-          Text('设置').fontFamily(this.appFont())
-            .fontSize(this.fs(19))
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.textColor())
-        }
-        .width('100%')
-        .padding({ left: 12, right: 16, top: this.topInset + 14, bottom: 20 })
 
         Scroll() {
           Column() {
@@ -453,34 +492,40 @@ export struct SettingsView {
       .height('100%')
       .backgroundColor(themeBackgroundColor(this.themeIndex, this.darkMode))
 
-        if (this.openMenu !== MENU_NONE) {
-          CenterMenuView({
-            items: this.openMenuItems(),
-            onDismiss: () => { this.setMenuVisible(MENU_NONE); },
-          })
-            .width('100%')
-            .height('100%')
-        }
-
-        // Declared after the menu overlay so the confirmation stays on top.
-        if (this.confirmingClearArticles) {
-          ConfirmDialogView({
-            title: '清除所有文章',
-            description: '清除当前账号的本地文章并重置其同步游标？下次下拉刷新将重新下载该账号的内容。',
-            confirmLabel: '清除',
-            onCancel: () => { this.setConfirmingClearArticles(false); },
-            onConfirm: () => {
-              this.setConfirmingClearArticles(false);
-              this.doClearArticles();
-            },
-            onScrimClick: () => { this.setConfirmingClearArticles(false); },
-          })
-        }
       }
       .width('100%')
       .height('100%')
+      // The modal lives on the CONTENT Stack (not on HdsNavDestination): a
+      // destination-level content cover makes the HDS title bar treat itself
+      // as covered and cross-fades the material under the back button. The
+      // cover is still full-screen (app-top layer) and dims the bars.
+      .bindContentCover(
+        this.openMenu !== MENU_NONE || this.confirmingClearArticles,
+        this.menuCover(),
+        {
+          backgroundColor: Color.Transparent,
+          transition: TransitionEffect.OPACITY.animation({ duration: 220, curve: Curve.EaseInOut }),
+          onWillDismiss: (action: DismissContentCoverAction) => {
+            if (this.confirmingClearArticles) {
+              this.setConfirmingClearArticles(false);
+            } else {
+              this.setMenuVisible(MENU_NONE);
+            }
+          },
+        }
+      )
     }
-    .hideTitleBar(true)
+    // Paint the whole destination (including the area behind the title
+    // bar) with the theme background: the push transition otherwise
+    // reveals the window's default white plate as it slides in.
+    .backgroundColor(themeBackgroundColor(this.themeIndex, this.darkMode))
+    .titleBar(navDestinationTitleBar(
+      themeBackgroundColor(this.themeIndex, this.darkMode),
+      themeTextColor(this.themeIndex, this.darkMode),
+      (): void => { this.navTitleContent(); },
+      (): void => { this.navTitleBottomSpacer(); }
+    ))
+    .hideBackButton(true)
     .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
   }
 }

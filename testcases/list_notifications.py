@@ -429,6 +429,27 @@ def main():
            'a per-group filter() here rescans the feed array per group on '
            'every build — that recomputation is the regression this guards')
 
+    # --- Module-scope @Builder passed as a CustomBuilder crashes at runtime ---
+    # A top-level `@Builder function` compiled into a context without
+    # observeComponentCreation2; passing it as `builder: <fn>` (e.g. a title
+    # bar bottomBuilder) compiled fine but threw
+    # "TypeError: Cannot read property observeComponentCreation2 of undefined"
+    # on page open. Hypium cannot instantiate those UI trees, so guard the
+    # source shape: builders must be component methods (or @BuilderParam).
+    ets_root = os.path.join(ROOT, 'harmony', 'entry', 'src', 'main', 'ets')
+    for dirpath, _dirnames, filenames in os.walk(ets_root):
+        for filename in filenames:
+            if not filename.endswith('.ets'):
+                continue
+            path = os.path.join(dirpath, filename)
+            text = read(path)
+            if re.search(r'(?m)^@Builder\s*\n\s*function\s', text) or \
+               re.search(r'(?m)^@Builder\s+function\s', text):
+                fail('%s declares a module-scope @Builder function — passing it '
+                     'as a CustomBuilder crashes at runtime '
+                     '(observeComponentCreation2 undefined); use a component '
+                     '@Builder method instead' % os.path.relpath(path, ROOT))
+
     if FAILURES:
         print('LIST NOTIFICATION DISCIPLINE: %d violation(s)' % len(FAILURES))
         for msg in FAILURES:
