@@ -236,13 +236,14 @@ export struct ArticleRowView {
       Row() {
         if (this.showFeedIcon) {
           if (this.iconSrcNow().length > 0) {
+            // 30% larger than the old 14vp so the source is easy to scan.
             Image(this.iconSrcNow())
-              .width(14).height(14).borderRadius(3)
+              .width(18).height(18).borderRadius(4)
               .syncLoad(!this.isRemoteIconSrc(this.iconSrcNow()))
-              .margin({ right: 4 })
+              .margin({ right: 5 })
           } else {
             Image($r('app.media.app_icon'))
-              .width(14).height(14).borderRadius(3).syncLoad(true).margin({ right: 4 })
+              .width(24).height(24).borderRadius(4).syncLoad(true).margin({ right: 5 })
           }
         }
         if (this.showFeedName) {
@@ -256,7 +257,8 @@ export struct ArticleRowView {
           Blank()
         }
         if (this.isStarredNow()) {
-          Text('★').fontFamily(this.appFont()).fontSize(this.fs(12)).fontColor(this.starColor())
+          // 30% larger than the old 12fp star.
+          Text('★').fontFamily(this.appFont()).fontSize(this.fs(15.6)).fontColor(this.starColor())
             .margin({ right: 6 })
         }
         Text(this.dateText()).fontFamily(this.listFont())

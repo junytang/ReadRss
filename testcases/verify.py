@@ -15,7 +15,7 @@ import os
 VOID = ['br', 'hr', 'img', 'input', 'meta', 'link', 'source', 'wbr']
 BLOCK = {'div', 'article', 'section', 'main'}
 CHROME_TAGS = {'script', 'style', 'noscript', 'nav', 'header', 'footer',
-               'aside', 'form', 'iframe', 'svg', 'button'}
+               'aside', 'form', 'svg', 'button'}
 CHROME_CLASS = re.compile(
     r'header|footer|nav|sidebar|menu|comment|share|related|recommend|'
     r'advert|promo|pagination|breadcrumb|toolbar|login|copyright|meta|'

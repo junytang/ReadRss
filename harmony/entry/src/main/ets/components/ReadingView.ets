@@ -987,6 +987,10 @@ export struct ReadingView {
               .javaScriptAccess(true)
               .domStorageAccess(true)
               .fileAccess(true)
+              // Embedded video (YouTube/Bilibili/Vimeo iframes, <video src=http>)
+              // is often served over http inside our https-based document;
+              // MixedMode.None silently blocks it, so nothing is playable.
+              .mixedMode(MixedMode.All)
               .width('100%')
               .height('100%')
               .padding({ bottom: 16 })
@@ -1139,16 +1143,19 @@ export struct ReadingView {
             this.handleBack();
           })
           if (this.feedIconUrl.length > 0) {
+            // 30% larger than the old 14vp (matches the article list).
             Image(this.feedIconUrl)
-              .width(14)
-              .height(14)
-              .borderRadius(3)
+              .width(18)
+              .height(18)
+              .borderRadius(4)
               .margin({ right: 5 })
           } else {
+            // Same footprint as a real icon: the old 24vp fallback looked
+            // oversized next to the 15fp feed title.
             Image($r('app.media.app_icon'))
               .width(24)
               .height(24)
-              .borderRadius(3)
+              .borderRadius(4)
               .margin({ right: 5 })
           }
           Text(this.article?.feedTitle ?? '').fontFamily(this.appFont())

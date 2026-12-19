@@ -4,7 +4,7 @@ import { Logger } from '../common/Logger';
 import { HtmlDom, HtmlNode } from './HtmlDom';
 
 /** Bumped whenever the extraction algorithm changes so stale cached bodies are re-fetched. */
-export const FULL_CONTENT_VERSION_MARKER: string = '<!--ry-extract-v16-->';
+export const FULL_CONTENT_VERSION_MARKER: string = '<!--ry-extract-v17-->';
 
 /**
  * Lightweight stand-in for Android's Readability4J-based article extraction.
@@ -123,9 +123,14 @@ export class FullContentFetcher {
   }
 
   private static stripChrome(node: HtmlNode): void {
+    // NOTE: `iframe` is intentionally NOT stripped. Android's article grabber
+    // treats a node holding an image/video/iframe as content, and video posts
+    // (YouTube/Bilibili/Vimeo embeds) are iframes. Removing them here was why
+    // full-text reading only ever showed images. Junk iframes are still caught
+    // by the class/id filter below.
     const chrome: string[] = [
       'script', 'style', 'noscript', 'nav', 'header', 'footer', 'aside',
-      'form', 'iframe', 'svg', 'button',
+      'form', 'svg', 'button',
     ];
     // Filter children by rebuilding the array (ArkTS-safe mutation).
     const kept: HtmlNode[] = [];
