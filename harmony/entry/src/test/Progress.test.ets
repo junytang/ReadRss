@@ -47,6 +47,13 @@ export default function progressTest(): void {
       AppStorage.setOrCreate<boolean>('syncFinishedOk', true);
     });
 
+    it('notifySyncFinal publishes the owning account id', 0, () => {
+      beginSync();
+      notifySyncFinal(true, 0, 'acc-7');
+      // The list ignores end signals from another account's background sync.
+      expect(AppStorage.get<string>('syncFinishedAccountId')).assertEqual('acc-7');
+    });
+
     it('batch throttle: rapid batches do not each bump feedDataTick', 0, () => {
       beginSync();
       AppStorage.setOrCreate<number>('feedDataTick', 0);

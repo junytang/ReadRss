@@ -54,12 +54,15 @@ export function notifyContentReady(): void {
  *  RssRepository.doSync()'s finally block. Guarantees the spinner stops and
  *  the list gets a final reload with every committed batch, even when no new
  *  article was committed or the sync failed before the first batch. */
-export function notifySyncFinal(succeeded: boolean = true, failedCount: number = 0): void {
+export function notifySyncFinal(succeeded: boolean = true, failedCount: number = 0, accountId: string = ''): void {
   signalFirstBatch();
   lastNotify = Date.now();
   bumpTick('feedDataTick');
   AppStorage.setOrCreate<boolean>('syncFinishedOk', succeeded);
   AppStorage.setOrCreate<number>('syncFailedCount', failedCount);
+  // Syncs are per account and may overlap; the list must ignore the end of a
+  // background sync belonging to another account (no reload, no toast).
+  AppStorage.setOrCreate<string>('syncFinishedAccountId', accountId);
   bumpTick('syncFinishedTick');
 }
 

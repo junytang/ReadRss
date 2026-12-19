@@ -300,19 +300,38 @@ export default function utilityTest(): void {
   });
 
   describe('Models helpers', () => {
-    it('filterFeedsByDrawer filters unread and starred', 0, () => {
-      const feeds: Feed[] = [makeFeed('a', 3, 0), makeFeed('b', 0, 2), makeFeed('c', 0, 0)];
-      expect(filterFeedsByDrawer(feeds, FILTER_UNREAD).length).assertEqual(1);
-      expect(filterFeedsByDrawer(feeds, FILTER_STARRED).length).assertEqual(1);
-      expect(filterFeedsByDrawer(feeds, FILTER_ALL).length).assertEqual(3);
-    });
-
     it('defaultSettings has expected defaults', 0, () => {
       const s = defaultSettings();
       expect(s.markReadOnScroll).assertFalse();
       expect(s.fetchBatchSize).assertEqual(100);
       expect(s.readingTextLetterSpacing).assertEqual(0.5);
       expect(s.readingTextAlign).assertEqual(READ_ALIGN_START);
+    });
+  });
+
+  describe('Models helpers drawer filter', () => {
+    it('filterFeedsByDrawer filters unread and starred', 0, () => {
+      const feeds: Feed[] = [
+        { id: '1', title: 'A', url: 'u1', groupId: '', iconUrl: '', sortOrder: 0, unreadCount: 3, starredCount: 0 },
+        { id: '2', title: 'B', url: 'u2', groupId: '', iconUrl: '', sortOrder: 0, unreadCount: 0, starredCount: 0 },
+        { id: '3', title: 'C', url: 'u3', groupId: '', iconUrl: '', sortOrder: 0, unreadCount: 0, starredCount: 2 },
+      ];
+      expect(filterFeedsByDrawer(feeds, FILTER_UNREAD).length).assertEqual(1);
+      expect(filterFeedsByDrawer(feeds, FILTER_STARRED).length).assertEqual(1);
+      expect(filterFeedsByDrawer(feeds, FILTER_ALL).length).assertEqual(3);
+    });
+
+    it('filterFeedsByDrawer keeps exempt (loading/failed) feeds despite no count', 0, () => {
+      const feeds: Feed[] = [
+        { id: '1', title: 'A', url: 'u1', groupId: '', iconUrl: '', sortOrder: 0, unreadCount: 3, starredCount: 0 },
+        { id: '2', title: 'B', url: 'u2', groupId: '', iconUrl: '', sortOrder: 0, unreadCount: 0, starredCount: 0 },
+        { id: '3', title: 'C', url: 'u3', groupId: '', iconUrl: '', sortOrder: 0, unreadCount: 0, starredCount: 2 },
+      ];
+      const keepB = (feed: Feed): boolean => feed.id === '2';
+      expect(filterFeedsByDrawer(feeds, FILTER_UNREAD, keepB).length).assertEqual(2);
+      expect(filterFeedsByDrawer(feeds, FILTER_STARRED, keepB).length).assertEqual(2);
+      // The exemption never adds rows that are not in the source list.
+      expect(filterFeedsByDrawer(feeds, FILTER_ALL, keepB).length).assertEqual(3);
     });
   });
 

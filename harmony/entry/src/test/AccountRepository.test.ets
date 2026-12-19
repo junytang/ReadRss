@@ -1,8 +1,9 @@
-import { describe, it, expect, MockKit, when } from '@ohos/hypium';
+import { describe, it, expect, MockKit, when, afterAll } from '@ohos/hypium';
 import { accountRepository, DEFAULT_GROUP_SUFFIX } from '../main/ets/account/AccountRepository';
 import { database } from '../main/ets/data/Database';
 import { Account, AccountType, CredentialCodec, EMPTY_SECURITY_KEY, RemoteCredentials, dbId } from '../main/ets/account/AccountModels';
 import { gReaderTokenStore } from '../main/ets/rss/GReaderTokenStore';
+import { clearAccountTombstones } from '../main/ets/account/AccountTombstones';
 
 function acc(id: string, type: AccountType): Account {
   const a: Account = {
@@ -16,6 +17,12 @@ function acc(id: string, type: AccountType): Account {
 
 export default function accountRepositoryTest(): void {
   describe('AccountRepository.remove', () => {
+    // remove() tombstones the id process-wide (by design). Clear the marks once
+    // this suite finishes so later suites can still write rows for these ids.
+    afterAll(() => {
+      clearAccountTombstones();
+    });
+
     it('allows removing the last account', 0, async () => {
       const mock: MockKit = new MockKit();
       const la = mock.mockFunc(database, database.listAccounts);

@@ -200,6 +200,17 @@ class ReadYouSettingsStore {
     await this.writeString('activeAccountId', value);
   }
 
+  /** Persisted high-water mark for account ids (0 = never allocated yet).
+   *  Kept out of AppSettings: no UI reads it, and it must survive the deletion
+   *  of the highest account so the next id can never be recycled. */
+  async accountIdSeq(): Promise<number> {
+    return this.readInt('accountIdSeq', 0);
+  }
+
+  async setAccountIdSeq(value: number): Promise<void> {
+    await this.write('accountIdSeq', value);
+  }
+
   async setDarkMode(value: boolean): Promise<void> {
     this.cache.darkMode = value;
     AppStorage.setOrCreate<boolean>('darkMode', value);

@@ -7,6 +7,8 @@ import { ParsedFeed, RssParser } from './RssParser';
 import { FeedSyncService, SyncResult } from './SyncService';
 import { Logger } from '../common/Logger';
 import { forEachLimited, SYNC_CONCURRENCY } from './SyncRuntime';
+import { FeedSyncState, setFeedSyncState, pruneFeedSyncStates } from './FeedSyncStatus';
+import { isAccountDeleted } from '../account/AccountTombstones';
 import { normalizeFeedText } from '../model/FeedDisplay';
 import {
   normalizeFeedUrl, fetchFeedText, resolveTitle, resolveGroupId,
@@ -64,6 +66,7 @@ export class LocalSyncService implements FeedSyncService {
     const feedsByUrl: Map<string, Feed[]> = new Map<string, Feed[]>();
     const representatives: Feed[] = [];
     for (const feed of feeds) {
+      setFeedSyncState(feed.id, FeedSyncState.Loading);
       const key: string = normalizeFeedText(feed.url);
       let members: Feed[] | undefined = feedsByUrl.get(key);
       if (members === undefined) {
@@ -76,16 +79,34 @@ export class LocalSyncService implements FeedSyncService {
     // Bounded concurrency: one slow feed must not block every other source.
     // Inserts remain serialized by Database.withTransaction.
     await forEachLimited(representatives, async (representative: Feed): Promise<void> => {
+      // Account deleted while this sync was running: stop fetching and writing
+      // (the DB layer also rejects the writes; this just saves the network).
+      if (isAccountDeleted(account.id)) {
+        return;
+      }
       const members: Feed[] = feedsByUrl.get(normalizeFeedText(representative.url)) ?? [representative];
       let raw: string;
       try {
         raw = await this.fetch(representative.url);
       } catch (error) {
+        // The account can be deleted while this fetch is in flight. remove()
+        // already cleared its states; writing Failed here would re-add entries
+        // that the end-of-sync prune cannot remove (these feeds are still in
+        // the sync's snapshot) — a process-lifetime leak.
+        if (isAccountDeleted(account.id)) {
+          return;
+        }
         result.failed += members.length;
+        for (const feed of members) {
+          setFeedSyncState(feed.id, FeedSyncState.Failed);
+        }
         Logger.error(`Local sync failed for ${representative.url}: ${(error as Error).message}`);
         return;
       }
       for (const feed of members) {
+        if (isAccountDeleted(account.id)) {
+          return;
+        }
         try {
           const parsed: ParsedFeed = this.parser.parse(raw, feed.id, feed.title);
           if (parsed.title.length > 0 && parsed.title !== feed.title) {
@@ -100,12 +121,22 @@ export class LocalSyncService implements FeedSyncService {
             notifySyncBatch();
           }
           result.succeeded += 1;
+          setFeedSyncState(feed.id, FeedSyncState.Ok);
         } catch (error) {
           result.failed += 1;
+          setFeedSyncState(feed.id, FeedSyncState.Failed);
           Logger.error(`Local sync failed for ${feed.url}: ${(error as Error).message}`);
         }
       }
     }, SYNC_CONCURRENCY);
+    // Forget states of feeds that are no longer in this account (removed while
+    // the sync ran, or replaced after a URL change): nothing will ever settle
+    // their Loading/Failed mark.
+    const liveFeedIds: Set<string> = new Set<string>();
+    for (const feed of feeds) {
+      liveFeedIds.add(feed.id);
+    }
+    pruneFeedSyncStates(liveFeedIds, account.id);
     // All feed content is committed; stop the spinner here. The repository
     // emits the single syncFinishedTick at the real end of every sync.
     notifyContentReady();

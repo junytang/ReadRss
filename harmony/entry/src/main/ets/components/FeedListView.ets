@@ -5,6 +5,8 @@ import { FeedIcon } from '../common/FeedIcon';
 import { FILTER_ALL, FILTER_STARRED } from '../common/Constants';
 import { readStatusStore } from '../rss/ReadStatusStore';
 import { FeedListRow, buildFeedListRows } from '../model/FeedListRows';
+import { FeedSyncState, feedSyncState } from '../rss/FeedSyncStatus';
+import { DANGER_COLOR } from '../common/ThemePalette';
 
 /**
  * Subscription drawer panel. A controlled component: the parent
@@ -26,6 +28,9 @@ export struct FeedListView {
   // every tick. The banner row is a ForEach keyed by this value, so a change
   // rebuilds just that item instead of the whole drawer.
   @StorageProp('drawerBannerTick') @Watch('onBannerDataChanged') bannerDataTick: number = 0;
+  // Per-feed fetch state (local sync). Read through feedSyncState() when each
+  // row builds; this tick is what makes the row rebuild when a feed settles.
+  @StorageProp('feedSyncStateTick') feedSyncStateTick: number = 0;
   @State displayBannerCount: number = 0;
 
   private scroller: Scroller = new Scroller();
@@ -167,7 +172,21 @@ export struct FeedListView {
    * fresh array — ForEach key semantics stay intact.
    */
   private listRows(): FeedListRow[] {
-    return buildFeedListRows(this.feeds, this.groups);
+    const rows: FeedListRow[] = buildFeedListRows(this.feeds, this.groups);
+    // ForEach reuses a node whose key is unchanged and does NOT re-run its
+    // builder, so a feed row keyed only by id/title/group kept rendering the
+    // badge it had at first build: after an imported source finished syncing
+    // the spinner disappeared but the unread count never appeared until the
+    // drawer was closed and reopened (fresh mount). Carry the mutable display
+    // state in the key — same pattern as articleRowKey — so a settled sync
+    // state or a changed unread/starred badge rebuilds its own row in place.
+    for (const row of rows) {
+      if (row.feed !== undefined) {
+        const feed: Feed = row.feed;
+        row.key = `${row.key}:${this.badgeCount(feed)}:${feedSyncState(feed.id)}`;
+      }
+    }
+    return rows;
   }
 
   private isSelected(feedId: string, groupId: string): boolean {
@@ -319,6 +338,31 @@ export struct FeedListView {
     .onClick(() => this.onEditFeed(feed))
   }
 
+  /** Trailing per-feed fetch indicator: spinner while fetching, red "!" when
+   *  the last fetch failed. Idle/Ok rows render nothing. */
+  @Builder
+  feedSyncIndicator(feed: Feed): void {
+    if (this.feedSyncStateTick >= 0 && feedSyncState(feed.id) === FeedSyncState.Loading) {
+      LoadingProgress()
+        .width(16)
+        .height(16)
+        .color(this.secondaryColor())
+        .margin({ left: 6 })
+    } else if (feedSyncState(feed.id) === FeedSyncState.Failed) {
+      Text('!')
+        .fontFamily(this.appFont())
+        .fontSize(this.fs(11))
+        .fontWeight(FontWeight.Bold)
+        .fontColor(DANGER_COLOR)
+        .textAlign(TextAlign.Center)
+        .width(16)
+        .height(16)
+        .borderRadius(8)
+        .backgroundColor(this.selectedBg())
+        .margin({ left: 6 })
+    }
+  }
+
   @Builder
   listRowItem(row: FeedListRow): void {
     if (row.feed !== undefined) {
@@ -332,6 +376,7 @@ export struct FeedListView {
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
           this.countBadge(this.badgeCount(row.feed!), 6)
+          this.feedSyncIndicator(row.feed!)
         }
         .width('100%')
         .height(44)

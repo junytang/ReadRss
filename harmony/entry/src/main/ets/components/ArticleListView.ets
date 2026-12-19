@@ -4,11 +4,12 @@ import { common } from '@kit.AbilityKit';
 import { systemShare } from '@kit.ShareKit';
 import { uniformTypeDescriptor as utd } from '@kit.ArkData';
 import { Article, Feed, FeedGroup, filterFeedsByDrawer } from '../model/Models';
+import { isFeedSyncPending } from '../rss/FeedSyncStatus';
 import { remapSelectionToAccount } from '../model/AccountSelection';
 import { articleRowKey } from '../model/RowIdentity';
 import { selectMarkDirectionIds } from '../model/MarkDirection';
 import { collectScrollMarkIndices } from '../model/ScrollMark';
-import { rssRepository } from '../rss/RssRepository';
+import { rssRepository, isAccountSyncing } from '../rss/RssRepository';
 import { ArticleCounts } from '../data/Database';
 import { fullContentPrefetcher } from '../rss/FullContentPrefetcher';
 import { ArticlePaging, AppendResult } from '../rss/ArticlePaging';
@@ -130,8 +131,18 @@ export struct ArticleListView {
   @StorageProp('feedIconTick') @Watch('onFeedIconChanged') feedIconTick: number = 0;
   @StorageProp('accountSwitchTick') @Watch('onAccountSwitched') accountSwitchTick: number = 0;
   @StorageProp('feedDataTick') @Watch('onSyncBatch') syncBatchTick: number = 0;
+  // Per-feed fetch state (local sync). applyFeedFilter() keeps loading/failed
+  // feeds visible under the unread/starred filters; without this tick the
+  // projection was never recomputed when a feed STARTED loading, so an
+  // imported source stayed hidden (empty drawer) until the user switched
+  // filters or the next batch refresh happened.
+  @StorageProp('feedSyncStateTick') @Watch('onFeedSyncStateChanged') feedSyncStateTick: number = 0;
   // Global sync signal (page pull OR background): gates loadMore/expand.
   @StorageProp('syncActive') syncActive: boolean = false;
+  // Bumped when any account's sync starts/stops. Read by isBusyRefreshing so
+  // the empty state can tell whether the VISIBLE account is syncing (the
+  // global `syncActive` is true even when only another account is).
+  @StorageProp('syncActiveTick') syncActiveTick: number = 0;
 
   // Per-commit rows/counts signal: bumped on EVERY inserted batch with no time
   // throttle (the 800ms feedDataTick throttle let concurrently committing
@@ -169,6 +180,11 @@ export struct ArticleListView {
   @State showFeedDrawer: boolean = false;
   @State isRefreshing: boolean = false;
   @State isSyncing: boolean = false;
+  // False until the first list load (or the load after an account switch)
+  // finishes: without this gate the empty-state item rendered for a frame
+  // between mount/setArticles([]) and the async DB read, flashing
+  // "还没有订阅源 / 暂无文章" even when data exists.
+  @State listLoaded: boolean = false;
   @State searchText: string = '';
   // Plain field, NOT @State: onScrollIndex updates it at every row
   // boundary, and as a @State each update rebuilt the whole page — the
@@ -242,11 +258,12 @@ export struct ArticleListView {
   // (back from reader/settings) only refresh rows, not feeds/groups/counts.
   private hasBeenShown: boolean = false;
   private lastSortUnreadEarliest: boolean = false;
-  // Drives the visible article list; used by the title-bar tap to scroll to top.
-  private listScroller: Scroller = new Scroller();
+  // Drives the visible article list; used by the title-bar tap to scroll to top
+  // and to close the swipe menu after a swipe-action tap.
+  private listScroller: ListScroller = new ListScroller();
 
   /** Root page uses the shared scroller Index binds to the HDS title bar. */
-  private scroller(): Scroller {
+  private scroller(): ListScroller {
     return this.isRoot ? rootListScroller : this.listScroller;
   }
 
@@ -721,7 +738,15 @@ export struct ArticleListView {
   /** Set feeds + groups together from the cached unfiltered lists, keeping the
    *  drawer group headers and their feeds consistent for the active filter. */
   private applyFeedFilter(): void {
-    this.feeds = filterFeedsByDrawer(this.iconFeeds, this.currentFilter);
+    // Shared rule with the unit-tested filterFeedsByDrawer (unread/starred keep
+    // only feeds with a count), extended with a predicate for feeds that are
+    // still fetching or failed: an imported source must stay visible — with its
+    // spinner/error icon — instead of vanishing before its first article
+    // arrives. Feeds keep iconFeeds order so the drawer order never changes
+    // while states settle.
+    this.feeds = filterFeedsByDrawer(
+      this.iconFeeds, this.currentFilter, (feed: Feed): boolean => isFeedSyncPending(feed.id)
+    );
     this.groups = this.allGroups.filter((group: FeedGroup) =>
       this.feeds.some((feed: Feed) => feed.groupId === group.id)
     );
@@ -764,7 +789,18 @@ export struct ArticleListView {
     if (seq !== this.feedRefreshSeq) return;
     this.iconFeeds = feeds;
     this.rebuildIconMap();
-    this.feeds = filterFeedsByDrawer(this.iconFeeds, this.currentFilter);
+    // A sync can hydrate feeds that were imported just before it started. If
+    // any of them belongs to a group the drawer has not read yet, refresh the
+    // group list too — otherwise the sources render without their folders
+    // until the filter/selection changes force a full reload.
+    const missingGroup: boolean = feeds.some((feed: Feed): boolean =>
+      feed.groupId.length > 0 && !this.allGroups.some((group: FeedGroup): boolean => group.id === feed.groupId)
+    );
+    if (missingGroup) {
+      this.allGroups = await rssRepository.listGroups();
+      if (seq !== this.feedRefreshSeq) return;
+    }
+    this.applyFeedFilter();
   }
 
   onFeedIconChanged(): void {
@@ -804,6 +840,15 @@ export struct ArticleListView {
    *  startup syncs (no page-level pull) show their toast here. */
   onSyncFinished(): void {
     this.cancelQueuedSyncRowsRefresh();
+    // Per-account syncs can overlap (A syncing in the background, user switched
+    // to B): only reload/report when the finished sync belongs to the account
+    // currently shown. Legacy/blank ids keep the old behaviour.
+    const finishedAccountId: string = AppStorage.get<string>('syncFinishedAccountId') ?? '';
+    const activeAccountId: string = settingsStore.get().activeAccountId;
+    if (finishedAccountId.length > 0 && activeAccountId.length > 0
+      && finishedAccountId !== activeAccountId) {
+      return;
+    }
     this.reloadSyncList();
     // Read the authoritative AppStorage values: @StorageProp may not have
     // propagated yet, which could otherwise show a stale "success" or miss the
@@ -836,6 +881,16 @@ export struct ArticleListView {
    *  that is onSyncRows below, which fires per commit. */
   onSyncBatch(): void {
     this.refreshFeedBadges();
+  }
+
+  /** A feed's fetch state changed (local sync): re-project the drawer rows.
+   *  Feeds that are loading/failed are exempt from the unread/starred
+   *  count filter (see applyFeedFilter), so this is what makes an imported
+   *  source appear with its spinner as soon as its fetch starts instead of
+   *  only after the user switched filters. Cheap: it only re-filters the
+   *  cached feed list, no DB read. */
+  onFeedSyncStateChanged(): void {
+    this.applyFeedFilter();
   }
 
   /** A committed batch's rows: reload the visible list immediately, anchored
@@ -968,6 +1023,9 @@ export struct ArticleListView {
     // account header updates in loadAccount below, the list only in load()).
     // Clear the rows up front; load() fills in the new account's list.
     this.setArticles([]);
+    // Suppress the empty state until the new account's load lands, otherwise
+    // "暂无文章" flashes in the gap.
+    this.listLoaded = false;
     // Account identity, feed lists and group lists are all account-scoped reads
     // with no dependency between them (remapSelectionToAccount runs after all
     // four are ready). Fetch them together instead of stacking six serial DB
@@ -1002,6 +1060,9 @@ export struct ArticleListView {
     if (!loadCompleted) {
       await this.refreshFeeds();
     }
+    // The stale-sequence guard may discard the load above; either way the
+    // empty state can be shown from here on (feeds are refreshed in that case).
+    this.listLoaded = true;
     } finally {
       this.accountSwitchInFlight = false;
     }
@@ -1031,10 +1092,7 @@ export struct ArticleListView {
         name = credentials.username;
       }
       this.accountName = name;
-      // 本地账号的类型文案（「本地」）不再展示；保留原赋值语句以便恢复。
-      // this.accountTypeLabel = accountTypeShortName(account.type);
-      this.accountTypeLabel = account.type === AccountType.LOCAL
-        ? '' : accountTypeShortName(account.type);
+      this.accountTypeLabel = accountTypeShortName(account.type);
     }
   }
 
@@ -1271,6 +1329,7 @@ export struct ArticleListView {
       this.globalUnread = 0;
       this.globalStarred = 0;
       this.globalAll = 0;
+      this.listLoaded = true;
       return true;
     }
     // Discard results from an older load: selecting a feed then tapping a filter
@@ -1330,6 +1389,7 @@ export struct ArticleListView {
     fullContentPrefetcher.ensureWindow(
       this.articles, this.firstVisibleIndex, this.visibleCount
     );
+    this.listLoaded = true;
     return true;
   }
 
@@ -1553,6 +1613,32 @@ export struct ArticleListView {
     if (AppStorage.get<string>('navMainTitle') !== title) {
       AppStorage.setOrCreate<string>('navMainTitle', title);
     }
+  }
+
+  private isBusyRefreshing(): boolean {
+    // `syncActive` is global (any account); the empty state/overlay must only
+    // claim "刷新中…" when the account being SHOWN is the one syncing, or an
+    // empty account would spin forever while another one syncs in background.
+    const activeId: string = settingsStore.get().activeAccountId;
+    const syncingThisAccount: boolean = this.syncActiveTick >= 0 && isAccountSyncing(activeId);
+    return this.isRefreshing || this.isSyncing || syncingThisAccount;
+  }
+
+  private emptyStateTitle(): string {
+    if (this.iconFeeds.length === 0) {
+      return '还没有订阅源';
+    }
+    if (this.currentFilter === FILTER_STARRED) {
+      return '暂无星标文章';
+    }
+    if (this.currentFilter === FILTER_UNREAD) {
+      return '暂无未读文章';
+    }
+    return '暂无文章';
+  }
+
+  private emptyStateHint(): string {
+    return this.iconFeeds.length === 0 ? '打开订阅抽屉添加订阅' : '';
   }
 
   private titleText(): string {
@@ -1825,6 +1911,10 @@ export struct ArticleListView {
         } else {
           this.toggleStar(live);
         }
+        // A swipe-triggered toggle must also retract the open action area:
+        // otherwise the row stays swiped while its icon flips to the opposite
+        // action, and the next tap hits the wrong intent.
+        this.scroller().closeAllSwipeActions();
       })
     }
   }
@@ -2356,6 +2446,10 @@ export struct ArticleListView {
           .padding({ left: 16, right: 16, bottom: 10 })
         }
 
+        // The pull gesture translates the Refresh CHILD, so the "刷新中…" label
+        // lives in this wrapper (a sibling of Refresh) instead of inside it:
+        // otherwise pulling the list dragged the text down with the content.
+        Stack() {
         Refresh({ refreshing: $$this.isRefreshing }) {
           Stack() {
             // Previous snapshot slides out; non-interactive during the transition.
@@ -2420,6 +2514,30 @@ export struct ArticleListView {
               // background flash on scroll mark / finger release.)
               }, (article: Article) => articleRowKey(article))
 
+              if (this.articles.length === 0 && this.listLoaded && !this.isBusyRefreshing()) {
+                // Empty state lives inside the List (not only as an overlay) so
+                // the page is never blank after a failed sync, and the list
+                // stays draggable for pull-to-refresh retries.
+                ListItem() {
+                  Column({ space: 8 }) {
+                    Text(this.emptyStateTitle())
+                      .fontFamily(this.appFont())
+                      .fontSize(this.fs(15))
+                      .fontColor(this.secondaryColor())
+                    if (this.emptyStateHint().length > 0) {
+                      Text(this.emptyStateHint())
+                        .fontFamily(this.appFont())
+                        .fontSize(this.fs(13))
+                        .fontColor(this.secondaryColor())
+                    }
+                  }
+                  .width('100%')
+                  .height(320)
+                  .justifyContent(FlexAlign.Center)
+                    .alignItems(HorizontalAlign.Center)
+                }
+              }
+
               if (this.isRoot) {
                 // Trailing spacer: the floating HdsTabs capsule sits ~64vp above
                 // the bottom, so keep enough room for the last row to scroll fully
@@ -2434,7 +2552,9 @@ export struct ArticleListView {
             .translate({ y: this.curOffset })
             .cachedCount(8, true)
             .clip(false)
-            .divider({ strokeWidth: 1, color: themeDividerColor(this.themeIndex, this.darkMode) })
+            // No divider when the list is empty: the empty-state item and the
+            // trailing spacer would otherwise draw a stray line mid-page.
+            .divider({ strokeWidth: this.articles.length === 0 ? 0 : 1, color: themeDividerColor(this.themeIndex, this.darkMode) })
             .onReachEnd(() => { this.loadMore(); })
             .onScrollIndex((start: number, end: number) => {
               // A context switch swaps the rows but the List briefly keeps the
@@ -2526,9 +2646,31 @@ export struct ArticleListView {
           .clip(false)
         }
         .width('100%')
-        .layoutWeight(1)
+        .height('100%')
+        // Keep the immersive rows visible beyond the viewport (see the live
+        // list's clip(false)); the wrapper must not clip the Refresh content.
         .clip(false)
         .onRefreshing(() => this.sync())
+
+          // Empty list + an in-flight sync: there is no row area to pull, so
+          // surface the refresh state instead of a blank page (first install
+          // / first launch after adding an account). Centered on the WINDOW,
+          // not on the content area: the content starts below the status/title
+          // bars, which made the label look too low; the offset removes half of
+          // that top band.
+          if (this.articles.length === 0 && this.prevArticles.length === 0
+            && this.isBusyRefreshing()) {
+            Text('刷新中…')
+              .fontFamily(this.appFont())
+              .fontSize(this.fs(15))
+              .fontColor(this.secondaryColor())
+              .hitTestBehavior(HitTestMode.None)
+            .offset({ y: -this.embeddedReaderTopInset() / 2 })
+          }
+        }
+        .width('100%')
+        .layoutWeight(1)
+        .clip(false)
 
       }
       // In wide split mode the article column must FIT the space right of the

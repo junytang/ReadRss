@@ -5,6 +5,7 @@ import { Account, AccountType, EMPTY_SECURITY_KEY, isValidAccountType } from '..
 import { Article, ArticleNeighbors, Feed, FeedGroup } from '../model/Models';
 import { Logger } from '../common/Logger';
 import { PendingFilterIds } from '../rss/StatusDiffs';
+import { isAccountDeleted, markAccountDeleted, unmarkAccountDeleted } from '../account/AccountTombstones';
 
 /** Unread / starred / total counts for one scope, read in a single query. */
 export interface ArticleCounts {
@@ -385,6 +386,10 @@ class ReadYouDatabase {
   }
 
   async insertAccount(account: Account): Promise<void> {
+    // A deleted id is never handed out again, but add() purges rows left under
+    // the id by older builds right before inserting: that purge tombstones the
+    // id, and this clears it so the new account may write.
+    unmarkAccountDeleted(account.id);
     await this.exec(
       `INSERT OR REPLACE INTO account
        (id, name, type, security_key, update_at, last_article_id,
@@ -413,10 +418,18 @@ class ReadYouDatabase {
   }
 
   async deleteAccount(id: string): Promise<void> {
-    await this.exec('DELETE FROM article WHERE account_id = ?', [id]);
-    await this.exec('DELETE FROM feed WHERE account_id = ?', [id]);
-    await this.exec('DELETE FROM feed_group WHERE account_id = ?', [id]);
-    await this.exec('DELETE FROM account WHERE id = ?', [id]);
+    // Tombstone synchronously, before the first await: an in-flight sync may be
+    // one call away from writing rows for this account. Then delete in one
+    // serialized transaction so the ordering against insertArticles is total:
+    // batches queued BEFORE this transaction commit first and are removed here;
+    // batches queued AFTER see the tombstone and write nothing.
+    markAccountDeleted(id);
+    await this.withTransaction(async () => {
+      await this.exec('DELETE FROM article WHERE account_id = ?', [id]);
+      await this.exec('DELETE FROM feed WHERE account_id = ?', [id]);
+      await this.exec('DELETE FROM feed_group WHERE account_id = ?', [id]);
+      await this.exec('DELETE FROM account WHERE id = ?', [id]);
+    });
   }
 
   // ------------------------------- groups ---------------------------------
@@ -449,6 +462,9 @@ class ReadYouDatabase {
   }
 
   async upsertGroup(group: FeedGroup, accountId: string): Promise<void> {
+    if (isAccountDeleted(accountId)) {
+      return;
+    }
     await this.exec(
       `INSERT OR REPLACE INTO feed_group (id, account_id, name, sort_order) VALUES (?, ?, ?, ?)`,
       [group.id, accountId, group.name, group.sortOrder]
@@ -564,11 +580,61 @@ class ReadYouDatabase {
   }
 
   async upsertFeed(feed: Feed, accountId: string): Promise<void> {
+    if (isAccountDeleted(accountId)) {
+      return;
+    }
     await this.exec(
       `INSERT OR REPLACE INTO feed (id, account_id, title, url, group_id, icon_url, sort_order)
        VALUES (?, ?, ?, ?, ?, ?, ?)`,
       [feed.id, accountId, feed.title, feed.url, feed.groupId, feed.iconUrl, feed.sortOrder]
     );
+  }
+
+  /** Bulk OPML import: group inserts + feed existence checks + feed inserts
+   *  inside ONE transaction. The old per-row loop paid a transaction per feed
+   *  (plus one per group), so a 500-feed OPML made ~1000 serial DB round trips
+   *  (no progress, long `isSaving`). URLs already subscribed are skipped (same
+   *  first-wins rule); returns ONLY the feeds that were actually added, so the
+   *  caller can mark those (and only those) as loading — a skipped candidate
+   *  has no DB row and its mark would never settle. */
+  async importOpmlRows(groups: FeedGroup[], feeds: Feed[], accountId: string): Promise<Feed[]> {
+    const added: Feed[] = [];
+    if ((groups.length === 0 && feeds.length === 0) || isAccountDeleted(accountId)) {
+      return added;
+    }
+    await this.withTransaction(async () => {
+      if (isAccountDeleted(accountId)) {
+        return;
+      }
+      for (const group of groups) {
+        await this.exec(
+          `INSERT OR REPLACE INTO feed_group (id, account_id, name, sort_order) VALUES (?, ?, ?, ?)`,
+          [group.id, accountId, group.name, group.sortOrder]
+        );
+      }
+      for (const feed of feeds) {
+        const rs = await this.query(
+          'SELECT 1 FROM feed WHERE account_id = ? AND url = ? LIMIT 1',
+          [accountId, feed.url]
+        );
+        let exists: boolean = false;
+        try {
+          exists = this.nextRow(rs);
+        } finally {
+          this.closeRs(rs);
+        }
+        if (exists) {
+          continue;
+        }
+        await this.exec(
+          `INSERT OR REPLACE INTO feed (id, account_id, title, url, group_id, icon_url, sort_order)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          [feed.id, accountId, feed.title, feed.url, feed.groupId, feed.iconUrl, feed.sortOrder]
+        );
+        added.push(feed);
+      }
+    });
+    return added;
   }
 
   async deleteFeedById(id: string): Promise<void> {
@@ -797,6 +863,12 @@ class ReadYouDatabase {
     if (articles.length === 0) {
       return 0;
     }
+    // Reject writes for an account deleted mid-sync (see AccountTombstones).
+    // Checked again INSIDE the serialized transaction below, where it is
+    // ordered against deleteAccount's transaction body.
+    if (isAccountDeleted(accountId)) {
+      return 0;
+    }
     // Local subscriptions must not overwrite existing rows: Android's
     // insertListIfNotExist filters out links already in the DB, otherwise a
     // re-sync would reset is_read/is_starred and clear full_content (forcing a
@@ -811,6 +883,12 @@ class ReadYouDatabase {
     const chunkSize: number = 70;
     let inserted: number = 0;
     await this.withTransaction(async () => {
+      // Re-check at execution time: deleteAccount queues its own transaction on
+      // the same chain, so if the delete was enqueued first its tombstone is
+      // already visible here and the (now orphan) rows are not written.
+      if (isAccountDeleted(accountId)) {
+        return;
+      }
       for (let i: number = 0; i < articles.length; i += chunkSize) {
         let chunk: Article[] = articles.slice(i, i + chunkSize);
         if (ignoreExisting) {

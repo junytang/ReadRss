@@ -21,8 +21,10 @@ import { bumpTick } from './AppTicks';
 /** App-wide navigation stack so nested views can navigate without prop drilling. */
 export const navStack: NavPathStack = new NavPathStack();
 
-/** Root article-list scroller (shared instance for the root page). */
-export const rootListScroller: Scroller = new Scroller();
+/** Root article-list scroller (shared instance for the root page). ListScroller
+ *  (not Scroller) so callers can close swipe actions programmatically
+ *  (closeAllSwipeActions) after tapping a swipe-menu button. */
+export const rootListScroller: ListScroller = new ListScroller();
 
 const noParam: EmptyNavParam = {};
 

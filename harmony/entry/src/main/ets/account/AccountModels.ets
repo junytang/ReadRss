@@ -95,6 +95,24 @@ export function dbId(accountId: string, remoteIdValue: string): string {
   return `${accountId}$${remoteIdValue}`;
 }
 
+/** Next account id. Mirrors Android's AUTOINCREMENT row id: an id is NEVER
+ *  reused. max(existing)+1 alone recycled the highest id as soon as that
+ *  account was deleted, so a sync still in flight for the deleted account
+ *  could write rows that a later account created with the same id inherited
+ *  (feed ids are `${accountId}$hash(url)`, so a re-import collided exactly).
+ *  `seq` is a persisted high-water mark that keeps the id above every id ever
+ *  handed out, not just the ones still present. */
+export function allocateAccountId(existingIds: string[], seq: number): number {
+  let next: number = seq > 1 ? seq : 1;
+  for (const id of existingIds) {
+    const value: number = Number.parseInt(id, 10);
+    if (!Number.isNaN(value) && value + 1 > next) {
+      next = value + 1;
+    }
+  }
+  return next;
+}
+
 /** Account prefix of a db id ("${accountId}$…"). Malformed ids (no `$`, or an
  *  empty prefix) return '' so callers' account match simply skips them. */
 export function accountPrefixOf(id: string): string {

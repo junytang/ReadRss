@@ -20,13 +20,19 @@ export interface Feed {
 /**
  * Filter feeds for the subscription drawer: unread keeps feeds with unread
  * articles, starred keeps feeds with starred articles, all keeps everything.
+ * `keep` is an optional exemption predicate (e.g. feeds still loading/failed
+ * in the local sync): those stay visible even without a count, so an imported
+ * source does not vanish before its first articles arrive.
  */
-export function filterFeedsByDrawer(feeds: Feed[], filter: string): Feed[] {
+export function filterFeedsByDrawer(
+  feeds: Feed[], filter: string, keep?: (feed: Feed) => boolean
+): Feed[] {
+  const exempt: (feed: Feed) => boolean = keep === undefined ? (_feed: Feed): boolean => false : keep;
   if (filter === 'unread') {
-    return feeds.filter((feed: Feed) => feed.unreadCount > 0);
+    return feeds.filter((feed: Feed): boolean => exempt(feed) || feed.unreadCount > 0);
   }
   if (filter === 'starred') {
-    return feeds.filter((feed: Feed) => feed.starredCount > 0);
+    return feeds.filter((feed: Feed): boolean => exempt(feed) || feed.starredCount > 0);
   }
   return feeds;
 }

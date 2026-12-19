@@ -6,12 +6,15 @@ import {
   CredentialCodec,
   EMPTY_SECURITY_KEY,
   RemoteCredentials,
+  allocateAccountId,
   dbId,
   emptyCredentials,
 } from './AccountModels';
 import { Feed, FeedGroup } from '../model/Models';
 import { Logger } from '../common/Logger';
 import { gReaderTokenStore } from '../rss/GReaderTokenStore';
+import { markAccountDeleted } from './AccountTombstones';
+import { clearFeedSyncStates } from '../rss/FeedSyncStatus';
 
 export const DEFAULT_GROUP_SUFFIX: string = 'read_you_app_default_group';
 const INITIAL_FEED_URL: string = 'https://github.com/ReadYouApp/ReadYou/releases.atom';
@@ -96,11 +99,15 @@ class ReadYouAccountRepository {
   /** Creates an account; credentials are DES-encrypted before storage. */
   async add(type: AccountType, name: string, credentials: RemoteCredentials): Promise<Account> {
     const accounts: Account[] = await this.list();
-    let next: number = 1;
-    for (const account of accounts) {
-      next = Math.max(next, Number.parseInt(account.id, 10) + 1);
-    }
+    const existingIds: string[] = accounts.map((account: Account): string => account.id);
+    // Never recycle an id (Android AUTOINCREMENT parity): allocate from the
+    // persisted sequence so an in-flight sync of a just-deleted account cannot
+    // write rows under an id a new account is about to take. Persist the new
+    // sequence BEFORE creating the account: if the app dies mid-create the id
+    // is burnt instead of being handed out twice.
+    const next: number = allocateAccountId(existingIds, await settingsStore.accountIdSeq());
     const id: string = next.toString();
+    await settingsStore.setAccountIdSeq(next + 1);
     const account: Account = {
       id: id,
       name: name,
@@ -117,6 +124,9 @@ class ReadYouAccountRepository {
       keepArchived: 2592000000,
       syncBlockList: '',
     };
+    // Purge rows a pre-fix build may have left under this id (recycled ids used
+    // to inherit them). insertAccount below clears the tombstone this sets.
+    await database.deleteAccount(id);
     await database.insertAccount(account);
     if (type === AccountType.LOCAL) {
       await this.createDefaultGroup(id);
@@ -135,6 +145,10 @@ class ReadYouAccountRepository {
   /** Deletes an account. The last account may be removed too; the empty-state
    *  UI guides the user. The first-run navigation guide is NOT re-armed. */
   async remove(id: string): Promise<boolean> {
+    // Mark BEFORE any await: a sync for this account may be between its feed
+    // fetch and its DB inserts, and its writes must be rejected from now on
+    // (otherwise it resurrects feed/article rows for a deleted account).
+    markAccountDeleted(id);
     const wasActive: boolean = settingsStore.get().activeAccountId === id;
     // Read the account BEFORE deleting it: GReader/FreshRSS cache ClientLogin
     // tokens keyed by server+username, and those must go with the account —
@@ -142,6 +156,10 @@ class ReadYouAccountRepository {
     // by a later account pointing at the same server (review fix 4.4).
     const account: Account | undefined = await database.getAccount(id);
     await database.deleteAccount(id);
+    // Drop the deleted account's runtime fetch states too: a stale Failed mark
+    // would otherwise outlive the account (and never be cleared, since ids are
+    // no longer reused it would just leak).
+    clearFeedSyncStates(id);
     if (account !== undefined
       && (account.type === AccountType.GOOGLE_READER || account.type === AccountType.FRESH_RSS)) {
       try {

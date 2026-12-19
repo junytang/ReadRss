@@ -10,7 +10,42 @@ import { readStatusStore } from './ReadStatusStore';
 import { StatusCommitter } from './StatusCommitter';
 import { articleBodyInFlight, fullContentInFlight } from './SyncRuntime';
 import { notifySyncFinal } from './SyncProgress';
+import { clearFeedSyncState } from './FeedSyncStatus';
 import { bumpTick } from '../common/AppTicks';
+
+// `syncActive` is a boolean UI gate, but syncs are keyed per account and can
+// genuinely overlap (pull-to-refresh on A, switch to B, B's first sync starts).
+// Counting them keeps the gate true until the LAST sync finishes: the old
+// unconditional `false` in finally let the first one clear the flag while the
+// other was still committing (spinner vanished, loadMore/reload gating broke).
+// The per-account map lets the empty state ask "is THIS account syncing?"
+// instead of showing "刷新中…" because some other account is.
+let activeSyncCount: number = 0;
+const syncingByAccount: Map<string, number> = new Map<string, number>();
+
+/** True while the given account has its own sync in flight. */
+export function isAccountSyncing(accountId: string): boolean {
+  return accountId.length > 0 && syncingByAccount.has(accountId);
+}
+
+function beginActiveSync(accountId: string): void {
+  activeSyncCount += 1;
+  syncingByAccount.set(accountId, (syncingByAccount.get(accountId) ?? 0) + 1);
+  AppStorage.setOrCreate<boolean>('syncActive', true);
+  bumpTick('syncActiveTick');
+}
+
+function endActiveSync(accountId: string): void {
+  activeSyncCount = Math.max(0, activeSyncCount - 1);
+  const remaining: number = (syncingByAccount.get(accountId) ?? 0) - 1;
+  if (remaining <= 0) {
+    syncingByAccount.delete(accountId);
+  } else {
+    syncingByAccount.set(accountId, remaining);
+  }
+  AppStorage.setOrCreate<boolean>('syncActive', activeSyncCount > 0);
+  bumpTick('syncActiveTick');
+}
 
 /** Facade used by the UI; always operates on the active account. */
 class FeedRepository implements StatusCommitter {
@@ -302,32 +337,41 @@ class FeedRepository implements StatusCommitter {
     return database.articleCounts(account.id, feedId, groupId);
   }
 
-  // A single in-flight sync serves all callers. Multiple pages (and the
-  // first-launch sync) can request a sync at once; sharing the promise avoids
-  // duplicate network requests against the server.
-  private syncInFlight: Promise<SyncResult> | undefined = undefined;
+  // A single in-flight sync PER ACCOUNT serves all callers. Multiple pages
+  // (and the first-launch sync) can request a sync at once; sharing the
+  // promise avoids duplicate network requests against the server. Keyed by
+  // account id (not one global slot): deleting an account while its sync is
+  // still running must NOT make the next account's first sync reuse the dead
+  // account's promise — that silently skipped the new account's initial sync
+  // and left its list empty until a manual pull.
+  private syncInFlight: Map<string, Promise<SyncResult>> = new Map<string, Promise<SyncResult>>();
 
   async syncAll(): Promise<SyncResult> {
-    if (this.syncInFlight !== undefined) {
-      return this.syncInFlight;
+    const account: Account = await this.activeAccount();
+    const key: string = account.id;
+    const inFlight: Promise<SyncResult> | undefined = this.syncInFlight.get(key);
+    if (inFlight !== undefined) {
+      return inFlight;
     }
-    this.syncInFlight = this.doSync();
+    const task: Promise<SyncResult> = this.doSync(account);
+    this.syncInFlight.set(key, task);
     try {
-      return await this.syncInFlight;
+      return await task;
     } finally {
-      this.syncInFlight = undefined;
+      if (this.syncInFlight.get(key) === task) {
+        this.syncInFlight.delete(key);
+      }
     }
   }
 
-  private async doSync(): Promise<SyncResult> {
+  private async doSync(account: Account): Promise<SyncResult> {
     let succeeded: boolean = false;
     let failedCount: number = 0;
     // Global sync signal: true while ANY sync (page pull or background) is
     // committing, so the list can gate loadMore / expand uniformly. Page-local
     // isSyncing only covers pull-to-refresh.
-    AppStorage.setOrCreate<boolean>('syncActive', true);
+    beginActiveSync(account.id);
     try {
-      const account: Account = await this.activeAccount();
       // Push optimistic marks BEFORE reconciliation. Without this, the 10s
       // batcher debounce leaves a window where the server still has the old
       // state and sync's toUnread/toUnstar/toRead overwrite what the user just
@@ -344,8 +388,8 @@ class FeedRepository implements StatusCommitter {
       // Single authoritative end signal for every protocol and every error
       // path. Services only signal first-batch readiness; the final reload and
     // toast belong here, after all batches and reconciliation are committed.
-      AppStorage.setOrCreate<boolean>('syncActive', false);
-      notifySyncFinal(succeeded, failedCount);
+      endActiveSync(account.id);
+      notifySyncFinal(succeeded, failedCount, account.id);
     }
   }
 
@@ -368,6 +412,10 @@ class FeedRepository implements StatusCommitter {
       throw new Error('Unsupported');
     }
     await service.deleteFeed(account, id);
+    // Drop the row's runtime fetch state (local sync spinner/error mark): the
+    // feed is gone, and a Loading/Failed entry nothing ever settles would leak
+    // in the state map until the whole account is deleted.
+    clearFeedSyncState(id);
   }
 
   /** Rename and/or move a feed. When the protocol can do both in one request
