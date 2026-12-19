@@ -35,6 +35,8 @@ export struct CenterMenuView {
   title: string = '';
   items: CenterMenuItem[] = [];
   onDismiss: () => void = () => {};
+  /** Left-align icon + label rows (account menu) instead of centering them. */
+  alignStart: boolean = false;
   @StorageLink('darkMode') darkMode: boolean = false;
   @StorageProp('themeIndex') themeIndex: number = 0;
   @StorageProp('fontDataTick') fontDataTick: number = 0;
@@ -87,8 +89,10 @@ export struct CenterMenuView {
               .textAlign(TextAlign.Center)
           }
           .width('100%')
-          .justifyContent(FlexAlign.Center)
-          .padding({ top: 14, bottom: 14 })
+          .justifyContent(this.alignStart ? FlexAlign.Start : FlexAlign.Center)
+          .padding(this.alignStart
+            ? { left: 20, right: 20, top: 14, bottom: 14 }
+            : { top: 14, bottom: 14 })
           .onClick(() => {
             this.onDismiss();
             item.action();

@@ -1,7 +1,10 @@
 import { HdsNavDestination } from '@kit.UIDesignKit';
+import { common } from '@kit.AbilityKit';
+import { picker, fileIo as fs } from '@kit.CoreFileKit';
+import { util } from '@kit.ArkTS';
 import { navDestinationTitleBar } from '../common/NavTitleBar';
 import { HeaderTitleRow } from './HeaderTitleRow';
-import { Account, accountTypeName } from '../account/AccountModels';
+import { Account, accountTypeShortName } from '../account/AccountModels';
 import { accountRepository } from '../account/AccountRepository';
 import { goBack, openAccountEditor } from '../common/NavigationService';
 import {
@@ -12,6 +15,10 @@ import { ToastUtil } from '../common/ToastUtil';
 import { bumpTick } from '../common/AppTicks';
 import { clearSyncCachesForAccount } from '../rss/SyncServiceFactory';
 import { ConfirmDialogView } from './ConfirmDialogView';
+import { CenterMenuView, CenterMenuItem } from './CenterMenuView';
+import { database } from '../data/Database';
+import { Feed, FeedGroup } from '../model/Models';
+import { buildOpml } from '../rss/OpmlExport';
 import { DANGER_COLOR } from '../common/ThemePalette';
 
 /** Account list: switch, edit, add and remove accounts. */
@@ -33,6 +40,8 @@ export struct AccountsView {
   @State accounts: Account[] = [];
   @State isLoading: boolean = true;
   @State pendingDelete: Account | undefined = undefined;
+  // Account whose per-row "more" menu is open ('' = none).
+  @State menuAccount: Account | undefined = undefined;
 
   private surfaceColor(): string {
     return themeSurfaceColor(this.themeIndex, this.darkMode);
@@ -98,6 +107,86 @@ export struct AccountsView {
     }
   }
 
+
+  private openAccountMenu(account: Account): void {
+    this.getUIContext().animateTo({ duration: 220, curve: Curve.EaseInOut }, () => {
+      this.menuAccount = account;
+    });
+  }
+
+  private dismissAccountMenu(): void {
+    this.getUIContext().animateTo({ duration: 220, curve: Curve.EaseInOut }, () => {
+      this.menuAccount = undefined;
+    });
+  }
+
+  private accountMenuItems(): CenterMenuItem[] {
+    const account: Account | undefined = this.menuAccount;
+    const items: CenterMenuItem[] = [];
+    if (account === undefined) {
+      return items;
+    }
+    items.push(new CenterMenuItem('编辑账户', $r('app.media.ic_edit'), this.primaryColor(), () => {
+      openAccountEditor(account.id);
+    }));
+    items.push(new CenterMenuItem('删除账户', $r('app.media.ic_delete'), DANGER_COLOR, () => {
+      this.confirmDelete(account);
+    }));
+    items.push(new CenterMenuItem('导出 OPML', $r('app.media.ic_share'), this.primaryColor(), () => {
+      this.exportAccount(account);
+    }));
+    return items;
+  }
+
+  /** Save every feed of this account (with its groups) as an OPML file via
+   *  the system document picker. */
+  private async exportAccount(account: Account): Promise<void> {
+    try {
+      const feeds: Feed[] = await database.listFeeds(account.id);
+      if (feeds.length === 0) {
+        ToastUtil.show(this.getUIContext(), '该账号还没有订阅源');
+        return;
+      }
+      const groups: FeedGroup[] = await database.listGroups(account.id);
+      const xml: string = buildOpml(groups, feeds, `${account.name} subscriptions`);
+      const context = this.getUIContext().getHostContext() as common.Context;
+      const options: picker.DocumentSaveOptions = {
+        newFileNames: [this.opmlFileName(account)],
+      };
+      const uris: string[] = await new picker.DocumentViewPicker(context).save(options);
+      if (uris.length === 0) {
+        return; // user cancelled
+      }
+      const file = fs.openSync(uris[0], fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.TRUNC);
+      try {
+        // writeSync may write fewer bytes than requested (it returns the count);
+        // keep writing the remainder so a partial write cannot truncate the
+        // export. Encoded to bytes first: string writes cannot resume mid-way.
+        const bytes: Uint8Array = new util.TextEncoder().encodeInto(xml);
+        let offset: number = 0;
+        while (offset < bytes.length) {
+          const rest: ArrayBuffer = bytes.buffer.slice(
+            bytes.byteOffset + offset, bytes.byteOffset + bytes.length);
+          const written: number = fs.writeSync(file.fd, rest);
+          if (written <= 0) {
+            throw new Error('文件写入中断');
+          }
+          offset += written;
+        }
+      } finally {
+        fs.closeSync(file);
+      }
+      ToastUtil.show(this.getUIContext(), 'OPML 已导出');
+    } catch (error) {
+      ToastUtil.show(this.getUIContext(), `导出失败：${(error as Error).message}`);
+    }
+  }
+
+  private opmlFileName(account: Account): string {
+    const safe: string = account.name.replace(/[\\/:*?"<>|]/g, '_').trim();
+    return `${safe.length > 0 ? safe : 'subscriptions'}.opml`;
+  }
+
   private appFont(): string {
     return uiFont(this.fontDataTick, this.systemFontFamily);
   }
@@ -131,11 +220,19 @@ export struct AccountsView {
       .backgroundColor(themeBackgroundColor(this.themeIndex, this.darkMode))
   }
 
-  /** Full-screen delete confirmation (bindContentCover) so the scrim covers
-   *  the HDS title bar/status bar, not just the content below it. */
+  /** Full-screen layer for the per-account menu and the delete confirmation
+   *  (bindContentCover), so the scrim covers the HDS title bar too. */
   @Builder
-  confirmCover(): void {
-    if (this.pendingDelete !== undefined) {
+  accountCover(): void {
+    if (this.menuAccount !== undefined) {
+      CenterMenuView({
+        items: this.accountMenuItems(),
+        alignStart: true,
+        onDismiss: () => { this.dismissAccountMenu(); },
+      })
+        .width('100%')
+        .height('100%')
+    } else if (this.pendingDelete !== undefined) {
       ConfirmDialogView({
         title: '删除账号',
         description: `确定删除「${this.pendingDelete.name}」吗？`,
@@ -155,6 +252,7 @@ export struct AccountsView {
 
         if (this.accounts.length === 0 && !this.isLoading) {
           Text('暂无账号').fontFamily(this.appFont()).fontSize(this.fs(15)).fontColor(this.secondaryColor())
+            .padding(16)
         } else {
           List() {
             ForEach(this.accounts, (account: Account) => {
@@ -176,7 +274,7 @@ export struct AccountsView {
                           .margin({ left: 8 })
                       }
                     }
-                    Text(accountTypeName(account.type)).fontFamily(this.appFont())
+                    Text(accountTypeShortName(account.type)).fontFamily(this.appFont())
                       .fontSize(this.fs(12))
                       .fontColor(this.secondaryColor())
                       .margin({ top: 5 })
@@ -184,36 +282,18 @@ export struct AccountsView {
                   .layoutWeight(1)
                   .alignItems(HorizontalAlign.Start)
 
-                  Row() {
-                    // Same 38vp circle + 19vp icon as the navigation bars.
-                    Button() {
-                      Image($r('sys.media.ohos_ic_public_edit'))
-                        .width(19)
-                        .height(19)
-                        .fillColor(this.textColor())
-                    }
-                    .type(ButtonType.Circle)
-                    .width(38)
-                    .height(38)
-                    .backgroundColor(this.surfaceColor())
-                    .onClick(() => openAccountEditor(account.id))
-
-                    if (this.accounts.length > 1) {
-                      Button() {
-                        Image($r('app.media.ic_delete'))
-                          .width(19)
-                          .height(19)
-                          .fillColor(DANGER_COLOR)
-                      }
-                      .type(ButtonType.Circle)
-                      .width(38)
-                      .height(38)
-                      // Space the destructive button away from edit.
-                      .margin({ left: 16 })
-                      .backgroundColor(this.surfaceColor())
-                      .onClick(() => this.confirmDelete(account))
-                    }
+                  // One standard "more" button: edit / delete / export OPML.
+                  Button() {
+                    Image($r('app.media.ic_more'))
+                      .width(19)
+                      .height(19)
+                      .fillColor(this.textColor())
                   }
+                  .type(ButtonType.Circle)
+                  .width(38)
+                  .height(38)
+                  .backgroundColor(this.surfaceColor())
+                  .onClick(() => this.openAccountMenu(account))
                 }
                 .width('100%')
                 .padding({ left: 16, right: 12, top: 14, bottom: 14 })
@@ -232,12 +312,6 @@ export struct AccountsView {
           .divider({ strokeWidth: 1, color: themeDividerColor(this.themeIndex, this.darkMode) })
         }
 
-        // Text('本地账号直接抓取 RSS；Fever 与 Google Reader / FreshRSS 通过远程服务同步。').fontFamily(this.appFont())
-        // Text('Fever / Google Reader / FreshRSS / Miniflux 通过远程服务同步。').fontFamily(this.appFont())
-        //  .fontSize(this.fs(12))
-        //  .fontColor(this.secondaryColor())
-        //  .padding(16)
-
       }
       .width('100%')
       .height('100%')
@@ -245,12 +319,18 @@ export struct AccountsView {
       // Content-Stack host (not HdsNavDestination) so the title-bar material /
       // back-button color does not cross-fade when the cover opens.
       .bindContentCover(
-        this.pendingDelete !== undefined,
-        this.confirmCover(),
+        this.menuAccount !== undefined || this.pendingDelete !== undefined,
+        this.accountCover(),
         {
           backgroundColor: Color.Transparent,
           transition: TransitionEffect.OPACITY.animation({ duration: 220, curve: Curve.EaseInOut }),
-          onWillDismiss: (action: DismissContentCoverAction) => { this.dismissDelete(); },
+          onWillDismiss: (action: DismissContentCoverAction) => {
+            if (this.menuAccount !== undefined) {
+              this.dismissAccountMenu();
+            } else {
+              this.dismissDelete();
+            }
+          },
         }
       )
     }

@@ -33,8 +33,12 @@ import subscribeTest from './Subscribe.test';
 import articleDataSourceTest from './ArticleDataSource.test';
 import markDirectionTest from './MarkDirection.test';
 import scrollMarkTest from './ScrollMark.test';
+import opmlExportTest from './OpmlExport.test';
+import opmlImportTest from './OpmlImport.test';
+import feedSyncStatusTest from './FeedSyncStatus.test';
 import startupInitTest from './StartupInit.test';
 import feedListRowsTest from './FeedListRows.test';
+import accountLifecycleTest from './AccountLifecycle.test';
 
 export default function testsuite(): void {
   parserTest();
@@ -72,6 +76,10 @@ export default function testsuite(): void {
   articleDataSourceTest();
   markDirectionTest();
   scrollMarkTest();
+  opmlExportTest();
+  opmlImportTest();
+  feedSyncStatusTest();
   startupInitTest();
   feedListRowsTest();
+  accountLifecycleTest();
 }
