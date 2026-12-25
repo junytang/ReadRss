@@ -9,15 +9,19 @@ export class CenterMenuItem {
   label: string = '';
   icon: Resource | undefined = undefined;
   iconColor: string | undefined = undefined;
+  /** false keeps the original artwork colors (brand icons); true tints the
+   *  monochrome SVG with iconColor/textColor. */
+  tint: boolean = true;
   action: () => void = () => {};
 
   constructor(
     label: string, icon: Resource | undefined, iconColor: string | undefined,
-    action: () => void,
+    action: () => void, tint: boolean = true,
   ) {
     this.label = label;
     this.icon = icon;
     this.iconColor = iconColor;
+    this.tint = tint;
     this.action = action;
   }
 }
@@ -37,6 +41,8 @@ export struct CenterMenuView {
   onDismiss: () => void = () => {};
   /** Left-align icon + label rows (account menu) instead of centering them. */
   alignStart: boolean = false;
+  /** Dialog width; icon + long brand labels need more than the default 50%. */
+  dialogWidth: string = '50%';
   @StorageLink('darkMode') darkMode: boolean = false;
   @StorageProp('themeIndex') themeIndex: number = 0;
   @StorageProp('fontDataTick') fontDataTick: number = 0;
@@ -78,11 +84,16 @@ export struct CenterMenuView {
             .padding({ top: 12, bottom: 4 })
         }
         ForEach(this.items, (item: CenterMenuItem) => {
-          Row({ space: 10 }) {
+          Row({ space: this.alignStart ? 15 : 10 }) {
             if (item.icon !== undefined) {
-              Image(item.icon)
-                .width(24).height(24)
-                .fillColor(item.iconColor ?? this.textColor())
+              if (item.tint) {
+                Image(item.icon)
+                  .width(24).height(24)
+                  .fillColor(item.iconColor ?? this.textColor())
+              } else {
+                Image(item.icon)
+                  .width(24).height(24)
+              }
             }
             Text(item.label).fontFamily(this.appFont())
               .fontSize(this.fs(16)).fontColor(this.textColor())
@@ -99,7 +110,7 @@ export struct CenterMenuView {
           })
         }, (item: CenterMenuItem, index: number) => `${index}-${item.label}`)
       }
-      .width('50%')
+      .width(this.dialogWidth)
       .padding({ top: 8, bottom: 8 })
       .backgroundColor(this.surfaceColor())
       .borderRadius(16)

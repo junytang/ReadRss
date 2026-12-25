@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="77.1 77.1 350.8 350.8" width="24" height="24">
+  <!-- Glyph traced from the official Google Reader mark (Wikipedia
+       File:Google_Reader_logo.png): one dot plus two quarter-ring waves.
+       The red plate is intentionally omitted so the menu can tint it. -->
+  <circle cx="144" cy="360" r="38" fill="#FF000000"/>
+  <path fill="#FF000000" d="M100,100 A305,305 0 0 1 405,405 L350,405 A250,250 0 0 0 100,155 Z"/>
+  <path fill="#FF000000" d="M100,232 A173,173 0 0 1 273,405 L218,405 A118,118 0 0 0 100,287 Z"/>
+</svg>
