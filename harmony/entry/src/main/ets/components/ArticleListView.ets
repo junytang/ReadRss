@@ -17,6 +17,7 @@ import { Logger } from '../common/Logger';
 import { settingsStore } from '../data/SettingsStore';
 import { readStatusStore } from '../rss/ReadStatusStore';
 import { goBack, navStack, openArticle, openSettings, rootListScroller } from '../common/NavigationService';
+import { subscribeAppForeground, unsubscribeAppForeground } from '../common/ForegroundBus';
 import {
   ArticleScope, DESC_LONG, DESC_NONE, DESC_SHORT, FILTER_ALL, FILTER_STARRED, FILTER_UNREAD,
   ROUTE_READING, SWIPE_NONE, SWIPE_TOGGLE_READ, SWIPE_TOGGLE_STARRED,
@@ -257,7 +258,16 @@ export struct ArticleListView {
   // Set once the destination has been shown for the first time; later shows
   // (back from reader/settings) only refresh rows, not feeds/groups/counts.
   private hasBeenShown: boolean = false;
+  private foregroundRefreshTimer: number = -1;
+  private foregroundListener: () => void = (): void => {
+    this.onAppForeground();
+  };
   private lastSortUnreadEarliest: boolean = false;
+  // Articles inserted above the viewport by a background/sync reload. They were
+  // never seen by the user, so the scroll-mark sweep must not mark them read
+  // just because they sit above the current scroll position. Each id leaves the
+  // set as soon as it appears in the viewport.
+  private unseenArticleIds: Set<string> = new Set<string>();
   // Drives the visible article list; used by the title-bar tap to scroll to top
   // and to close the swipe menu after a swipe-action tap.
   private listScroller: ListScroller = new ListScroller();
@@ -449,6 +459,7 @@ export struct ArticleListView {
   private pendingShowSearch: boolean = false;
   @State accountName: string = '';
   @State accountTypeLabel: string = '';
+  @State accountType: AccountType = AccountType.LOCAL;
   // Kept in sync on account switch so global count deltas are scoped to the
   // active account (pending marks from the old account must not leak).
   private activeAccountId: string = '';
@@ -883,6 +894,65 @@ export struct ArticleListView {
     this.refreshFeedBadges();
   }
 
+  /** App resumed: reload feeds/groups/counts/rows from the DB so background
+   *  extension writes (invisible to our AppStorage ticks) become visible. */
+  onAppForeground(): void {
+    // No hasBeenShown guard: the root list's NavDestination.onShown may never
+    // run, leaving that flag false, and this event then returned before any
+    // refresh. A redundant refresh during startup is harmless.
+    // Background sync writes from another process, so its ticks never reach
+    // this page. Refresh counts and the drawer explicitly, independently of
+    // load(): a concurrent rows-only onShown load can invalidate load's paging
+    // sequence before it reaches refreshCounts(), which left the header stuck
+    // at the pre-background unread count even though the rows were reloaded.
+    // Two list instances can each subscribe (root + split host). Coalesce them
+    // so one resume
+    // costs one counts query + one reload instead of five.
+    if (this.foregroundRefreshTimer !== -1) {
+      clearTimeout(this.foregroundRefreshTimer);
+    }
+    this.foregroundRefreshTimer = setTimeout(() => {
+      this.foregroundRefreshTimer = -1;
+      const previousTotal: number | undefined = this.cachedGlobal?.total;
+      this.refreshCounts().then(() => {
+        this.refreshFeedBadges();
+        // No rows were added while we were away: only the counts may have
+        // changed (e.g. reconciliation). Reloading the list here moved the
+        // scroll position for no reason, which is the regression this guard
+        // removes.
+        if (previousTotal !== undefined && this.cachedGlobal !== undefined
+          && this.cachedGlobal.total === previousTotal) {
+          return;
+        }
+        // Product choice (B): when the background refresh inserted unseen rows
+        // ABOVE the viewport, jump to the top so the user lands on the newest
+        // articles instead of being silently pushed down. Appended-at-the-bottom
+        // rows (ascending sort) keep the current position.
+        this.reloadSyncList(true).then(() => {
+        let insertedAbove: boolean = false;
+        for (const article of this.articles.slice(0, Math.max(0, this.firstVisibleIndex))) {
+          if (this.unseenArticleIds.has(article.id)) {
+            insertedAbove = true;
+            break;
+          }
+        }
+        if (insertedAbove) {
+          try {
+            this.scroller().scrollToIndex(0, false, ScrollAlign.START);
+          } catch (error) {
+            Logger.warn(`Scroll-to-top after background update failed: ${(error as Error).message}`);
+          }
+          this.firstVisibleIndex = 0;
+        }
+        }).catch((error: Error) => {
+          Logger.warn(`Foreground reload failed: ${error.message}`);
+        });
+      }).catch((error: Error) => {
+        Logger.warn(`Foreground counts refresh failed: ${error.message}`);
+      });
+    }, 200);
+  }
+
   /** A feed's fetch state changed (local sync): re-project the drawer rows.
    *  Feeds that are loading/failed are exempt from the unread/starred
    *  count filter (see applyFeedFilter), so this is what makes an imported
@@ -921,7 +991,7 @@ export struct ArticleListView {
    *  should see next. Called from a 300ms coalescing timer (onSyncRows) and
    *  on first/final batch, so a commit storm costs at most one reload per
    *  window. */
-  private async reloadSyncList(): Promise<void> {
+  private async reloadSyncList(skipCounts: boolean = false): Promise<void> {
     if (this.disposed) {
       return;
     }
@@ -955,7 +1025,7 @@ export struct ArticleListView {
     try {
       // rowsOnly: a sync batch only changes article rows; feeds/groups are
       // unaffected and their queries are the expensive ones.
-      if (!(await this.load(false, true, true, undefined, true))) {
+      if (!(await this.load(false, true, true, undefined, true, skipCounts))) {
         return;
       }
       if (anchorArticle === undefined) {
@@ -1093,10 +1163,12 @@ export struct ArticleListView {
       }
       this.accountName = name;
       this.accountTypeLabel = accountTypeShortName(account.type);
+      this.accountType = account.type;
     }
   }
 
   async aboutToAppear(): Promise<void> {
+    subscribeAppForeground(this.foregroundListener);
     this.disposed = false;
     this.currentFeedId = this.feedId;
     // Publish the split pane width so the outer title bar can place the
@@ -1116,6 +1188,11 @@ export struct ArticleListView {
   }
 
   aboutToDisappear(): void {
+    unsubscribeAppForeground(this.foregroundListener);
+    if (this.foregroundRefreshTimer !== -1) {
+      clearTimeout(this.foregroundRefreshTimer);
+      this.foregroundRefreshTimer = -1;
+    }
     this.disposed = true;
     // Cancel pending deferred work so it does not keep querying the DB or hold
     // this component alive after the list has been popped.
@@ -1154,6 +1231,18 @@ export struct ArticleListView {
    *  ReadStatusStore. Called only when scrolling stops (ScrollState.Idle), so a
    *  continuous scroll does not fire it on every frame. Mirrors Android: unread
    *  tab only. */
+  /** Articles that reached the viewport are no longer "unseen insertions" and
+   *  may be scroll-marked normally afterwards. */
+  private markVisibleArticlesSeen(start: number, end: number): void {
+    if (this.unseenArticleIds.size === 0) {
+      return;
+    }
+    const last: number = Math.min(end, this.articles.length - 1);
+    for (let i: number = Math.max(0, start); i <= last; i++) {
+      this.unseenArticleIds.delete(this.articles[i].id);
+    }
+  }
+
   private markScrolledArticles(start: number): void {
     if (!this.markReadOnScroll || this.currentFilter !== FILTER_UNREAD) {
       return;
@@ -1194,6 +1283,11 @@ export struct ArticleListView {
     let markedCount: number = 0;
     for (let i: number = 0; i < indices.length; i++) {
       const article: Article = this.articles[indices[i]];
+      // Inserted above the viewport by a sync that ran while the app was in the
+      // background: never visible, so never "scrolled past".
+      if (this.unseenArticleIds.has(article.id)) {
+        continue;
+      }
       // Local diff is the source of truth; the store publishes a tick that
       // re-projects rows and re-derives counts. markRead is silent so the
       // batch publishes ONE tick (notifyChanged below) -> one in-place row
@@ -1257,7 +1351,8 @@ export struct ArticleListView {
 
   private async load(
     resetPaging: boolean = true, fromSync: boolean = false, snapToTop: boolean = true,
-    prefetchedLists?: [Feed[], FeedGroup[]], rowsOnly: boolean = false
+    prefetchedLists?: [Feed[], FeedGroup[]], rowsOnly: boolean = false,
+    skipCounts: boolean = false
   ): Promise<boolean> {
     if (this.disposed) {
       return false;
@@ -1369,6 +1464,19 @@ export struct ArticleListView {
     // Re-project local diffs onto DB rows so locally-changed read/star state
     // survives a reload (the DB commit is still pending in the store).
     readStatusStore.applyTo(articles);
+    if (resetPaging) {
+      this.unseenArticleIds.clear();
+    } else if (this.articles.length > 0) {
+      const previousIds: Set<string> = new Set<string>();
+      for (const previous of this.articles) {
+        previousIds.add(previous.id);
+      }
+      for (const article of articles) {
+        if (!previousIds.has(article.id)) {
+          this.unseenArticleIds.add(article.id);
+        }
+      }
+    }
     this.setArticles(articles);
     this.paging.updateHasMore(articles.length, this.paging.getDisplayLimit());
     this.finishSlide();
@@ -1384,8 +1492,12 @@ export struct ArticleListView {
     this.scheduleExpand(seq);
     if (seq !== this.paging.getLoadSeq()) return false;
     // Derive counts from DB + local diff (refreshCounts does both queries).
-    await this.refreshCounts();
-    if (seq !== this.paging.getLoadSeq()) return false;
+    // Foreground/onShown callers already refreshed them explicitly and pass
+    // skipCounts so one resume runs the aggregate queries only once.
+    if (!skipCounts) {
+      await this.refreshCounts();
+      if (seq !== this.paging.getLoadSeq()) return false;
+    }
     fullContentPrefetcher.ensureWindow(
       this.articles, this.firstVisibleIndex, this.visibleCount
     );
@@ -1413,6 +1525,7 @@ export struct ArticleListView {
     );
     if (seq !== this.paging.getLoadSeq()) return;
     readStatusStore.applyTo(articles);
+    this.unseenArticleIds.clear();
     this.setArticles(articles);
     this.paging.updateHasMore(articles.length, this.paging.getDisplayLimit());
     this.finishSlide();
@@ -2113,6 +2226,7 @@ export struct ArticleListView {
     );
     if (seq !== this.paging.getLoadSeq()) return;
     readStatusStore.applyTo(articles);
+    this.unseenArticleIds.clear();
     this.setArticles(articles);
     this.paging.updateHasMore(articles.length, this.paging.getDisplayLimit());
     this.finishSlide();
@@ -2583,6 +2697,9 @@ export struct ArticleListView {
                 return;
               }
 
+              // Only after the stale-viewport guard: a context switch reports
+              // indices against the OLD array and must not clear unseen marks.
+              this.markVisibleArticlesSeen(start, end);
               this.firstVisibleIndex = start;
               this.visibleCount = end >= start ? end - start + 1 : 0;
               this.firstVisibleGen = this.layoutGen;
@@ -2738,6 +2855,7 @@ export struct ArticleListView {
           currentFilter: this.currentFilter,
           accountName: this.accountName,
           accountTypeLabel: this.accountTypeLabel,
+          accountType: this.accountType,
           bannerLabel: this.currentFilter === FILTER_STARRED ? '星标'
             : (this.currentFilter === FILTER_ALL ? '全部' : '未读'),
           selectedFeedId: this.currentFeedId,
@@ -2858,6 +2976,7 @@ export struct ArticleListView {
             currentFilter: this.currentFilter,
             accountName: this.accountName,
             accountTypeLabel: this.accountTypeLabel,
+            accountType: this.accountType,
             bannerLabel: this.currentFilter === FILTER_STARRED ? '星标'
               : (this.currentFilter === FILTER_ALL ? '全部' : '未读'),
             selectedFeedId: this.currentFeedId,
@@ -2992,7 +3111,13 @@ export struct ArticleListView {
         this.hasBeenShown = true;
         return;
       }
-      await this.load(false, this.isSyncing, false, undefined, true);
+      // Background sync writes in another process; returning to this page is
+      // also a chance to pick its counts up (rows-only load skips them).
+      this.refreshCounts().catch((error: Error) => {
+        Logger.warn(`onShown counts refresh failed: ${error.message}`);
+      });
+      this.refreshFeedBadges();
+      await this.load(false, this.isSyncing, false, undefined, true, true);
     })
   }
 }

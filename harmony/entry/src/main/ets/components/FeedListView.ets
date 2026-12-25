@@ -7,6 +7,8 @@ import { readStatusStore } from '../rss/ReadStatusStore';
 import { FeedListRow, buildFeedListRows } from '../model/FeedListRows';
 import { FeedSyncState, feedSyncState } from '../rss/FeedSyncStatus';
 import { DANGER_COLOR } from '../common/ThemePalette';
+import { AccountType } from '../account/AccountModels';
+import { accountTypeIcon } from '../common/AccountTypeArtwork';
 
 /**
  * Subscription drawer panel. A controlled component: the parent
@@ -49,6 +51,7 @@ export struct FeedListView {
   @Prop @Watch('onSelectionChanged') currentFilter: string = FILTER_ALL;
   @Prop accountName: string = '';
   @Prop accountTypeLabel: string = '';
+  @Prop accountType: AccountType = AccountType.LOCAL;
   @Prop bannerLabel: string = '';
   @Prop @Watch('onSelectionChanged') selectedFeedId: string = '';
   @Prop @Watch('onSelectionChanged') selectedGroupId: string = '';
@@ -202,6 +205,11 @@ export struct FeedListView {
   @Builder
   header(): void {
     Row() {
+      // Protocol icon, mirroring the account list rows.
+      Image(accountTypeIcon(this.accountType))
+        .width(30).height(30)
+        .fillColor(this.primaryColor())
+        .margin({ right: 10 })
       Column() {
         Text(this.accountName.length > 0 ? this.accountName : '订阅源')
           .fontFamily(this.appFont())

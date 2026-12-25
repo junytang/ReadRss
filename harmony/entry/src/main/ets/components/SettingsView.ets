@@ -10,7 +10,9 @@ import {
   uiFontSize, uiFont, themeBackgroundColor, themeDividerColor, themePrimaryColor,
   themeSecondaryColor, themeSurfaceColor, themeTextColor,
 } from '../common/UiKit';
-import { bundleManager } from '@kit.AbilityKit';
+import { bundleManager, common } from '@kit.AbilityKit';
+import { BusinessError } from '@kit.BasicServicesKit';
+import { notificationManager } from '@kit.NotificationKit';
 import { Logger } from '../common/Logger';
 import { ToastUtil } from '../common/ToastUtil';
 import { CenterMenuView, CenterMenuItem } from './CenterMenuView';
@@ -19,7 +21,6 @@ import { ConfirmDialogView } from './ConfirmDialogView';
 /** Which centered popup menu is open on the settings page ('' = none). */
 const MENU_NONE: string = '';
 const MENU_FETCH: string = 'fetch';
-const MENU_KEEP: string = 'keep';
 const MENU_CACHE: string = 'cache';
 
 /** Minimal settings screen covering the preferences that affect the MVP. */
@@ -38,7 +39,6 @@ export struct SettingsView {
   @State syncOnLaunch: boolean = true;
   @State markReadOnOpen: boolean = true;
   @State markReadOnScroll: boolean = false;
-  @State keepArticleDays: number = 30;
   @State fetchBatchSize: number = 100;
   @State versionLabel: string = 'v1.0.0';
   @State openMenu: string = MENU_NONE;
@@ -65,7 +65,6 @@ export struct SettingsView {
     this.syncOnLaunch = settings.syncOnLaunch;
     this.markReadOnOpen = settings.markReadOnOpen;
     this.markReadOnScroll = settings.markReadOnScroll;
-    this.keepArticleDays = settings.keepArticleDays;
     this.fetchBatchSize = settings.fetchBatchSize;
     this.loadVersion();
   }
@@ -88,20 +87,6 @@ export struct SettingsView {
       items.push(new CenterMenuItem(`${size} 条`, undefined, undefined, () => {
         this.fetchBatchSize = size;
         settingsStore.setFetchBatchSize(size);
-      }));
-    }
-    return items;
-  }
-
-  private keepDaysMenuItems(): CenterMenuItem[] {
-    const items: CenterMenuItem[] = [];
-    const values: number[] = [7, 14, 30, 90];
-    const labels: string[] = ['1 周', '2 周', '1 月', '3 月'];
-    for (let i: number = 0; i < values.length; i++) {
-      const days: number = values[i];
-      items.push(new CenterMenuItem(labels[i], undefined, undefined, () => {
-        this.keepArticleDays = days;
-        settingsStore.setKeepArticleDays(days);
       }));
     }
     return items;
@@ -142,9 +127,6 @@ export struct SettingsView {
     if (this.openMenu === MENU_FETCH) {
       return this.fetchBatchMenuItems();
     }
-    if (this.openMenu === MENU_KEEP) {
-      return this.keepDaysMenuItems();
-    }
     if (this.openMenu === MENU_CACHE) {
       return this.clearCacheMenuItems();
     }
@@ -157,12 +139,19 @@ export struct SettingsView {
     });
   }
 
-  private keepDaysLabel(): string {
-    if (this.keepArticleDays === 7) return '1 周';
-    if (this.keepArticleDays === 14) return '2 周';
-    if (this.keepArticleDays === 30) return '1 月';
-    if (this.keepArticleDays === 90) return '3 月';
-    return `${this.keepArticleDays}天`;
+
+  /** Open the system's semi-modal notification settings for THIS app.
+   *  notificationManager.openNotificationSettings() is the platform API for
+   *  this (since API 13): it slides up directly on the app's own notification
+   *  page, unlike launching the Settings app with a URI (which first showed the
+   *  Settings home page and then pushed the target). */
+  private async openAppNotificationSettings(): Promise<void> {
+    const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
+    try {
+      await notificationManager.openNotificationSettings(context);
+    } catch (error) {
+      Logger.warn(`Open notification settings failed: ${(error as BusinessError).message}`);
+    }
   }
 
   private appFont(): string {
@@ -264,6 +253,31 @@ export struct SettingsView {
               .width('100%')
               .padding({ left: 16, right: 16, top: 14, bottom: 14 })
               .onClick(() => openAccounts())
+            }
+            .width('100%')
+            .backgroundColor(this.surfaceColor())
+            .borderRadius(10)
+
+            Text('通知').fontFamily(this.appFont()).fontSize(this.fs(14)).fontColor(this.secondaryColor())
+              .width('100%').textAlign(TextAlign.Start).padding({ left: 16, bottom: 8 })
+              .margin({ top: 24 })
+            Column() {
+              Row() {
+                Column() {
+                  Text('通知设置').fontFamily(this.appFont()).fontSize(this.fs(15)).fontColor(this.textColor())
+                  Text('跳转到系统设置，管理本应用的通知')
+                    .fontFamily(this.appFont()).fontSize(this.fs(13)).fontColor(this.secondaryColor())
+                    .margin({ top: 3 })
+                }
+                .layoutWeight(1)
+                .alignItems(HorizontalAlign.Start)
+                Image($r('sys.media.ohos_ic_public_arrow_right'))
+                  .width(18).height(18).fillColor(this.secondaryColor())
+              }
+              .width('100%')
+              .alignItems(VerticalAlign.Center)
+              .padding({ left: 16, right: 16, top: 14, bottom: 14 })
+              .onClick(() => { this.openAppNotificationSettings(); })
             }
             .width('100%')
             .backgroundColor(this.surfaceColor())
@@ -410,29 +424,6 @@ export struct SettingsView {
               .alignItems(VerticalAlign.Center)
               .padding({ left: 16, right: 16, top: 14, bottom: 14 })
 
-              this.divider()
-
-              Row() {
-                Column() {
-                  Text('保留文章时间').fontFamily(this.appFont()).fontSize(this.fs(15)).fontColor(this.textColor())
-                  Text('清理超过该时间的文章')
-                    .fontFamily(this.appFont()).fontSize(this.fs(13)).fontColor(this.secondaryColor())
-                    .margin({ top: 3 })
-                }
-                .layoutWeight(1)
-                .alignItems(HorizontalAlign.Start)
-                Row() {
-                  Text(this.keepDaysLabel()).fontFamily(this.appFont())
-                    .fontSize(this.fs(15)).fontColor(this.secondaryColor())
-                  Image($r('sys.media.ohos_ic_public_arrow_right'))
-                    .width(18).height(18).fillColor(this.secondaryColor()).margin({ left: 4 })
-                }
-                .alignItems(VerticalAlign.Center)
-                .onClick(() => { this.setMenuVisible(MENU_KEEP); })
-              }
-              .width('100%')
-              .alignItems(VerticalAlign.Center)
-              .padding({ left: 16, right: 16, top: 14, bottom: 14 })
             }
             .width('100%')
             .backgroundColor(this.surfaceColor())

@@ -117,11 +117,14 @@ class ReadYouAccountRepository {
         : CredentialCodec.encodeCredentials(credentials),
       updateAt: null,
       lastArticleId: null,
-      syncInterval: 30,
+      // Product default: manual (no period background task).
+      syncInterval: 0,
       syncOnStart: false,
       syncOnlyOnWiFi: false,
       syncOnlyWhenCharging: false,
-      keepArchived: 2592000000,
+      // Editor default (1 week) — the save flow applies the user's choice over
+      // this immediately, so there is no hidden global default.
+      keepArchived: 604800000,
       syncBlockList: '',
     };
     // Purge rows a pre-fix build may have left under this id (recycled ids used

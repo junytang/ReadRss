@@ -14,6 +14,8 @@ import {
 import { ToastUtil } from '../common/ToastUtil';
 import { bumpTick } from '../common/AppTicks';
 import { clearSyncCachesForAccount } from '../rss/SyncServiceFactory';
+import { cancelAccount as cancelBackgroundSync } from '../rss/BackgroundSyncScheduler';
+import { accountTypeIcon } from '../common/AccountTypeArtwork';
 import { ConfirmDialogView } from './ConfirmDialogView';
 import { CenterMenuView, CenterMenuItem } from './CenterMenuView';
 import { database } from '../data/Database';
@@ -98,6 +100,7 @@ export struct AccountsView {
     }
     try {
       await accountRepository.remove(account.id);
+      cancelBackgroundSync(account.id);
       // Drop protocol-level caches kept by singleton sync services so a
       // re-created account cannot inherit another account's state signature.
       clearSyncCachesForAccount(account.id);
@@ -258,6 +261,10 @@ export struct AccountsView {
             ForEach(this.accounts, (account: Account) => {
               ListItem() {
                 Row() {
+                  Image(accountTypeIcon(account.type))
+                    .width(26).height(26)
+                    .fillColor(this.primaryColor())
+                    .margin({ right: 12 })
                   Column() {
                     Row() {
                       Text(account.name).fontFamily(this.appFont())

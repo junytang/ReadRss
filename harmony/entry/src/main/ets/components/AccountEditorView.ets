@@ -22,13 +22,17 @@ import { syncServiceFor } from '../rss/SyncServiceFactory';
 import { bumpTick } from '../common/AppTicks';
 import { goBack } from '../common/NavigationService';
 import { Logger } from '../common/Logger';
-import { uiFontSize, uiFont, themePrimaryColor, themeBackgroundColor, themeSurfaceColor, themeTextColor, themeSecondaryColor, themeOnPrimaryColor } from '../common/UiKit';
+import { uiFontSize, uiFont, themePrimaryColor, themeBackgroundColor, themeSurfaceColor, themeTextColor, themeSecondaryColor, themeOnPrimaryColor, themeDividerColor } from '../common/UiKit';
 import { DANGER_COLOR } from '../common/ThemePalette';
 import { ToastUtil } from '../common/ToastUtil';
 import { MinifluxSyncService } from '../rss/MinifluxSyncService';
 import { OpmlDocument, OpmlFeedEntry, parseOpml } from '../rss/OpmlImport';
 import { normalizeFeedUrl } from '../rss/SubscribeSupport';
 import { FeedSyncState, setFeedSyncState } from '../rss/FeedSyncStatus';
+import { scheduleAccount } from '../rss/BackgroundSyncScheduler';
+import { backgroundIntervalMinutes } from '../rss/BackgroundScheduleRules';
+import { CenterMenuView, CenterMenuItem } from './CenterMenuView';
+import { accountTypeIcon } from '../common/AccountTypeArtwork';
 import { Feed, FeedGroup } from '../model/Models';
 
 /** Reject pathological OPML picks: the document is decoded into ONE string and
@@ -40,6 +44,41 @@ interface TypeChoice {
   type: AccountType;
   label: string;
 }
+
+interface IntervalChoice {
+  minutes: number;
+  label: string;
+}
+
+interface RetentionChoice {
+  ms: number;
+  label: string;
+}
+
+/** Android's interval list, but HarmonyOS delay tasks are throttled: anything
+ *  below ~2h still runs at ≈2h (the hint explains this). 0 = manual only. */
+const INTERVALS: IntervalChoice[] = [
+  { minutes: 0, label: '手动' },
+  { minutes: 120, label: '2 小时' },
+  { minutes: 240, label: '4 小时' },
+  { minutes: 480, label: '8 小时' },
+  { minutes: 720, label: '12 小时' },
+  { minutes: 1440, label: '24 小时' },
+];
+
+const MENU_ACCOUNT_TYPE: string = 'type';
+const MENU_INTERVAL: string = 'interval';
+const MENU_RETENTION: string = 'retention';
+
+const RETENTIONS: RetentionChoice[] = [
+  { ms: 0, label: '永久' },
+  { ms: 86400000, label: '1 天' },
+  { ms: 172800000, label: '2 天' },
+  { ms: 259200000, label: '3 天' },
+  { ms: 604800000, label: '1 周' },
+  { ms: 1209600000, label: '2 周' },
+  { ms: 2592000000, label: '1 月' },
+];
 
 const TYPES: TypeChoice[] = [
   { type: AccountType.LOCAL, label: '本地' },
@@ -75,6 +114,13 @@ export struct AccountEditorView {
   @State importGroups: string[] = [];
   @State importFileName: string = '';
   @State isPickingOpml: boolean = false;
+  // Per-account sync settings (Android parity). Defaults match add()/DB.
+  @State syncInterval: number = 0;
+  @State syncOnStart: boolean = false;
+  @State syncOnlyOnWiFi: boolean = false;
+  @State syncOnlyWhenCharging: boolean = false;
+  @State keepArchived: number = 604800000;
+  @State openMenu: string = '';
 
   private isNew(): boolean {
     return this.accountId.length === 0;
@@ -114,6 +160,13 @@ export struct AccountEditorView {
     }
     this.type = account.type;
     this.name = account.name;
+    // Old rows may still hold Android's sub-2h values; show the interval the
+    // system will actually use instead of a chip that no longer exists.
+    this.syncInterval = backgroundIntervalMinutes(account.syncInterval);
+    this.syncOnStart = account.syncOnStart;
+    this.syncOnlyOnWiFi = account.syncOnlyOnWiFi;
+    this.syncOnlyWhenCharging = account.syncOnlyWhenCharging;
+    this.keepArchived = account.keepArchived;
     if (account.type !== AccountType.LOCAL) {
       const credentials: RemoteCredentials = accountRepository.credentials(account);
       this.serverUrl = credentials.serverUrl;
@@ -273,19 +326,21 @@ export struct AccountEditorView {
     const resolvedName: string = this.name.trim().length > 0
       ? this.name.trim()
       : (this.type === AccountType.LOCAL ? '本地' : credentials.username);
+    let savedSuffix: string = '';
     try {
       if (this.isNew()) {
         // Android inserts first, then validates, then rolls back on failure.
         const previousActive: string = settingsStore.get().activeAccountId;
         const added: Account = await accountRepository.add(this.type, resolvedName, credentials);
+        this.applySyncSettingsTo(added);
+        await accountRepository.update(added);
         try {
           // Import BEFORE validation so a failed import is rolled back with the
           // account: this call used to sit outside this try, leaving a created
           // (and active) account behind on a DB error, so retrying "保存"
           // silently created a second account.
-          let importSummary: string = '';
           if (this.type === AccountType.LOCAL && this.importFeeds.length > 0) {
-            importSummary = await this.importOpmlFeeds(added);
+            savedSuffix = await this.importOpmlFeeds(added);
           }
           const service = syncServiceFor(added);
           const valid: boolean = await service.validCredentials(added);
@@ -301,16 +356,13 @@ export struct AccountEditorView {
                 ? `Miniflux 验证失败${detail.length > 0 ? `：${detail}` : '，请检查服务器地址与凭据'}`
                 : '验证失败：请检查服务器地址、用户名和密码');
           }
+          // Account is valid and persisted: register its background schedule.
+          scheduleAccount(added);
           // Android's doSyncOneTime() only enqueues background work and returns immediately.
           // Do not block the save flow on a potentially long first sync.
           rssRepository.syncAll().catch((error: Error) => {
             Logger.error(`Account initial sync failed: ${error.message}`);
           });
-          if (importSummary.length > 0) {
-            ToastUtil.show(this.getUIContext(), `账号已保存${importSummary}`);
-            goBack();
-            return;
-          }
         } catch (error) {
           await accountRepository.remove(added.id);
           await settingsStore.setActiveAccountId(previousActive);
@@ -332,13 +384,29 @@ export struct AccountEditorView {
           syncOnlyWhenCharging: account.syncOnlyWhenCharging,
           keepArchived: account.keepArchived, syncBlockList: account.syncBlockList,
         };
+        // Only re-validate against the server when connection settings actually
+        // changed. Editing just the sync/retention settings must save instantly
+        // and work offline instead of hitting the server again.
+        const previousType: AccountType = account.type;
+        const previousCredentials: RemoteCredentials | undefined = previousType === AccountType.LOCAL
+          ? undefined : accountRepository.credentials(account);
+        const credentialsChanged: boolean = this.type !== previousType
+          || (this.type !== AccountType.LOCAL && previousCredentials !== undefined
+            && (this.serverUrl !== previousCredentials.serverUrl
+              || this.username !== previousCredentials.username
+              || this.password !== previousCredentials.password
+              || this.clientCertificateAlias !== previousCredentials.clientCertificateAlias));
         account.type = this.type;
         account.name = resolvedName;
+        this.applySyncSettingsTo(account);
         if (this.type === AccountType.LOCAL) {
           account.securityKey = EMPTY_SECURITY_KEY;
         }
-        await accountRepository.update(account, this.type === AccountType.LOCAL ? undefined : credentials);
-        if (this.type !== AccountType.LOCAL) {
+        await accountRepository.update(
+          account,
+          this.type === AccountType.LOCAL ? undefined : (credentialsChanged ? credentials : undefined)
+        );
+        if (this.type !== AccountType.LOCAL && credentialsChanged) {
           const service = syncServiceFor(account);
           const valid: boolean = await service.validCredentials(account);
           if (!valid) {
@@ -353,17 +421,115 @@ export struct AccountEditorView {
           }
           service.clearAuthorization();
         }
+        scheduleAccount(account);
       }
       if (!this.isNew()) {
         // add() already publishes accountSwitchTick via setActiveAccountId().
         bumpTick('accountSwitchTick');
       }
-      ToastUtil.show(this.getUIContext(), '账号已保存');
+      ToastUtil.show(this.getUIContext(), `账号已保存${savedSuffix}`);
       goBack();
     } catch (error) {
       this.errorMessage = (error as Error).message;
     } finally {
       this.isSaving = false;
+    }
+  }
+
+  /** Section header above a grouped settings card (same style as Settings). */
+  @Builder
+  sectionTitle(text: string): void {
+    Text(text).fontFamily(this.appFont()).fontSize(this.fs(14)).fontColor(this.secondaryColor())
+      .width('100%').textAlign(TextAlign.Start).padding({ bottom: 8 })
+      .margin({ top: 24 })
+  }
+
+  /** Thin divider between items inside a grouped card. */
+  @Builder
+  cardDivider(): void {
+    Row() {
+      Row()
+        .width('100%')
+        .height(1)
+        .backgroundColor(themeDividerColor(this.themeIndex, this.darkMode))
+    }
+    .width('100%')
+    .padding({ left: 16 })
+  }
+
+  /** Copy the edited sync settings onto the account before it is persisted. */
+  private applySyncSettingsTo(account: Account): void {
+    account.syncInterval = this.syncInterval;
+    account.syncOnStart = this.syncOnStart;
+    account.syncOnlyOnWiFi = this.syncOnlyOnWiFi;
+    account.syncOnlyWhenCharging = this.syncOnlyWhenCharging;
+    account.keepArchived = this.keepArchived;
+  }
+
+  private typeLabel(): string {
+    for (const choice of TYPES) {
+      if (choice.type === this.type) {
+        return choice.label;
+      }
+    }
+    return '';
+  }
+
+  private intervalLabel(): string {
+    for (const choice of INTERVALS) {
+      if (choice.minutes === this.syncInterval) {
+        return choice.label;
+      }
+    }
+    return this.syncInterval > 0 ? `${this.syncInterval} 分钟` : '手动';
+  }
+
+  private retentionLabel(): string {
+    for (const choice of RETENTIONS) {
+      if (choice.ms === this.keepArchived) {
+        return choice.label;
+      }
+    }
+    return this.keepArchived <= 0 ? '永久' : `${Math.round(this.keepArchived / 86400000)} 天`;
+  }
+
+  private openMenuItems(): CenterMenuItem[] {
+    const items: CenterMenuItem[] = [];
+    if (this.openMenu === MENU_ACCOUNT_TYPE) {
+      for (const choice of TYPES) {
+        items.push(new CenterMenuItem(choice.label, accountTypeIcon(choice.type), this.primaryColor(),
+          () => { this.type = choice.type; }));
+      }
+    } else if (this.openMenu === MENU_INTERVAL) {
+      for (const choice of INTERVALS) {
+        items.push(new CenterMenuItem(choice.label, undefined, undefined,
+          () => { this.syncInterval = choice.minutes; }));
+      }
+    } else if (this.openMenu === MENU_RETENTION) {
+      for (const choice of RETENTIONS) {
+        items.push(new CenterMenuItem(choice.label, undefined, undefined,
+          () => { this.keepArchived = choice.ms; }));
+      }
+    }
+    return items;
+  }
+
+  private setMenuVisible(menu: string): void {
+    this.getUIContext().animateTo({ duration: 220, curve: Curve.EaseInOut }, () => {
+      this.openMenu = menu;
+    });
+  }
+
+  @Builder
+  menuCover(): void {
+    if (this.openMenu.length > 0) {
+      CenterMenuView({
+        items: this.openMenuItems(),
+        alignStart: this.openMenu === MENU_ACCOUNT_TYPE,
+        onDismiss: (): void => { this.setMenuVisible(''); },
+      })
+        .width('100%')
+        .height('100%')
     }
   }
 
@@ -404,130 +570,238 @@ export struct AccountEditorView {
 
         Scroll() {
           Column() {
-            Text('账号类型').fontFamily(this.appFont()).fontSize(this.fs(13)).fontColor(this.secondaryColor()).alignSelf(ItemAlign.Start)
-            // Wrap instead of a single Row: five type chips (~420vp with
-            // "Google Reader") overflow a narrow phone's content width, which
-            // clipped the trailing "本地" chip. Flex wrap keeps every type
-            // reachable on one or more lines.
-            Flex({ wrap: FlexWrap.Wrap }) {
-              ForEach(TYPES, (choice: TypeChoice) => {
-                Text(choice.label).fontFamily(this.appFont())
-                  .fontSize(this.fs(13))
-                  .maxLines(1)
-                  .fontColor(this.type === choice.type ? themeOnPrimaryColor(this.darkMode) : this.textColor())
-                  .backgroundColor(this.type === choice.type ? this.primaryColor() : themeSurfaceColor(this.themeIndex, this.darkMode))
-                  .borderRadius(16)
-                  .padding({ left: 12, right: 12, top: 7, bottom: 7 })
-                  .margin({ right: 8, bottom: 8 })
-                  .onClick(() => { this.type = choice.type; })
-              })
+            this.sectionTitle('账号')
+            Column() {
+              Row() {
+                Text('账号类型').fontFamily(this.appFont()).fontSize(this.fs(15)).fontColor(this.textColor())
+                  .layoutWeight(1)
+                Row() {
+                  Text(this.typeLabel()).fontFamily(this.appFont())
+                    .fontSize(this.fs(15)).fontColor(this.secondaryColor())
+                  Image($r('sys.media.ohos_ic_public_arrow_right'))
+                    .width(18).height(18).fillColor(this.secondaryColor()).margin({ left: 4 })
+                }
+                .alignItems(VerticalAlign.Center)
+                .onClick(() => { this.setMenuVisible(MENU_ACCOUNT_TYPE); })
+              }
+              .width('100%')
+              .alignItems(VerticalAlign.Center)
+              .padding({ left: 16, right: 16, top: 14, bottom: 14 })
+              Row() {
+                Text('名称').fontFamily(this.appFont()).fontSize(this.fs(15)).fontColor(this.textColor())
+                  .layoutWeight(1).maxLines(2)
+                TextInput({ text: this.name, placeholder: '可选' })
+                  .layoutWeight(1.4)
+                  .height(44)
+                  .textAlign(TextAlign.End)
+                  .fontSize(this.fs(15)).fontFamily(this.appFont())
+                  .backgroundColor(Color.Transparent)
+                  .fontColor(this.textColor())
+                  .placeholderColor(this.secondaryColor())
+                  .caretColor(this.primaryColor())
+                  .onChange((value: string): void => { this.name = value; })
+              }
+              .width('100%')
+              .padding({ left: 16, right: 16, top: 8, bottom: 8 })
+
+              if (this.type === AccountType.LOCAL && this.isNew()) {
+                this.cardDivider()
+                Row() {
+                  Column() {
+                    Text('导入 OPML').fontFamily(this.appFont()).fontSize(this.fs(15)).fontColor(this.textColor())
+                    Text(this.importFeeds.length > 0
+                      ? `${this.importFileName}：${this.importFeeds.length} 个订阅，${this.importGroups.length} 个分组`
+                      : '保存后自动添加其中的订阅与分组')
+                      .fontFamily(this.appFont()).fontSize(this.fs(13))
+                      .fontColor(this.secondaryColor()).margin({ top: 3 })
+                      .maxLines(3)
+                  }
+                  .layoutWeight(1)
+                  .alignItems(HorizontalAlign.Start)
+                  Button(this.isPickingOpml ? '正在读取…' : (this.importFeeds.length > 0 ? '重新选择' : '选择'))
+                    .fontFamily(this.appFont()).fontSize(this.fs(13))
+                    .height(32)
+                    .backgroundColor(themeSurfaceColor(this.themeIndex, this.darkMode))
+                    .fontColor(this.primaryColor())
+                    .enabled(!this.isPickingOpml)
+                    .onClick(() => this.pickOpmlFile())
+                }
+                .width('100%')
+                .alignItems(VerticalAlign.Center)
+                .padding({ left: 16, right: 16, top: 14, bottom: 14 })
+              }
             }
             .width('100%')
-            .margin({ top: 10 })
-
-            Column() {
-              Text('名称').fontFamily(this.appFont()).fontSize(this.fs(13)).fontColor(this.secondaryColor()).alignSelf(ItemAlign.Start)
-              TextInput({ text: this.name, placeholder: '可选' })
-                .width('100%').height(44).margin({ top: 8 }).fontSize(this.fs(15)).fontFamily(this.appFont())
-                .backgroundColor(themeSurfaceColor(this.themeIndex, this.darkMode))
-                .fontColor(this.textColor())
-                .placeholderColor(this.secondaryColor())
-                .caretColor(this.primaryColor())
-                .onChange((value: string) => { this.name = value; })
-            }
-            .width('100%').margin({ top: 16 })
-
-            if (this.type === AccountType.LOCAL && this.isNew()) {
-              Column() {
-                Text('导入 OPML（可选）').fontFamily(this.appFont()).fontSize(this.fs(13))
-                  .fontColor(this.secondaryColor()).alignSelf(ItemAlign.Start)
-                Text(this.importFeeds.length > 0
-                  ? `${this.importFileName}：${this.importFeeds.length} 个订阅，${this.importGroups.length} 个分组`
-                  : '选择一个 OPML 文件，保存账号后自动添加其中的订阅与分组')
-                  .fontFamily(this.appFont()).fontSize(this.fs(13))
-                  .fontColor(this.secondaryColor())
-                  .margin({ top: 6 })
-                  .alignSelf(ItemAlign.Start)
-                Button(this.isPickingOpml ? '正在读取…' : (this.importFeeds.length > 0 ? '重新选择' : '选择 OPML 文件'))
-                  .fontFamily(this.appFont()).fontSize(this.fs(15))
-                  .height(40)
-                  .margin({ top: 10 })
-                  .backgroundColor(themeSurfaceColor(this.themeIndex, this.darkMode))
-                  .fontColor(this.primaryColor())
-                  .enabled(!this.isPickingOpml)
-                  .alignSelf(ItemAlign.Start)
-                  .onClick(() => this.pickOpmlFile())
-              }
-              .width('100%').margin({ top: 16 })
-            }
+            .backgroundColor(this.surfaceColor())
+            .borderRadius(10)
 
             if (this.type !== AccountType.LOCAL) {
+              this.sectionTitle('服务器')
               Column() {
-                Text('服务器地址').fontFamily(this.appFont()).fontSize(this.fs(13)).fontColor(this.secondaryColor()).alignSelf(ItemAlign.Start)
-                TextInput({
-                  text: this.serverUrl,
-                  placeholder: this.type === AccountType.FEVER
-                    ? 'https://demo.freshrss.org/api/fever.php'
-                    : this.type === AccountType.MINIFLUX
-                      ? 'https://miniflux.example.org/v1'
-                      : 'https://demo.freshrss.org/api/greader.php',
-                })
-                  .width('100%').height(44).margin({ top: 8 }).fontSize(this.fs(15)).fontFamily(this.appFont())
-                  .backgroundColor(themeSurfaceColor(this.themeIndex, this.darkMode))
-                  .fontColor(this.textColor())
-                  .placeholderColor(this.secondaryColor())
-                  .caretColor(this.primaryColor())
-                  .onChange((value: string) => { this.serverUrl = value; })
-              }
-              .width('100%').margin({ top: 16 })
+                Row() {
+                  Text('服务器地址').fontFamily(this.appFont()).fontSize(this.fs(15)).fontColor(this.textColor())
+                    .layoutWeight(1).maxLines(2)
+                  TextInput({
+                    text: this.serverUrl,
+                    placeholder: this.type === AccountType.FEVER
+                      ? 'https://demo.freshrss.org/api/fever.php'
+                      : (this.type === AccountType.MINIFLUX
+                        ? 'https://miniflux.example.org/v1'
+                        : 'https://demo.freshrss.org/api/greader.php'),
+                  })
+                    .layoutWeight(1.6).height(44).textAlign(TextAlign.End)
+                    .fontSize(this.fs(15)).fontFamily(this.appFont())
+                    .backgroundColor(Color.Transparent)
+                    .fontColor(this.textColor()).placeholderColor(this.secondaryColor())
+                    .caretColor(this.primaryColor())
+                    .onChange((value: string): void => { this.serverUrl = value; })
+                }
+                .width('100%').padding({ left: 16, right: 16, top: 8, bottom: 8 })
 
-              Column() {
-                Text(this.type === AccountType.MINIFLUX ? '用户名 / API Key（密码留空时）' : '用户名')
-                  .fontFamily(this.appFont()).fontSize(this.fs(13)).fontColor(this.secondaryColor()).alignSelf(ItemAlign.Start)
-                TextInput({ text: this.username })
-                  .width('100%').height(44).margin({ top: 8 }).fontSize(this.fs(15)).fontFamily(this.appFont())
-                  .backgroundColor(themeSurfaceColor(this.themeIndex, this.darkMode))
-                  .fontColor(this.textColor())
-                  .placeholderColor(this.secondaryColor())
-                  .caretColor(this.primaryColor())
-                  .onChange((value: string) => { this.username = value; })
-              }
-              .width('100%').margin({ top: 16 })
+                this.cardDivider()
+                Row() {
+                  Text(this.type === AccountType.MINIFLUX ? '用户名 / API Key' : '用户名')
+                    .fontFamily(this.appFont()).fontSize(this.fs(15)).fontColor(this.textColor())
+                    .layoutWeight(1).maxLines(2)
+                  TextInput({ text: this.username })
+                    .layoutWeight(1.4).height(44).textAlign(TextAlign.End)
+                    .fontSize(this.fs(15)).fontFamily(this.appFont())
+                    .backgroundColor(Color.Transparent)
+                    .fontColor(this.textColor()).placeholderColor(this.secondaryColor())
+                    .caretColor(this.primaryColor())
+                    .onChange((value: string): void => { this.username = value; })
+                }
+                .width('100%').padding({ left: 16, right: 16, top: 8, bottom: 8 })
 
-              Column() {
-                Text('密码').fontFamily(this.appFont()).fontSize(this.fs(13)).fontColor(this.secondaryColor()).alignSelf(ItemAlign.Start)
-                TextInput({ text: this.password })
-                  .width('100%').height(44).margin({ top: 8 }).fontSize(this.fs(15)).fontFamily(this.appFont())
-                  .type(InputType.Password)
-                  .backgroundColor(themeSurfaceColor(this.themeIndex, this.darkMode))
-                  .fontColor(this.textColor())
-                  .placeholderColor(this.secondaryColor())
-                  .caretColor(this.primaryColor())
-                  .onChange((value: string) => { this.password = value; })
-              }
-              .width('100%').margin({ top: 16 })
+                this.cardDivider()
+                Row() {
+                  Text('密码').fontFamily(this.appFont()).fontSize(this.fs(15)).fontColor(this.textColor())
+                    .layoutWeight(1)
+                  TextInput({ text: this.password })
+                    .layoutWeight(1.4).height(44).textAlign(TextAlign.End)
+                    .type(InputType.Password)
+                    .fontSize(this.fs(15)).fontFamily(this.appFont())
+                    .backgroundColor(Color.Transparent)
+                    .fontColor(this.textColor()).placeholderColor(this.secondaryColor())
+                    .caretColor(this.primaryColor())
+                    .onChange((value: string): void => { this.password = value; })
+                }
+                .width('100%').padding({ left: 16, right: 16, top: 8, bottom: 8 })
 
-              // if (this.type === AccountType.MINIFLUX) {
-              //  Text('密码留空时，用户名栏填写 API 令牌（设置 > API Keys）')
-              //    .fontFamily(this.appFont()).fontSize(this.fs(13))
-              //    .fontColor(this.secondaryColor())
-              //    .alignSelf(ItemAlign.Start)
-              //    .padding({ top: 5 })
-              //}
-
-              Column() {
-                Text('客户端证书别名（可选）').fontFamily(this.appFont()).fontSize(this.fs(13)).fontColor(this.secondaryColor())
-                  .alignSelf(ItemAlign.Start)
-                TextInput({ text: this.clientCertificateAlias })
-                  .width('100%').height(44).margin({ top: 8 }).fontSize(this.fs(15)).fontFamily(this.appFont())
-                  .backgroundColor(themeSurfaceColor(this.themeIndex, this.darkMode))
-                  .fontColor(this.textColor())
-                  .placeholderColor(this.secondaryColor())
-                  .caretColor(this.primaryColor())
-                  .onChange((value: string) => { this.clientCertificateAlias = value; })
+                this.cardDivider()
+                Row() {
+                  Text('客户端证书别名').fontFamily(this.appFont()).fontSize(this.fs(15)).fontColor(this.textColor())
+                    .layoutWeight(1)
+                  TextInput({ text: this.clientCertificateAlias, placeholder: '可选' })
+                    .layoutWeight(1.4).height(44).textAlign(TextAlign.End)
+                    .fontSize(this.fs(15)).fontFamily(this.appFont())
+                    .backgroundColor(Color.Transparent)
+                    .fontColor(this.textColor()).placeholderColor(this.secondaryColor())
+                    .caretColor(this.primaryColor())
+                    .onChange((value: string): void => { this.clientCertificateAlias = value; })
+                }
+                .width('100%').padding({ left: 16, right: 16, top: 8, bottom: 8 })
               }
-              .width('100%').margin({ top: 16 })
+              .width('100%')
+              .backgroundColor(this.surfaceColor())
+              .borderRadius(10)
             }
+
+            this.sectionTitle('同步')
+            Column() {
+              Row() {
+                Column() {
+                  Text('同步间隔').fontFamily(this.appFont()).fontSize(this.fs(15)).fontColor(this.textColor())
+                  Text(this.syncInterval === 0
+                    ? '手动：不会自动后台刷新'
+                    : '系统调度最短约 2 小时，可能进一步延后')
+                    .fontFamily(this.appFont()).fontSize(this.fs(13))
+                    .fontColor(this.secondaryColor()).margin({ top: 3 })
+                }
+                .layoutWeight(1)
+                .alignItems(HorizontalAlign.Start)
+                Row() {
+                  Text(this.intervalLabel()).fontFamily(this.appFont())
+                    .fontSize(this.fs(15)).fontColor(this.secondaryColor())
+                  Image($r('sys.media.ohos_ic_public_arrow_right'))
+                    .width(18).height(18).fillColor(this.secondaryColor()).margin({ left: 4 })
+                }
+                .alignItems(VerticalAlign.Center)
+                .onClick(() => { this.setMenuVisible(MENU_INTERVAL); })
+              }
+              .width('100%')
+              .alignItems(VerticalAlign.Center)
+              .padding({ left: 16, right: 16, top: 14, bottom: 14 })
+              Row() {
+                Column() {
+                  Text('启动时同步').fontFamily(this.appFont()).fontSize(this.fs(15)).fontColor(this.textColor())
+                  Text('打开应用时同步该账号').fontFamily(this.appFont()).fontSize(this.fs(13))
+                    .fontColor(this.secondaryColor()).margin({ top: 3 })
+                }
+                .layoutWeight(1)
+                .alignItems(HorizontalAlign.Start)
+                Toggle({ isOn: this.syncOnStart, type: ToggleType.Switch })
+                  .selectedColor(this.primaryColor())
+                  .switchPointColor('#FFFFFF')
+                  .onChange((value: boolean): void => { this.syncOnStart = value; })
+              }
+              .width('100%')
+              .padding({ left: 16, right: 16, top: 14, bottom: 14 })
+              this.cardDivider()
+              Row() {
+                Column() {
+                  Text('仅在 Wi-Fi 下同步').fontFamily(this.appFont()).fontSize(this.fs(15)).fontColor(this.textColor())
+                }
+                .layoutWeight(1)
+                .alignItems(HorizontalAlign.Start)
+                Toggle({ isOn: this.syncOnlyOnWiFi, type: ToggleType.Switch })
+                  .selectedColor(this.primaryColor())
+                  .switchPointColor('#FFFFFF')
+                  .onChange((value: boolean): void => { this.syncOnlyOnWiFi = value; })
+              }
+              .width('100%')
+              .padding({ left: 16, right: 16, top: 14, bottom: 14 })
+              this.cardDivider()
+              Row() {
+                Column() {
+                  Text('仅在充电时同步').fontFamily(this.appFont()).fontSize(this.fs(15)).fontColor(this.textColor())
+                }
+                .layoutWeight(1)
+                .alignItems(HorizontalAlign.Start)
+                Toggle({ isOn: this.syncOnlyWhenCharging, type: ToggleType.Switch })
+                  .selectedColor(this.primaryColor())
+                  .switchPointColor('#FFFFFF')
+                  .onChange((value: boolean): void => { this.syncOnlyWhenCharging = value; })
+              }
+              .width('100%')
+              .padding({ left: 16, right: 16, top: 14, bottom: 14 })
+
+              this.cardDivider()
+              Row() {
+                Column() {
+                  Text('保留已读文章').fontFamily(this.appFont()).fontSize(this.fs(15)).fontColor(this.textColor())
+                  Text('超过该时间的已读文章会被清理')
+                    .fontFamily(this.appFont()).fontSize(this.fs(13))
+                    .fontColor(this.secondaryColor()).margin({ top: 3 })
+                }
+                .layoutWeight(1)
+                .alignItems(HorizontalAlign.Start)
+                Row() {
+                  Text(this.retentionLabel()).fontFamily(this.appFont())
+                    .fontSize(this.fs(15)).fontColor(this.secondaryColor())
+                  Image($r('sys.media.ohos_ic_public_arrow_right'))
+                    .width(18).height(18).fillColor(this.secondaryColor()).margin({ left: 4 })
+                }
+                .alignItems(VerticalAlign.Center)
+                .onClick(() => { this.setMenuVisible(MENU_RETENTION); })
+              }
+              .width('100%')
+              .alignItems(VerticalAlign.Center)
+              .padding({ left: 16, right: 16, top: 14, bottom: 14 })
+            }
+            .width('100%')
+            .backgroundColor(this.surfaceColor())
+            .borderRadius(10)
 
             if (this.errorMessage.length > 0) {
               Text(this.errorMessage).fontFamily(this.appFont())
@@ -542,7 +816,7 @@ export struct AccountEditorView {
               .fontSize(this.fs(15))
               .width('100%')
               .height(44)
-              .margin({ top: 28 })
+              .margin({ top: 24 })
               .backgroundColor(this.primaryColor())
               .fontColor(themeOnPrimaryColor(this.darkMode))
               .enabled(!this.isSaving)
@@ -552,11 +826,11 @@ export struct AccountEditorView {
               Text('用户信息仅在本地加密保存，不会上传到任何第三方服务器').fontFamily(this.appFont())
                 .fontSize(this.fs(12))
                 .fontColor(this.secondaryColor())
-                .margin({ top: 20 })
+                .margin({ top: 16 })
             }
           }
           .width('100%')
-          .padding({ left: 20, right: 20, top: 12, bottom: 32 })
+          .padding({ left: 16, right: 16, top: 8, bottom: 32 })
         }
         .width('100%')
         .layoutWeight(1)
@@ -564,6 +838,15 @@ export struct AccountEditorView {
       .width('100%')
       .height('100%')
       .backgroundColor(themeBackgroundColor(this.themeIndex, this.darkMode))
+      .bindContentCover(
+        this.openMenu.length > 0,
+        this.menuCover(),
+        {
+          backgroundColor: Color.Transparent,
+          transition: TransitionEffect.OPACITY.animation({ duration: 220, curve: Curve.EaseInOut }),
+          onWillDismiss: (action: DismissContentCoverAction) => { this.setMenuVisible(''); },
+        }
+      )
     }
     // Paint the whole destination (including the area behind the title
     // bar) with the theme background: the push transition otherwise
