@@ -177,6 +177,15 @@ def main():
             'context-switch guard lifts) would mass-mark EVERYTHING above '
             'the viewport — only settles that followed genuine user '
             'scrolling may sweep')
+    # unseenArticleIds ("inserted while backgrounded, never seen") must be
+    # cleared only AFTER the stale-viewport guard; clearing from a stale
+    # onScrollIndex would drop the exemption and scroll-mark unseen rows.
+    seen_pos = alv.find('markVisibleArticlesSeen(start, end)')
+    suppress_pos = alv.find('if (this.suppressScrollMark) {')
+    if seen_pos < 0 or suppress_pos < 0 or seen_pos < suppress_pos:
+        fail('ArticleListView.markVisibleArticlesSeen must be called after the '
+             'suppressScrollMark stale-viewport guard')
+
     forbid(alv_code, 'lastMarkedId', 'ArticleListView',
            'a mark cursor (id or index) makes manually-reverted rows '
            'permanently immune to scroll marking — Android re-sweeps above '

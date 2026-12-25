@@ -35,6 +35,14 @@
         ]
       }
     ],
+    "extensionAbilities": [
+      {
+        "name": "WorkSchedulerAbility",
+        "srcEntry": "./ets/workscheduler/WorkSchedulerAbility.ets",
+        "type": "workScheduler",
+        "exported": false
+      }
+    ],
     "requestPermissions": [
       {
         "name": "ohos.permission.INTERNET"

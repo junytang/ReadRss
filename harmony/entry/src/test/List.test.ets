@@ -39,6 +39,9 @@ import feedSyncStatusTest from './FeedSyncStatus.test';
 import startupInitTest from './StartupInit.test';
 import feedListRowsTest from './FeedListRows.test';
 import accountLifecycleTest from './AccountLifecycle.test';
+import backgroundScheduleTest from './BackgroundSchedule.test';
+import notificationSummaryTest from './NotificationSummary.test';
+import backgroundSyncSessionTest from './BackgroundSyncSession.test';
 
 export default function testsuite(): void {
   parserTest();
@@ -82,4 +85,7 @@ export default function testsuite(): void {
   startupInitTest();
   feedListRowsTest();
   accountLifecycleTest();
+  backgroundScheduleTest();
+  notificationSummaryTest();
+  backgroundSyncSessionTest();
 }

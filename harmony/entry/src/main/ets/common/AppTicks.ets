@@ -17,10 +17,20 @@ const sequences: Map<string, number> = new Map<string, number>();
  */
 export function bumpTick(key: string): number {
   const cached: number | undefined = sequences.get(key);
-  const stored: number | undefined = AppStorage.get<number>(key);
+  let stored: number | undefined = undefined;
+  try {
+    stored = AppStorage.get<number>(key);
+  } catch (error) {
+    // WorkSchedulerExtensionAbility (background sync) has no UI state store.
+    stored = undefined;
+  }
   const base: number = cached !== undefined ? cached : (stored !== undefined ? stored : 0);
   const next: number = base + 1;
   sequences.set(key, next);
-  AppStorage.setOrCreate<number>(key, next);
+  try {
+    AppStorage.setOrCreate<number>(key, next);
+  } catch (error) {
+    // No UI attached (extension process): the monotonic sequence still advances.
+  }
   return next;
 }

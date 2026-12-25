@@ -11,8 +11,9 @@ import { forEachLimited, SYNC_CONCURRENCY, UI_WINDOW_SIZE } from './SyncRuntime'
 import {
   FeverApi, FeverFeed, FeverGroupMapping, FeverItem, FeverStatus, ItemsBody,
 } from './FeverApi';
-import { FeedSyncService, FeedNotify, SyncResult, addFeedNotify } from './SyncService';
+import { FeedSyncService, FeedNotify, SyncResult, addFeedNotify , unreadNotifyCount } from './SyncService';
 import { Logger } from '../common/Logger';
+import { backgroundSyncAborted } from './BackgroundSyncSession';
 import { NotificationHelper } from '../common/NotificationHelper';
 import { pendingStatusRegistry } from './PendingStatusRegistry';
 import { md5Hex } from '../common/Md5';
@@ -109,7 +110,7 @@ export class FeverSyncService implements FeedSyncService {
     }
     const preTime: number = Date.now();
     const api: FeverApi = this.api(account);
-    const result: SyncResult = { succeeded: 0, failed: 0, newArticles: 0 };
+    const result: SyncResult = { succeeded: 0, failed: 0, newArticles: 0, unreadArticles: 0 };
     beginSync();
     const uiReady: UiReadySignal = new UiReadySignal(preTime);
 
@@ -173,7 +174,9 @@ export class FeverSyncService implements FeedSyncService {
         for (const article of firstArticles) {
           fastIds.add(remoteId(article.id));
         }
+        const firstUnreadBefore: number = await database.countUnread(account.id);
         newArticles += await this.commitFirstWindow(firstArticles, account);
+        result.unreadArticles += Math.max(0, (await database.countUnread(account.id)) - firstUnreadBefore);
         // Nothing new still means the UI is ready — don't wait for full sync.
         uiReady.fire();
         Logger.info(`Fever first-screen window (${freshSync ? 'fresh' : 'incremental'}): ${firstArticles.length} articles`);
@@ -280,6 +283,9 @@ export class FeverSyncService implements FeedSyncService {
       const foundFresh: Set<string> = new Set<string>(fastIds);
       let freshPages: number = 0;
       for (;;) {
+        if (backgroundSyncAborted()) {
+          return result;
+        }
         // First iteration reuses the first-screen window's body (same cursor);
         // after that the loop pages normally.
         const body: ItemsBody = firstBodyCache !== undefined
@@ -359,6 +365,7 @@ export class FeverSyncService implements FeedSyncService {
         }
       }
       result.newArticles = newArticles;
+      result.unreadArticles += unreadNotifyCount(notifyByFeed);
       NotificationHelper.notifyAll(notifyByFeed);
       // Content is committed; stop the spinner before the slower state reconciliation.
       notifyContentReady();

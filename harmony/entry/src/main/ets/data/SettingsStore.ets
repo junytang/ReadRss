@@ -141,8 +141,12 @@ class ReadYouSettingsStore {
     return this.cache;
   }
 
-  /** Publish the appearance values so the list and reader update live. */
+  /** Publish the appearance values so the list and reader update live.
+   *  Wrapped because the WorkScheduler extension process initialises this store
+   *  too and has no UI state store: an exception here would abort the whole
+   *  background boot and silently disable background sync. */
   private publishAppearance(): void {
+    try {
     AppStorage.setOrCreate<number>('articleTitleFontSize', this.cache.articleTitleFontSize);
     AppStorage.setOrCreate<number>('articleSummaryFontSize', this.cache.articleSummaryFontSize);
     AppStorage.setOrCreate<number>('articleMetaFontSize', this.cache.articleMetaFontSize);
@@ -173,6 +177,9 @@ class ReadYouSettingsStore {
     AppStorage.setOrCreate<number>('keepArticleDays', this.cache.keepArticleDays);
     AppStorage.setOrCreate<number>('fetchBatchSize', this.cache.fetchBatchSize);
     AppStorage.setOrCreate<string>('customFontName', this.cache.customFontName);
+    } catch (error) {
+      // No AppStorage in the extension process.
+    }
   }
 
   private async write(key: string, value: boolean | number | string): Promise<void> {
@@ -209,6 +216,16 @@ class ReadYouSettingsStore {
 
   async setAccountIdSeq(value: number): Promise<void> {
     await this.write('accountIdSeq', value);
+  }
+
+  /** Algorithm version of the registered background tasks. A bump forces a
+   *  one-time rebuild of every WorkScheduler task on the next launch. */
+  async backgroundScheduleVersion(): Promise<number> {
+    return this.readInt('backgroundScheduleVersion', 0);
+  }
+
+  async setBackgroundScheduleVersion(value: number): Promise<void> {
+    await this.write('backgroundScheduleVersion', value);
   }
 
   async setDarkMode(value: boolean): Promise<void> {

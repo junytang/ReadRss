@@ -58,11 +58,15 @@ export function notifySyncFinal(succeeded: boolean = true, failedCount: number =
   signalFirstBatch();
   lastNotify = Date.now();
   bumpTick('feedDataTick');
-  AppStorage.setOrCreate<boolean>('syncFinishedOk', succeeded);
-  AppStorage.setOrCreate<number>('syncFailedCount', failedCount);
-  // Syncs are per account and may overlap; the list must ignore the end of a
-  // background sync belonging to another account (no reload, no toast).
-  AppStorage.setOrCreate<string>('syncFinishedAccountId', accountId);
+  try {
+    AppStorage.setOrCreate<boolean>('syncFinishedOk', succeeded);
+    AppStorage.setOrCreate<number>('syncFailedCount', failedCount);
+    // Syncs are per account and may overlap; the list must ignore the end of a
+    // background sync belonging to another account (no reload, no toast).
+    AppStorage.setOrCreate<string>('syncFinishedAccountId', accountId);
+  } catch (error) {
+    // Extension process: no UI store to publish to.
+  }
   bumpTick('syncFinishedTick');
 }
 

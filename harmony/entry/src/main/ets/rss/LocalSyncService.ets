@@ -9,6 +9,7 @@ import { Logger } from '../common/Logger';
 import { forEachLimited, SYNC_CONCURRENCY } from './SyncRuntime';
 import { FeedSyncState, setFeedSyncState, pruneFeedSyncStates } from './FeedSyncStatus';
 import { isAccountDeleted } from '../account/AccountTombstones';
+import { backgroundSyncAborted } from './BackgroundSyncSession';
 import { normalizeFeedText } from '../model/FeedDisplay';
 import {
   normalizeFeedUrl, fetchFeedText, resolveTitle, resolveGroupId,
@@ -57,7 +58,7 @@ export class LocalSyncService implements FeedSyncService {
 
   async sync(account: Account): Promise<SyncResult> {
     const feeds: Feed[] = await database.listFeeds(account.id);
-    const result: SyncResult = { succeeded: 0, failed: 0, newArticles: 0 };
+    const result: SyncResult = { succeeded: 0, failed: 0, newArticles: 0, unreadArticles: 0 };
     const batchSize: number = settingsStore.get().fetchBatchSize;
     beginSync();
     // Two subscription rows can point at the same URL (duplicate add, or URLs
@@ -81,7 +82,7 @@ export class LocalSyncService implements FeedSyncService {
     await forEachLimited(representatives, async (representative: Feed): Promise<void> => {
       // Account deleted while this sync was running: stop fetching and writing
       // (the DB layer also rejects the writes; this just saves the network).
-      if (isAccountDeleted(account.id)) {
+      if (isAccountDeleted(account.id) || backgroundSyncAborted()) {
         return;
       }
       const members: Feed[] = feedsByUrl.get(normalizeFeedText(representative.url)) ?? [representative];
@@ -93,7 +94,7 @@ export class LocalSyncService implements FeedSyncService {
         // already cleared its states; writing Failed here would re-add entries
         // that the end-of-sync prune cannot remove (these feeds are still in
         // the sync's snapshot) — a process-lifetime leak.
-        if (isAccountDeleted(account.id)) {
+        if (isAccountDeleted(account.id) || backgroundSyncAborted()) {
           return;
         }
         result.failed += members.length;
@@ -104,7 +105,7 @@ export class LocalSyncService implements FeedSyncService {
         return;
       }
       for (const feed of members) {
-        if (isAccountDeleted(account.id)) {
+        if (isAccountDeleted(account.id) || backgroundSyncAborted()) {
           return;
         }
         try {
@@ -117,7 +118,9 @@ export class LocalSyncService implements FeedSyncService {
             const chunk: Article[] = parsed.articles.slice(start, start + batchSize);
             // Ignore existing rows: a re-sync must not reset read/starred state or
             // wipe cached full text (matches Android's insertListIfNotExist).
-            result.newArticles += await database.insertArticles(chunk, account.id, true);
+            const inserted: number = await database.insertArticles(chunk, account.id, true);
+            result.newArticles += inserted;
+            result.unreadArticles += inserted;
             notifySyncBatch();
           }
           result.succeeded += 1;

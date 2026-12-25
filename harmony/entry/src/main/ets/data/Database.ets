@@ -54,7 +54,7 @@ export interface ArticleCursor {
 class ReadYouDatabase {
   /** Bump whenever the CREATE/ALTER block below changes: the fast path then
    *  re-runs the (idempotent) DDL once and records the new version. */
-  private static readonly SCHEMA_VERSION: number = 1;
+  private static readonly SCHEMA_VERSION: number = 2;
   private static readonly SCHEMA_META_TABLE: string =
     'CREATE TABLE IF NOT EXISTS schema_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)';
 
@@ -236,6 +236,17 @@ class ReadYouDatabase {
     await this.exec(
       'CREATE INDEX IF NOT EXISTS idx_article_account_state ON article(account_id, is_read, is_starred)'
     );
+    // Cross-process sync lease. The UI process and the WorkScheduler extension
+    // process share this DB; an expiring row lets both take turns instead of
+    // syncing (and writing) at the same time. `expires_at` also recovers a
+    // lease left behind by a killed process.
+    await this.exec(
+      `CREATE TABLE IF NOT EXISTS sync_lease (
+        account_id TEXT PRIMARY KEY,
+        owner TEXT NOT NULL DEFAULT '',
+        expires_at INTEGER NOT NULL DEFAULT 0
+      )`
+    );
     Logger.info('Database schema ready (multi-account)');
     await this.writeSchemaVersion(ReadYouDatabase.SCHEMA_VERSION);
   }
@@ -415,6 +426,56 @@ class ReadYouDatabase {
       'UPDATE account SET update_at = ?, last_article_id = ? WHERE id = ?',
       [updateAt, lastArticleId, id]
     );
+  }
+
+  // ------------------------------ sync lease -------------------------------
+
+  /** Try to take the cross-process sync lease for one account. An expired
+   *  lease (killed process) or one already owned by `owner` is stealable.
+   *  Returns true only when this process now holds it. */
+  async acquireSyncLease(accountId: string, owner: string, ttlMs: number): Promise<boolean> {
+    if (accountId.length === 0 || owner.length === 0) {
+      return false;
+    }
+    const now: number = Date.now();
+    // Ensure the row exists; INSERT OR IGNORE keeps a live row untouched.
+    await this.exec(
+      'INSERT OR IGNORE INTO sync_lease(account_id, owner, expires_at) VALUES (?, ?, ?)',
+      [accountId, '', 0]
+    );
+    const values: relationalStore.ValuesBucket = {
+      'owner': owner,
+      'expires_at': now + ttlMs,
+    };
+    const predicates: relationalStore.RdbPredicates = new relationalStore.RdbPredicates('sync_lease');
+    predicates.equalTo('account_id', accountId)
+      .beginWrap()
+      .lessThan('expires_at', now)
+      .or()
+      .equalTo('owner', owner)
+      .endWrap();
+    try {
+      const changed: number = await this.db().update(values, predicates);
+      return changed > 0;
+    } catch (error) {
+      Logger.warn(`Acquire sync lease failed: ${(error as Error).message}`);
+      return false;
+    }
+  }
+
+  /** Release the lease only when this owner still holds it. */
+  async releaseSyncLease(accountId: string, owner: string): Promise<void> {
+    if (accountId.length === 0 || owner.length === 0) {
+      return;
+    }
+    try {
+      await this.exec(
+        'UPDATE sync_lease SET owner = \'\', expires_at = 0 WHERE account_id = ? AND owner = ?',
+        [accountId, owner]
+      );
+    } catch (error) {
+      Logger.warn(`Release sync lease failed: ${(error as Error).message}`);
+    }
   }
 
   async deleteAccount(id: string): Promise<void> {

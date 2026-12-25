@@ -13,8 +13,9 @@ import {
   MinifluxFeed, MinifluxFeedIcon,
   iconDataUrl, isUnsupportedStarFieldError, isNotFoundError, errorText,
 } from './MinifluxApi';
-import { FeedNotify, FeedSyncService, SyncResult, addFeedNotify } from './SyncService';
+import { FeedNotify, FeedSyncService, SyncResult, addFeedNotify , unreadNotifyCount } from './SyncService';
 import { Logger } from '../common/Logger';
+import { backgroundSyncAborted } from './BackgroundSyncSession';
 import { NotificationHelper } from '../common/NotificationHelper';
 import { pendingStatusRegistry } from './PendingStatusRegistry';
 import { XmlParser } from './XmlParser';
@@ -282,7 +283,7 @@ export class MinifluxSyncService implements FeedSyncService {
     const preTime: number = Date.now();
     let phaseTime: number = preTime;
     const api: MinifluxApi = this.api(account);
-    const result: SyncResult = { succeeded: 0, failed: 0, newArticles: 0 };
+    const result: SyncResult = { succeeded: 0, failed: 0, newArticles: 0, unreadArticles: 0 };
     beginSync();
     const uiReady: UiReadySignal = new UiReadySignal(preTime);
     try {
@@ -319,7 +320,9 @@ export class MinifluxSyncService implements FeedSyncService {
         // Incremental windows can overlap rows already stored (a cursor lag
         // or a re-run). IGNORE keeps their cached full text and local marks;
         // fresh syncs use REPLACE as before.
+        const firstUnreadBefore: number = await database.countUnread(account.id);
         result.newArticles += await this.commitFirstWindow(firstArticles, account);
+        result.unreadArticles += Math.max(0, (await database.countUnread(account.id)) - firstUnreadBefore);
         // Fire even when there is nothing new: the existing list is already
         // readable, so the UI must not wait for the full sync to stop spinning.
         uiReady.fire();
@@ -408,6 +411,9 @@ export class MinifluxSyncService implements FeedSyncService {
         // guards against. The loop's termination compares against THIS value.
         let pageLimit: number = pageSize;
         for (;;) {
+          if (backgroundSyncAborted()) {
+            break;
+          }
           const options: MinifluxEntryParams = {
             status: status, starred: starred, afterEntryId: startCursor,
             beforeEntryId: before, limit: pageLimit, order: 'id', direction: 'desc',
@@ -508,6 +514,7 @@ export class MinifluxSyncService implements FeedSyncService {
       }
       Logger.info(`Miniflux sync ids+bodies: ${Date.now() - phaseTime}ms`);
       phaseTime = Date.now();
+      result.unreadArticles += unreadNotifyCount(notifyByFeed);
       NotificationHelper.notifyAll(notifyByFeed);
       notifyContentReady();
 

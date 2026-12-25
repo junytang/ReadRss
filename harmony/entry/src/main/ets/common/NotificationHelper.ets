@@ -1,6 +1,8 @@
 import { notificationManager } from '@kit.NotificationKit';
 import { Logger } from './Logger';
 import { FeedNotify } from '../rss/SyncService';
+import { isBackgroundSyncActive } from '../rss/BackgroundSyncSession';
+import { backgroundSummaryText } from './NotificationSummary';
 
 /** HarmonyOS caps how many notifications an app may publish in a short window.
  *  Android sends one per feed; spacing the publishes keeps that behaviour while
@@ -10,6 +12,8 @@ const PUBLISH_INTERVAL_MS: number = 500;
 /** Sends a basic-text notification for new unread articles (Android NotificationHelper equivalent). */
 export class NotificationHelper {
   private static nextId: number = 1000;
+  /** Fixed id so repeated background runs replace the previous summary. */
+  private static readonly BACKGROUND_SUMMARY_ID: number = 9001;
 
   static async notify(feedTitle: string, articleTitle: string, count: number): Promise<void> {
     try {
@@ -32,6 +36,50 @@ export class NotificationHelper {
     }
   }
 
+  /** One stable summary notification for a finished background sync. Reusing
+   *  the id replaces the previous summary instead of stacking one per run. */
+  static async notifyBackgroundSummary(
+    accountName: string, unreadArticles: number, failedFeeds: number
+  ): Promise<void> {
+    const text: string = backgroundSummaryText(unreadArticles, failedFeeds);
+    if (text.length === 0) {
+      return;
+    }
+    let enabled: boolean = false;
+    try {
+      enabled = await notificationManager.isNotificationEnabled();
+    } catch (error) {
+      return;
+    }
+    if (!enabled) {
+      return;
+    }
+    try {
+      // Publishing over an existing id only updates it silently (no alert), so
+      // a second background run would look like "no notification". Cancel the
+      // old summary first, then publish a fresh alert with the same id so the
+      // shade never accumulates one notification per run.
+      try {
+        await notificationManager.cancel(NotificationHelper.BACKGROUND_SUMMARY_ID);
+      } catch (error) {
+        // Nothing to replace.
+      }
+      const request: notificationManager.NotificationRequest = {
+        id: NotificationHelper.BACKGROUND_SUMMARY_ID,
+        content: {
+          notificationContentType: notificationManager.ContentType.NOTIFICATION_CONTENT_BASIC_TEXT,
+          normal: {
+            title: accountName.length > 0 ? `后台同步完成 · ${accountName}` : '后台同步完成',
+            text: text,
+          },
+        },
+      };
+      await notificationManager.publish(request);
+    } catch (error) {
+      Logger.warn(`[BgSync] Publish background summary failed: ${(error as Error).message}`);
+    }
+  }
+
   /** Publish one notification per feed for a whole sync.
    *  Android notifies once per feed after all articles are inserted; doing it
    *  inside each batch re-notified the same feed every batch and re-read the
@@ -39,6 +87,17 @@ export class NotificationHelper {
    *  the sync's UI completion signal. */
   static async notifyAll(entries: Map<string, FeedNotify>): Promise<void> {
     if (entries.size === 0) {
+      return;
+    }
+    // Background sync: one summary notification after the run instead of one
+    // per feed (the extension posts it via notifyBackgroundSummary).
+    let backgroundActive: boolean = isBackgroundSyncActive();
+    try {
+      backgroundActive = backgroundActive || AppStorage.get<boolean>('backgroundSyncActive') === true;
+    } catch (error) {
+      // No AppStorage in the extension.
+    }
+    if (backgroundActive) {
       return;
     }
     // Android's NotificationHelper checks areNotificationsEnabled() first.

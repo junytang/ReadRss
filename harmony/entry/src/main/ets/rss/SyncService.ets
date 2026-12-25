@@ -5,6 +5,10 @@ export interface SyncResult {
   succeeded: number;
   failed: number;
   newArticles: number;
+  /** Newly inserted articles that are still UNREAD. Notifications use this
+   *  instead of newArticles: a fresh sync can import hundreds of already-read
+   *  rows, which must not be announced as "new". */
+  unreadArticles: number;
 }
 
 /** Pending notification for one feed, coalesced across all sync batches. */
@@ -12,6 +16,15 @@ export interface FeedNotify {
   feedTitle: string;
   firstTitle: string;
   count: number;
+}
+
+/** Total unread articles collected for notifications (deduplicated per feed). */
+export function unreadNotifyCount(entries: Map<string, FeedNotify>): number {
+  let total: number = 0;
+  entries.forEach((entry: FeedNotify): void => {
+    total += entry.count;
+  });
+  return total;
 }
 
 /** Coalesce one unread article into the per-feed notification map, skipping
@@ -87,5 +100,5 @@ export interface FeedSyncService {
 }
 
 export function emptySyncResult(): SyncResult {
-  return { succeeded: 0, failed: 0, newArticles: 0 };
+  return { succeeded: 0, failed: 0, newArticles: 0, unreadArticles: 0 };
 }

@@ -28,8 +28,9 @@ import {
   QuickAddDto,
 } from './GoogleReaderApi';
 import { XmlParser } from './XmlParser';
-import { FeedSyncService, FeedNotify, SyncResult, addFeedNotify } from './SyncService';
+import { FeedSyncService, FeedNotify, SyncResult, addFeedNotify , unreadNotifyCount } from './SyncService';
 import { Logger } from '../common/Logger';
+import { backgroundSyncAborted } from './BackgroundSyncSession';
 import { NotificationHelper } from '../common/NotificationHelper';
 import { pendingStatusRegistry } from './PendingStatusRegistry';
 import {
@@ -279,7 +280,7 @@ export class GoogleReaderSyncService implements FeedSyncService {
   // --------------------------------- sync ---------------------------------
 
   async sync(account: Account): Promise<SyncResult> {
-    const result: SyncResult = { succeeded: 0, failed: 0, newArticles: 0 };
+    const result: SyncResult = { succeeded: 0, failed: 0, newArticles: 0, unreadArticles: 0 };
     if (account.type !== AccountType.GOOGLE_READER && account.type !== AccountType.FRESH_RSS) {
       throw new Error('account type is invalid');
     }
@@ -300,7 +301,9 @@ export class GoogleReaderSyncService implements FeedSyncService {
       // are inserted with INSERT OR IGNORE so an existing full text or a local
       // pending mark is never overwritten; the main pass later reconciles state
       // from the authoritative ID sets and skips these already-stored ids.
+      const firstUnreadBefore: number = await database.countUnread(account.id);
       result.newArticles += await this.runFirstScreenWindow(api, account, now, uiReady);
+      result.unreadArticles += Math.max(0, (await database.countUnread(account.id)) - firstUnreadBefore);
 
       const isFreshRss: boolean = account.type === AccountType.FRESH_RSS;
       const batchSize: number = settingsStore.get().fetchBatchSize;
@@ -473,6 +476,9 @@ export class GoogleReaderSyncService implements FeedSyncService {
       // work overlaps. The UI becomes ready after the FIRST committed batch;
       // every remaining batch then updates badges silently.
       await forEachLimited(batchIndexes, async (index: number): Promise<void> => {
+        if (backgroundSyncAborted()) {
+          return;
+        }
         const batch: string[] = toFetch.slice(index * batchSize, (index + 1) * batchSize);
         // Adaptive: a failing batch is halved and retried down to
         // CONTENT_SPLIT_MIN instead of being dropped whole (server request
@@ -534,6 +540,7 @@ export class GoogleReaderSyncService implements FeedSyncService {
       }, SYNC_CONCURRENCY, CONTENT_START_STAGGER_MS);
       Logger.info(`GReader sync meta+db+contents: ${Date.now() - phaseTime}ms`);
       phaseTime = Date.now();
+      result.unreadArticles += unreadNotifyCount(notifyByFeed);
       NotificationHelper.notifyAll(notifyByFeed);
 
       // All readable content is committed. Stop the spinner now even if there

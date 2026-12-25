@@ -12,6 +12,9 @@ import { articleBodyInFlight, fullContentInFlight } from './SyncRuntime';
 import { notifySyncFinal } from './SyncProgress';
 import { clearFeedSyncState } from './FeedSyncStatus';
 import { bumpTick } from '../common/AppTicks';
+import { backgroundSyncAborted } from './BackgroundSyncSession';
+import { keepArchivedCutoff } from './BackgroundScheduleRules';
+import { isAccountDeleted } from '../account/AccountTombstones';
 
 // `syncActive` is a boolean UI gate, but syncs are keyed per account and can
 // genuinely overlap (pull-to-refresh on A, switch to B, B's first sync starts).
@@ -31,7 +34,11 @@ export function isAccountSyncing(accountId: string): boolean {
 function beginActiveSync(accountId: string): void {
   activeSyncCount += 1;
   syncingByAccount.set(accountId, (syncingByAccount.get(accountId) ?? 0) + 1);
-  AppStorage.setOrCreate<boolean>('syncActive', true);
+  try {
+    AppStorage.setOrCreate<boolean>('syncActive', true);
+  } catch (error) {
+    // Background extension process has no UI store; the counter still tracks it.
+  }
   bumpTick('syncActiveTick');
 }
 
@@ -43,8 +50,22 @@ function endActiveSync(accountId: string): void {
   } else {
     syncingByAccount.set(accountId, remaining);
   }
-  AppStorage.setOrCreate<boolean>('syncActive', activeSyncCount > 0);
+  try {
+    AppStorage.setOrCreate<boolean>('syncActive', activeSyncCount > 0);
+  } catch (error) {
+    // No UI store in the extension process.
+  }
   bumpTick('syncActiveTick');
+}
+
+interface SyncRequest {
+  account: Account;
+  background: boolean;
+}
+
+function emptySyncResult(): SyncResult {
+  const result: SyncResult = { succeeded: 0, failed: 0, newArticles: 0, unreadArticles: 0 };
+  return result;
 }
 
 /** Facade used by the UI; always operates on the active account. */
@@ -243,28 +264,38 @@ class FeedRepository implements StatusCommitter {
     }
   }
 
-  /** Startup cleanup so the database does not grow without bound. Uses the
-   *  GLOBAL keepDays setting only; the per-account keepArchived field is NOT
-   *  consulted yet (matching Android is tracked as future work). Unread and
-   *  starred articles are never removed, so a fully unread account still
-   *  grows — see Database.deleteArticlesBefore for the exact predicate. */
-  async cleanExpiredArticles(keepDays: number = 30): Promise<number> {
-    if (keepDays <= 0) {
-      return 0; // 0 means keep forever
-    }
-    const now: number = Date.now();
-    const cutoff: number = now - keepDays * 24 * 3600 * 1000;
-    // Scope cleanup per account so one account's retention cannot affect another.
+  /** Startup cleanup so the database does not grow without bound. Each
+   *  account's own keepArchived is authoritative (Android parity); 0 means
+   *  "forever". Unread and starred articles are never removed, so a fully
+   *  unread account still grows — see Database.deleteArticlesBefore. */
+  async cleanExpiredArticlesForAll(): Promise<number> {
     let removed: number = 0;
     for (const account of await accountRepository.list()) {
-      removed += await database.deleteArticlesBefore(cutoff, account.id);
+      removed += await database.deleteArticlesBefore(
+        keepArchivedCutoff(account.keepArchived, Date.now()), account.id
+      );
     }
     if (removed > 0) {
-      Logger.info(`Cleaned ${removed} expired articles (older than ${keepDays} days)`);
+      Logger.info(`Cleaned ${removed} expired articles (per-account retention)`);
       bumpTick('feedDataTick');
     }
     return removed;
   }
+
+  /** Cleanup for one account (used by the background extension after sync). */
+  async cleanExpiredArticlesForAccount(accountId: string): Promise<number> {
+    const account: Account | undefined = await database.getAccount(accountId);
+    if (account === undefined) {
+      return 0;
+    }
+    const cutoff: number = keepArchivedCutoff(account.keepArchived, Date.now());
+    if (cutoff <= 0) {
+      return 0;
+    }
+    return database.deleteArticlesBefore(cutoff, accountId);
+  }
+
+
 
   async clearFullContentCache(): Promise<void> {
     const account: Account = await this.activeAccount();
@@ -326,6 +357,16 @@ class FeedRepository implements StatusCommitter {
     return database.countUnread(account.id, feedId, groupId);
   }
 
+  /** Account-wide unread count including optimistic marks that are still only
+   *  in memory (the launcher badge must update on the SAME background
+   *  transition the user leaves the app; DB alone lags until the debounced
+   *  flush commits, which was the "badge updates one backgrounding late" bug). */
+  async unreadCountWithPending(): Promise<number> {
+    const account: Account = await this.activeAccount();
+    const base: number = await database.countUnread(account.id);
+    return Math.max(0, base + readStatusStore.unreadDeltaForAccount(account.id));
+  }
+
   async articleCount(filter: string, feedId?: string, groupId?: string): Promise<number> {
     const account: Account = await this.activeAccount();
     return database.countArticles(account.id, filter, feedId, groupId);
@@ -348,12 +389,32 @@ class FeedRepository implements StatusCommitter {
 
   async syncAll(): Promise<SyncResult> {
     const account: Account = await this.activeAccount();
+    return this.enqueueSync(account, false);
+  }
+
+  /** Sync one account by id, used by the background WorkScheduler extension
+   *  (which has no notion of an "active" account). `background` selects how
+   *  long to wait for the cross-process DB lease: the background run skips if
+   *  the UI is syncing, the UI waits briefly for a background run to abort. */
+  async syncAccount(accountId: string, background: boolean = false): Promise<SyncResult> {
+    if (accountId.length === 0 || isAccountDeleted(accountId)) {
+      return emptySyncResult();
+    }
+    const account: Account | undefined = await database.getAccount(accountId);
+    if (account === undefined) {
+      return emptySyncResult();
+    }
+    return this.enqueueSync(account, background);
+  }
+
+  private async enqueueSync(account: Account, background: boolean): Promise<SyncResult> {
     const key: string = account.id;
     const inFlight: Promise<SyncResult> | undefined = this.syncInFlight.get(key);
     if (inFlight !== undefined) {
       return inFlight;
     }
-    const task: Promise<SyncResult> = this.doSync(account);
+    const request: SyncRequest = { account: account, background: background };
+    const task: Promise<SyncResult> = this.doSync(request);
     this.syncInFlight.set(key, task);
     try {
       return await task;
@@ -364,7 +425,38 @@ class FeedRepository implements StatusCommitter {
     }
   }
 
-  private async doSync(account: Account): Promise<SyncResult> {
+  /** Guard the shared DB: UI and the WorkScheduler extension are separate
+   *  processes, so an in-memory flag cannot serialize them. The lease row in
+   *  SQLite can; it expires so a killed process cannot deadlock the other. */
+  private async takeSyncLease(accountId: string, owner: string, background: boolean): Promise<boolean> {
+    const deadline: number = background ? 0 : Date.now() + 6000;
+    for (;;) {
+      if (await database.acquireSyncLease(accountId, owner, 130000)) {
+        return true;
+      }
+      if (background || Date.now() >= deadline) {
+        return false;
+      }
+      await new Promise<void>((resolve: () => void): void => {
+        setTimeout(resolve, 250);
+      });
+    }
+  }
+
+  private async doSync(request: SyncRequest): Promise<SyncResult> {
+    const account: Account = request.account;
+    const background: boolean = request.background;
+    const owner: string = `${background ? 'bg' : 'ui'}:${Date.now().toString()}`;
+    if (!(await this.takeSyncLease(account.id, owner, background))) {
+      // The other process is syncing. A background run yields immediately; the
+      // UI waits ~6s above for the background run to notice the foreground and
+      // abort, then reports it instead of a fake "success".
+      Logger.info(`[BgSync] Sync skipped: lease busy for account ${account.id}`);
+      if (background) {
+        return emptySyncResult();
+      }
+      throw new Error('后台同步进行中，请稍后再试');
+    }
     let succeeded: boolean = false;
     let failedCount: number = 0;
     // Global sync signal: true while ANY sync (page pull or background) is
@@ -377,6 +469,12 @@ class FeedRepository implements StatusCommitter {
       // state and sync's toUnread/toUnstar/toRead overwrite what the user just
       // changed. flush() never throws (it retries).
       await readStatusStore.flush();
+      if (backgroundSyncAborted()) {
+        return emptySyncResult();
+      }
+      // The service computes "inserted AND still unread" (first-screen delta +
+      // main-pass notify map). A DB net delta here was wrong: reconciliation of
+      // OLD rows (read↔unread) leaked into the "new articles" notification.
       const result: SyncResult = await syncServiceFor(account).sync(account);
       succeeded = result.failed === 0;
       failedCount = result.failed;
@@ -390,6 +488,7 @@ class FeedRepository implements StatusCommitter {
     // toast belong here, after all batches and reconciliation are committed.
       endActiveSync(account.id);
       notifySyncFinal(succeeded, failedCount, account.id);
+      await database.releaseSyncLease(account.id, owner);
     }
   }
 

@@ -7,6 +7,10 @@ import { accountRepository } from '../account/AccountRepository';
 import { rssRepository } from '../rss/RssRepository';
 import { readStatusStore } from '../rss/ReadStatusStore';
 import { gReaderTokenStore } from '../rss/GReaderTokenStore';
+import { rescheduleAll as rescheduleBackgroundSync } from '../rss/BackgroundSyncScheduler';
+import { shouldSyncOnStart } from '../rss/BackgroundScheduleRules';
+import { setAppIconBadge } from '../common/AppBadge';
+import { publishAppForeground } from '../common/ForegroundBus';
 import { FILTER_UNREAD } from '../common/Constants';
 import { Logger } from '../common/Logger';
 import { WindowInsets } from '../common/WindowInsets';
@@ -245,16 +249,31 @@ export default class EntryAbility extends UIAbility {
       AppStorage.setOrCreate<number>('splitReaderMoreTick', 0);
       AppStorage.setOrCreate<boolean>('splitReaderActive', false);
       AppStorage.setOrCreate<number>('splitPaneWidth', 220);
-      rssRepository.cleanExpiredArticles(settingsStore.get().keepArticleDays)
+      rssRepository.cleanExpiredArticlesForAll()
         .catch((error: Error) => {
           Logger.error(`Article cleanup failed: ${error.message}`);
         });
-      // 首装不再自动创建账号；没有账号时由引导页让用户添加后再同步。
-      if (!accountRepository.isFirstRun() && settingsStore.get().syncOnLaunch) {
+      // Reconcile delay-task registrations with the account table after every
+      // launch: tasks survive reboots, but account/settings edits may not have
+      // been registered yet.
+      rescheduleBackgroundSync().catch((error: Error) => {
+        Logger.warn(`Background sync reschedule failed: ${error.message}`);
+      });
+      // Global "sync on launch" is the master switch for the UI start-up sync;
+      // the per-account switch can additionally request it (Android parity).
+      accountRepository.active().then((account) => {
+        if (account === undefined || accountRepository.isFirstRun()) {
+          return;
+        }
+        if (!shouldSyncOnStart(settingsStore.get().syncOnLaunch, account.syncOnStart)) {
+          return;
+        }
         rssRepository.syncAll().catch((error: Error) => {
           Logger.error(`Startup sync failed: ${error.message}`);
         });
-      }
+      }).catch((error: Error) => {
+        Logger.warn(`Startup sync account read failed: ${error.message}`);
+      });
     };
 
     Promise.all([windowReady, uiReady]).then(() => {
@@ -307,9 +326,24 @@ export default class EntryAbility extends UIAbility {
     // the app was backgrounded.
     this.publishRotationLock();
     this.publishWideFormFactor();
+    // Background sync runs in another process, so its DB writes produce no UI
+    // ticks here. Reload feeds/counts/rows when returning to the foreground,
+    // otherwise the list keeps showing pre-background unread counts until an
+    // account switch.
+    publishAppForeground();
   }
 
   onBackground(): void {
     Logger.info('EntryAbility onBackground');
+    // Freeze the launcher badge on the active account's unread count. Flush
+    // the pending read/star diffs FIRST: counting DB + delta while a commit is
+    // half-applied subtracted the same 20 marks twice (badge 20 too low, then
+    // corrected on the next background). After flush, the DB alone is exact.
+    readStatusStore.flush().then(() => rssRepository.unreadCount())
+      .then((count: number) => {
+        setAppIconBadge(count);
+      }).catch((error: Error) => {
+        Logger.warn(`[Badge] unread count failed: ${error.message}`);
+      });
   }
 }
