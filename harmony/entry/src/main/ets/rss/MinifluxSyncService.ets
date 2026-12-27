@@ -16,7 +16,6 @@ import {
 import { FeedNotify, FeedSyncService, SyncResult, addFeedNotify , unreadNotifyCount } from './SyncService';
 import { Logger } from '../common/Logger';
 import { backgroundSyncAborted } from './BackgroundSyncSession';
-import { NotificationHelper } from '../common/NotificationHelper';
 import { pendingStatusRegistry } from './PendingStatusRegistry';
 import { XmlParser } from './XmlParser';
 import { parseEntryPublishedAt } from './EntryPublishedTime';
@@ -515,7 +514,6 @@ export class MinifluxSyncService implements FeedSyncService {
       Logger.info(`Miniflux sync ids+bodies: ${Date.now() - phaseTime}ms`);
       phaseTime = Date.now();
       result.unreadArticles += unreadNotifyCount(notifyByFeed);
-      NotificationHelper.notifyAll(notifyByFeed);
       notifyContentReady();
 
       // REMOTE METADATA — deliberately after the UI is ready. Categories and

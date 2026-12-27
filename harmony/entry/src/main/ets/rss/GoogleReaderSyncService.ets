@@ -31,7 +31,6 @@ import { XmlParser } from './XmlParser';
 import { FeedSyncService, FeedNotify, SyncResult, addFeedNotify , unreadNotifyCount } from './SyncService';
 import { Logger } from '../common/Logger';
 import { backgroundSyncAborted } from './BackgroundSyncSession';
-import { NotificationHelper } from '../common/NotificationHelper';
 import { pendingStatusRegistry } from './PendingStatusRegistry';
 import {
   resolveRemoteItemState, reconcileRemoteStates, LocalRowState, selectContentFetchIds,
@@ -541,7 +540,6 @@ export class GoogleReaderSyncService implements FeedSyncService {
       Logger.info(`GReader sync meta+db+contents: ${Date.now() - phaseTime}ms`);
       phaseTime = Date.now();
       result.unreadArticles += unreadNotifyCount(notifyByFeed);
-      NotificationHelper.notifyAll(notifyByFeed);
 
       // All readable content is committed. Stop the spinner now even if there
       // were no new articles (toFetch empty), before the slow reconciliation.

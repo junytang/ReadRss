@@ -14,7 +14,6 @@ import {
 import { FeedSyncService, FeedNotify, SyncResult, addFeedNotify , unreadNotifyCount } from './SyncService';
 import { Logger } from '../common/Logger';
 import { backgroundSyncAborted } from './BackgroundSyncSession';
-import { NotificationHelper } from '../common/NotificationHelper';
 import { pendingStatusRegistry } from './PendingStatusRegistry';
 import { md5Hex } from '../common/Md5';
 import { gReaderPublishedAt } from './EntryPublishedTime';
@@ -366,7 +365,6 @@ export class FeverSyncService implements FeedSyncService {
       }
       result.newArticles = newArticles;
       result.unreadArticles += unreadNotifyCount(notifyByFeed);
-      NotificationHelper.notifyAll(notifyByFeed);
       // Content is committed; stop the spinner before the slower state reconciliation.
       notifyContentReady();
 
