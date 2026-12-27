@@ -108,6 +108,9 @@ export struct ArticleListView {
   @StorageProp('hdsMarkReadTick') @Watch('onHdsMarkReadTick') hdsMarkReadTick: number = 0;
   @StorageProp('hdsScrollTopTick') @Watch('onHdsScrollTopTick') hdsScrollTopTick: number = 0;
   @StorageProp('bottomInset') bottomInset: number = 0;
+  // Measured height of the live list viewport; the empty-state item fills it
+  // so the hint is vertically centred instead of sitting at a fixed 320vp.
+  @State listViewportHeight: number = 0;
   // Fallback only; the real value is read directly from AppStorage. Keeping this
   // as @StorageProp would create the key with 800 and overwrite the real height
   // published by EntryAbility.
@@ -2482,10 +2485,18 @@ export struct ArticleListView {
     *  the list to the top first and only then reveal the search bar. Showing it
     *  while scrolled makes the list reflow and emit onScrollIndex(start > 0),
     *  whose auto-hide would make the bar flash and vanish. */
+  /** Collapse/expand the bar with a short height animation so the list shifts
+   *  smoothly instead of jumping by the bar height. */
+  private setSearchVisible(visible: boolean): void {
+    this.getUIContext().animateTo({ duration: 180, curve: Curve.EaseOut }, () => {
+      this.showSearch = visible;
+    });
+  }
+
   private toggleSearch(): void {
     if (this.showSearch) {
-      this.showSearch = false;
       this.pendingShowSearch = false;
+      this.setSearchVisible(false);
       return;
     }
     if (this.firstVisibleIndex > 0) {
@@ -2506,11 +2517,11 @@ export struct ArticleListView {
           } catch (error) {
             // List may not be laid out yet; revealing the bar is still useful.
           }
-          this.showSearch = true;
+          this.setSearchVisible(true);
         }
       }, 800);
     } else {
-      this.showSearch = true;
+      this.setSearchVisible(true);
     }
   }
 
@@ -2552,13 +2563,22 @@ export struct ArticleListView {
         // (see navTitleContent) so the system 沉浸光感 material applies to
         // its buttons; the root page keeps the HDS bar from Index.
 
-        if (this.showSearch) {
-          Column() {
-            this.searchBar()
+        // Fixed wrapper outside the conditional node: collapsing the bar
+        // animates its height to 0 instead of removing a sibling above the
+        // list in one frame (which reflowed mid-scroll and made the screen
+        // jump / appear to scroll extra).
+        Column() {
+          if (this.showSearch) {
+            Column() {
+              this.searchBar()
+            }
+            .width('100%')
+            .padding({ left: 16, right: 16, bottom: 10 })
           }
-          .width('100%')
-          .padding({ left: 16, right: 16, bottom: 10 })
         }
+        .width('100%')
+        .height(this.showSearch ? 48 : 0)
+        .clip(true)
 
         // The pull gesture translates the Refresh CHILD, so the "刷新中…" label
         // lives in this wrapper (a sibling of Refresh) instead of inside it:
@@ -2646,9 +2666,13 @@ export struct ArticleListView {
                     }
                   }
                   .width('100%')
-                  .height(320)
+                  .height(this.listViewportHeight > 0 ? this.listViewportHeight : 320)
                   .justifyContent(FlexAlign.Center)
-                    .alignItems(HorizontalAlign.Center)
+                  .alignItems(HorizontalAlign.Center)
+                  // The list starts below the title bar; lift by half of that
+                  // top inset so the hint centres on the window (same rule as
+                  // the "刷新中…" label).
+                  .offset({ y: -this.embeddedReaderTopInset() / 2 })
                 }
               }
 
@@ -2670,6 +2694,12 @@ export struct ArticleListView {
             // trailing spacer would otherwise draw a stray line mid-page.
             .divider({ strokeWidth: this.articles.length === 0 ? 0 : 1, color: themeDividerColor(this.themeIndex, this.darkMode) })
             .onReachEnd(() => { this.loadMore(); })
+            .onAreaChange((oldValue: Area, newValue: Area) => {
+              const h: number = newValue.height as number;
+              if (h > 0 && Math.abs(h - this.listViewportHeight) > 0.5) {
+                this.listViewportHeight = h;
+              }
+            })
             .onScrollIndex((start: number, end: number) => {
               // A context switch swaps the rows but the List briefly keeps the
               // OLD scroll offset. A stale large `start` against the new rows
@@ -2707,10 +2737,7 @@ export struct ArticleListView {
               // so inserting the search bar cannot trigger the auto-hide below.
               if (start === 0 && this.pendingShowSearch) {
                 this.pendingShowSearch = false;
-                this.showSearch = true;
-              }
-              if (start > 0 && this.showSearch) {
-                this.showSearch = false;
+                this.setSearchVisible(true);
               }
               // NO full-content prefetch here: during a fling through hundreds
               // of rows this fired an origin-page fetch + parse per few rows,
@@ -2732,6 +2759,13 @@ export struct ArticleListView {
                 this.userScrolledSinceLayout = true;
               }
               if (scrollState === ScrollState.Idle) {
+                // Auto-hide only once scrolling settles: changing the list's
+                // available height during an active drag reflows it mid-gesture
+                // (the screen jittered and appeared to scroll extra). The
+                // animated collapse then shifts content smoothly.
+                if (this.firstVisibleIndex > 0 && this.showSearch && !this.pendingShowSearch) {
+                  this.setSearchVisible(false);
+                }
                 // Mark everything scrolled past in one pass when scrolling
                 // stops (single readStatusTick -> one LazyForEach reload).
                 // The generation guard keeps a stale jump (from a replaced
