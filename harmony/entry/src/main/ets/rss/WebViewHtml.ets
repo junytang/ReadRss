@@ -1,7 +1,7 @@
 /** ArkTS port of Android's WebViewHtml.HTML template. */
 export class WebViewHtml {
   static readonly HTML: string = `<!DOCTYPE html>
-<html dir="auto">
+<html dir="auto" data-ry-article="1">
 <head>
 <meta name="viewport" content="initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no, width=device-width, viewport-fit=cover" />
 <meta content="text/html; charset=utf-8" http-equiv="content-type" />

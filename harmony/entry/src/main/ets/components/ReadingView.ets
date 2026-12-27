@@ -706,6 +706,35 @@ export struct ReadingView {
     return `main{padding-top:${this.headerTotalVp()}px !important;}`;
   }
 
+  /** Document-start script for linked pages opened inside the reader WebView.
+   *  Those external documents do not carry our article template, so without a
+   *  top inset the status bar and floating header cover their first lines.
+   *  Only the main frame is padded (iframes stay untouched) and our own
+   *  article document is skipped via its data-ry-article marker. */
+  private externalHeaderPadScript(): string {
+    const pad: number = Math.max(0, Math.round(this.headerTotalVp()));
+    return '(function(){' +
+      'if(window.top!==window.self)return;' +
+      'function a(){' +
+      'var d=document;' +
+      'if(!d.documentElement)return;' +
+      'if(d.documentElement.getAttribute("data-ry-article")==="1")return;' +
+      'if(d.getElementById("__ry-header-pad"))return;' +
+      'var s=d.createElement("style");' +
+      's.id="__ry-header-pad";' +
+      's.textContent="body{padding-top:' + pad + 'px !important;}";' +
+      '(d.head||d.documentElement).appendChild(s);' +
+      '}' +
+      'if(document.readyState==="loading"){' +
+      'document.addEventListener("DOMContentLoaded",a);' +
+      '}else{a();}' +
+      '})();';
+  }
+
+  private documentStartScripts(): Array<ScriptItem> {
+    return [{ script: this.externalHeaderPadScript(), scriptRules: ['*'] }];
+  }
+
   /** Full-string FNV-1a fingerprint. No second copy of the HTML is retained,
    *  and unlike a few sampled characters it cannot collide on an AVIF upgrade
    *  that changes only a URL in the middle of the document. */
@@ -1009,6 +1038,7 @@ export struct ReadingView {
                 this.controllerAttached = true;
                 this.pushHtml();
               })
+              .javaScriptOnDocumentStart(this.documentStartScripts())
               .onAreaChange((oldValue: Area, newValue: Area) => {
                 this.webHeight = newValue.height as number;
                 this.webGlobalX = newValue.globalPosition.x as number;
