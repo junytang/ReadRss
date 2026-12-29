@@ -11,6 +11,7 @@ import {
   uiFontSize, uiFont, themeBackgroundColor, themeDividerColor, themeOnPrimaryColor,
   themePrimaryColor, themeSecondaryColor, themeSurfaceColor, themeTextColor,
 } from '../common/UiKit';
+import { Logger } from '../common/Logger';
 import { ToastUtil } from '../common/ToastUtil';
 import { bumpTick } from '../common/AppTicks';
 import { clearSyncCachesForAccount } from '../rss/SyncServiceFactory';
@@ -160,9 +161,10 @@ export struct AccountsView {
       if (uris.length === 0) {
         return; // user cancelled
       }
-      const file = fs.openSync(uris[0], fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.TRUNC);
+      const file: fs.File = await fs.open(uris[0],
+        fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.TRUNC);
       try {
-        // writeSync may write fewer bytes than requested (it returns the count);
+        // write may write fewer bytes than requested (it returns the count);
         // keep writing the remainder so a partial write cannot truncate the
         // export. Encoded to bytes first: string writes cannot resume mid-way.
         const bytes: Uint8Array = new util.TextEncoder().encodeInto(xml);
@@ -170,14 +172,18 @@ export struct AccountsView {
         while (offset < bytes.length) {
           const rest: ArrayBuffer = bytes.buffer.slice(
             bytes.byteOffset + offset, bytes.byteOffset + bytes.length);
-          const written: number = fs.writeSync(file.fd, rest);
+          const written: number = await fs.write(file.fd, rest);
           if (written <= 0) {
             throw new Error('文件写入中断');
           }
           offset += written;
         }
       } finally {
-        fs.closeSync(file);
+try {
+          await fs.close(file.fd);
+        } catch (closeError) {
+          Logger.warn(`File close failed: ${(closeError as Error).message}`);
+        }
       }
       ToastUtil.show(this.getUIContext(), 'OPML 已导出');
     } catch (error) {

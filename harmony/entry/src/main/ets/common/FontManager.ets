@@ -34,23 +34,31 @@ export class FontManager {
       }
       const rawName: string = decodeURIComponent(uris[0]);
       const slash: number = rawName.lastIndexOf('/');
-      customFontName = slash >= 0 ? rawName.substring(slash + 1) : rawName;
-      const source = fs.openSync(uris[0], fs.OpenMode.READ_ONLY);
+      const path: string = FontManager.fontPath(context);
+      // Keep the current font readable by ArkWeb until the copy is complete.
+      const pending: string = path + '.tmp';
       try {
-        const destination = fs.openSync(
-          FontManager.fontPath(context),
-          fs.OpenMode.CREATE | fs.OpenMode.READ_WRITE
-        );
+        const source: fs.File = await fs.open(uris[0], fs.OpenMode.READ_ONLY);
         try {
-          fs.truncateSync(destination.fd, 0);
-          fs.copyFileSync(source.fd, destination.fd);
+          await fs.copyFile(source.fd, pending);
         } finally {
-          fs.closeSync(destination);
+try {
+            await fs.close(source.fd);
+          } catch (closeError) {
+            Logger.warn(`File close failed: ${(closeError as Error).message}`);
+          }
         }
-      } finally {
-        fs.closeSync(source);
+        await fs.rename(pending, path);
+      } catch (error) {
+        try {
+          await fs.unlink(pending);
+        } catch (cleanupError) {
+          // The copy may have failed before creating the temporary file.
+        }
+        throw new Error((error as Error).message);
       }
-      return FontManager.fontPath(context);
+      customFontName = slash >= 0 ? rawName.substring(slash + 1) : rawName;
+      return path;
     } catch (error) {
       Logger.error(`Pick font failed: ${(error as Error).message}`);
       return '';

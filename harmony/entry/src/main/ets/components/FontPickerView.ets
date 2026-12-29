@@ -38,6 +38,7 @@ export struct FontPickerView {
   @StorageProp('articleFontFamily') articleFontFamily: string = 'sans-serif';
   @StorageProp('readerFontFamily') readerFontFamily: string = 'sans-serif';
   @StorageProp('systemFontFamily') systemFontFamily: string = 'sans-serif';
+  @State installing: boolean = false;
   @State customInstalled: boolean = false;
   @State customName: string = '';
 
@@ -74,17 +75,25 @@ export struct FontPickerView {
     if (!hostContext) {
       return;
     }
-    const path: string = await FontManager.pickAndInstall(hostContext as common.Context);
-    if (path.length === 0) {
+    if (this.installing) {
       return;
     }
-    await settingsStore.setCustomFontPath(path, FontManager.fontName());
-    FontManager.register(this.getUIContext(), path);
-    // setCustomFontPath already bumps fontDataTick; a second bump here would
-    // fire every font watcher twice now that ticks are strictly monotonic.
-    this.customInstalled = true;
-    this.customName = FontManager.fontName();
-    this.select('custom');
+    this.installing = true;
+    try {
+      const path: string = await FontManager.pickAndInstall(hostContext as common.Context);
+      if (path.length === 0) {
+        return;
+      }
+      await settingsStore.setCustomFontPath(path, FontManager.fontName());
+      FontManager.register(this.getUIContext(), path);
+      // setCustomFontPath already bumps fontDataTick; a second bump here would
+      // fire every font watcher twice now that ticks are strictly monotonic.
+      this.customInstalled = true;
+      this.customName = FontManager.fontName();
+      this.select('custom');
+    } finally {
+      this.installing = false;
+    }
   }
 
   private async removeCustom(): Promise<void> {
@@ -132,7 +141,11 @@ export struct FontPickerView {
       padTop: 14,
       padBottom: 4,
       showActions: false,
-      onLeadingClick: (): void => { goBack(); },
+      onLeadingClick: (): void => {
+        if (!this.installing) {
+          goBack();
+        }
+      },
     })
   }
 
@@ -212,6 +225,7 @@ export struct FontPickerView {
             .onClick(() => this.addCustom())
           }
           .width('100%')
+          .enabled(!this.installing)
           .constraintSize({ minHeight: '100%' })
           .alignItems(HorizontalAlign.Start)
           .padding({ left: 12, right: 12, top: 12, bottom: 32 + this.bottomInset })
@@ -235,6 +249,7 @@ export struct FontPickerView {
       (): void => { this.navTitleBottomSpacer(); }
     ))
     .hideBackButton(true)
+    .onBackPressed((): boolean => this.installing)
     .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
   }
 }
