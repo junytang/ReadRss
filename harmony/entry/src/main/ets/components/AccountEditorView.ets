@@ -193,19 +193,23 @@ export struct AccountEditorView {
       if (uris.length === 0) {
         return;
       }
-      const file = fs.openSync(uris[0], fs.OpenMode.READ_ONLY);
+      const file: fs.File = await fs.open(uris[0], fs.OpenMode.READ_ONLY);
       let raw: string = '';
       try {
-        const size: number = fs.statSync(file.fd).size;
+        const size: number = (await fs.stat(file.fd)).size;
         if (size > MAX_OPML_BYTES) {
           this.errorMessage = 'OPML 文件过大（上限 10MB）';
           return;
         }
         const buffer: ArrayBuffer = new ArrayBuffer(size);
-        fs.readSync(file.fd, buffer, {});
+        await fs.read(file.fd, buffer);
         raw = new util.TextDecoder('utf-8').decodeToString(new Uint8Array(buffer));
       } finally {
-        fs.closeSync(file);
+try {
+          await fs.close(file.fd);
+        } catch (closeError) {
+          Logger.warn(`File close failed: ${(closeError as Error).message}`);
+        }
       }
       const doc: OpmlDocument = parseOpml(raw);
       if (doc.feeds.length === 0) {
@@ -306,7 +310,7 @@ export struct AccountEditorView {
   }
 
   private async save(): Promise<void> {
-    if (this.isSaving) {
+    if (this.isSaving || this.isPickingOpml) {
       return;
     }
     const credentials: RemoteCredentials = this.credentials();
@@ -819,7 +823,7 @@ export struct AccountEditorView {
               .margin({ top: 24 })
               .backgroundColor(this.primaryColor())
               .fontColor(themeOnPrimaryColor(this.darkMode))
-              .enabled(!this.isSaving)
+              .enabled(!this.isSaving && !this.isPickingOpml)
               .onClick(() => this.save())
 
             if (this.type !== AccountType.LOCAL) {

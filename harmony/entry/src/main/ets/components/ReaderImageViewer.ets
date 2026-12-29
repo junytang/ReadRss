@@ -267,12 +267,26 @@ export struct ReaderImageViewer {
 
     const sandboxPath: string = `${context.cacheDir}/readyou_zoom_${Date.now()}.jpg`;
     try {
-      const file = fs.openSync(sandboxPath, fs.OpenMode.CREATE | fs.OpenMode.READ_WRITE);
+      const file: fs.File = await fs.open(sandboxPath,
+        fs.OpenMode.CREATE | fs.OpenMode.READ_WRITE | fs.OpenMode.TRUNC);
       try {
-        fs.truncateSync(file.fd, 0);
-        fs.writeSync(file.fd, bytes);
+        let offset: number = 0;
+        while (offset < bytes.byteLength) {
+          const written: number = await fs.write(file.fd, offset === 0 ? bytes : bytes.slice(offset));
+          if (written <= 0) {
+            throw new Error('文件写入中断');
+          }
+          offset += written;
+        }
       } finally {
-        fs.closeSync(file);
+try {
+          await fs.close(file.fd);
+        } catch (closeError) {
+          Logger.warn(`File close failed: ${(closeError as Error).message}`);
+        }
+      }
+      if (this.imageBytes !== bytes) {
+        return; // The viewer closed while the temporary file was being written.
       }
       const helper: photoAccessHelper.PhotoAccessHelper = photoAccessHelper.getPhotoAccessHelper(context);
       const configs: photoAccessHelper.PhotoCreationConfig[] = [{
@@ -292,10 +306,18 @@ export struct ReaderImageViewer {
         try {
           await fs.copyFile(source.fd, target.fd);
         } finally {
-          await fs.close(target.fd);
+try {
+            await fs.close(target.fd);
+          } catch (closeError) {
+            Logger.warn(`File close failed: ${(closeError as Error).message}`);
+          }
         }
       } finally {
-        await fs.close(source.fd);
+try {
+          await fs.close(source.fd);
+        } catch (closeError) {
+          Logger.warn(`File close failed: ${(closeError as Error).message}`);
+        }
       }
       ToastUtil.show(this.getUIContext(), '已保存到图库');
     } catch (error) {
@@ -303,7 +325,7 @@ export struct ReaderImageViewer {
       ToastUtil.show(this.getUIContext(), '保存失败');
     } finally {
       try {
-        fs.unlinkSync(sandboxPath);
+        await fs.unlink(sandboxPath);
       } catch (error) {
         // Best effort: temp file in cacheDir is harmless if removal fails.
       }
