@@ -278,7 +278,7 @@ def main():
     require(body, 'articleById(', where,
             'long-press menu state must be resolved from the live list')
 
-    for name in ('swipeActionButton', 'swipeActionIcon'):
+    for name in ('performSwipeAction', 'swipeActionIcon'):
         where = 'ArticleListView.%s' % name
         body = method_body(alv, name)
         require(body, 'articleById(', where,

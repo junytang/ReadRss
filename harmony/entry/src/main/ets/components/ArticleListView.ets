@@ -1,4 +1,5 @@
 import { HdsNavDestination } from '@kit.UIDesignKit';
+import { vibrator } from '@kit.SensorServiceKit';
 import { navDestinationTitleBar } from '../common/NavTitleBar';
 import { common } from '@kit.AbilityKit';
 import { systemShare } from '@kit.ShareKit';
@@ -1989,26 +1990,78 @@ export struct ArticleListView {
     return items;
   }
 
+  /** The action configured in Settings for one swipe direction. Resolved live
+   *  so every open row / pending gesture follows the current setting instead
+   *  of an action captured when the row was first built. */
+  private configuredSwipeAction(isStart: boolean): number {
+    return isStart ? this.swipeStartAction : this.swipeEndAction;
+  }
+
+  /** Slight haptic tick when a swipe crosses into the auto-trigger zone, so the
+   *  user feels the threshold before releasing. Uses the system soft preset
+   *  (same feel as system swipe interactions) and silently does nothing if the
+   *  device lacks haptics or the effect. */
+  private swipeTriggerFeedback(): void {
+    try {
+      const effectId: string = vibrator.HapticFeedback.EFFECT_SOFT;
+      if (!vibrator.isSupportEffectSync(effectId)) {
+        return;
+      }
+      vibrator.startVibration(
+        { type: 'preset', effectId: effectId },
+        { usage: 'touch' }
+      ).catch(() => {
+        // Feedback is optional; never let it interrupt the swipe.
+      });
+    } catch (error) {
+      // Unsupported device/effect: keep the gesture silent.
+    }
+  }
+
+  /** Run the swipe action for a row and retract its action area. Shared by the
+   *  action button tap and the long-swipe auto trigger (onAction). */
+  private performSwipeAction(articleId: string, isStart: boolean): void {
+    const action: number = this.configuredSwipeAction(isStart);
+    const live: Article | undefined = this.articleById(articleId);
+    if (live === undefined) {
+      return;
+    }
+    if (action === SWIPE_TOGGLE_READ) {
+      this.toggleRead(live);
+    } else if (action === SWIPE_TOGGLE_STARRED) {
+      this.toggleStar(live);
+    } else {
+      return;
+    }
+    // A swipe-triggered toggle must also retract the open action area:
+    // otherwise the row stays swiped while its icon flips to the opposite
+    // action, and the next tap hits the wrong intent.
+    this.scroller().closeAllSwipeActions();
+  }
+
   /** Icon-only action button shown by a swipe. A fixed-size container with a
    *  centred icon avoids the icon being squeezed by padding (ArkUI width/height
    *  includes padding), which otherwise shows only a small gray circle.
    *  Takes the article ID, not the element: a reused node's swipe closure can
    *  hold an element object from before a reload (same id, new object), so the
-   *  state must be resolved live at render/tap time. */
+   *  state must be resolved live at render/tap time. The direction is likewise
+   *  resolved from the live setting, never baked into the row. */
   @Builder
-  swipeActionButton(articleId: string, action: number): void {
-    if (action === SWIPE_TOGGLE_READ || action === SWIPE_TOGGLE_STARRED) {
+  swipeActionButton(articleId: string, isStart: boolean): void {
+    if (this.configuredSwipeAction(isStart) === SWIPE_TOGGLE_READ
+      || this.configuredSwipeAction(isStart) === SWIPE_TOGGLE_STARRED) {
       Row() {
         // Icons show the ACTION (what a tap will do), consistent with the
         // long-press menu and the reader menu: a filled star means "collect",
         // an outline star means "uncollect"; a check means "mark read", a ring
         // means "mark unread".
-        Image(this.swipeActionIcon(articleId, action))
+        Image(this.swipeActionIcon(articleId, this.configuredSwipeAction(isStart)))
           .width(22)
           .height(22)
           // Android uses a soft tertiaryContainer background with a tertiary
           // (accent) icon, not a solid accent circle with a white icon.
-          .fillColor(action === SWIPE_TOGGLE_STARRED ? this.starColor() : this.primaryColor())
+          .fillColor(this.configuredSwipeAction(isStart) === SWIPE_TOGGLE_STARRED
+            ? this.starColor() : this.primaryColor())
       }
       .width(52)
       .height(52)
@@ -2017,21 +2070,7 @@ export struct ArticleListView {
       .margin({ left: 8, right: 8 })
       .backgroundColor(themeSelectedBgColor(this.themeIndex, this.darkMode))
       .borderRadius(26)
-      .onClick(() => {
-        const live: Article | undefined = this.articleById(articleId);
-        if (live === undefined) {
-          return;
-        }
-        if (action === SWIPE_TOGGLE_READ) {
-          this.toggleRead(live);
-        } else {
-          this.toggleStar(live);
-        }
-        // A swipe-triggered toggle must also retract the open action area:
-        // otherwise the row stays swiped while its icon flips to the opposite
-        // action, and the next tap hits the wrong intent.
-        this.scroller().closeAllSwipeActions();
-      })
+      .onClick(() => this.performSwipeAction(articleId, isStart))
     }
   }
 
@@ -2637,10 +2676,14 @@ export struct ArticleListView {
                 .onClick(() => this.open(article))
                 .swipeAction({
                   start: this.swipeStartAction === SWIPE_NONE ? undefined : {
-                    builder: () => { this.swipeActionButton(article.id, this.swipeStartAction); },
+                    builder: () => { this.swipeActionButton(article.id, true); },
+                    onAction: () => { this.performSwipeAction(article.id, true); },
+                    onEnterActionArea: () => { this.swipeTriggerFeedback(); },
                   },
                   end: this.swipeEndAction === SWIPE_NONE ? undefined : {
-                    builder: () => { this.swipeActionButton(article.id, this.swipeEndAction); },
+                    builder: () => { this.swipeActionButton(article.id, false); },
+                    onAction: () => { this.performSwipeAction(article.id, false); },
+                    onEnterActionArea: () => { this.swipeTriggerFeedback(); },
                   },
                 })
               // Id-only identity (RowIdentity): read/star/icon display state
