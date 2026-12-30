@@ -2,6 +2,10 @@
 
 本文件供 AI 工具修改本仓库时读取：只列**必须遵守的约束、不可破坏的不变量与提交前验证**。交接背景、构建环境、文件地图与检查清单见 `handoff.md`；功能展示见 `README.md`；技术细节见 `memory.md`。
 
+## 0. 技能路由（新增需求 / bug 修改）
+
+- 开始任何新增需求或 bug 修复前，先用 `skill` 加载 `.agents/skills/empirical-research`、`.agents/skills/design-principles`、`.agents/skills/project-goals`；纯文档或机械单行修改可跳过 `design-principles`。
+
 ## 1. 工作方式（不要自由发挥）
 
 - 行为对齐 Android：有疑问查 `app/` 对应实现，不凭直觉设计；优先系统组件（`bindMenu`/`HdsTabs`/`Refresh` 等），除非明确要求自定义。
