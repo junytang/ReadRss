@@ -42,6 +42,7 @@ import accountLifecycleTest from './AccountLifecycle.test';
 import backgroundScheduleTest from './BackgroundSchedule.test';
 import notificationSummaryTest from './NotificationSummary.test';
 import backgroundSyncSessionTest from './BackgroundSyncSession.test';
+import themeModeTest from './ThemeMode.test';
 
 export default function testsuite(): void {
   parserTest();
@@ -88,4 +89,5 @@ export default function testsuite(): void {
   backgroundScheduleTest();
   notificationSummaryTest();
   backgroundSyncSessionTest();
+  themeModeTest();
 }

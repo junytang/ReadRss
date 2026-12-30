@@ -63,10 +63,10 @@
 `onWindowStageCreate()` 用 `Promise.all([windowReady, uiReady])` gate `loadContent('pages/Index')`：
 
 - **windowReady**：`applySafeArea`（`densityDPI/160`，fallback 28/16/800）→ 全屏透明系统栏 → 注册 `avoidAreaChange`；发布 `topInset`、`bottomInset`、`windowHeightVp`（同时写入 `WindowInsets` 静态值）。
-- **uiReady**：`startupInit()`（`common/StartupInit.ets` 纯函数：`database.init` 与 `settingsStore.init` 经 `Promise.all` 并行，二者完成后才 `readStatusStore.init`——待提交 diff 在首屏查询前恢复）→ `setColorMode`（在 `loadContent` 前，避免字体抖动）→ `accountRepository.ensureDefault()` → 发布 `darkMode`、`activeAccountId`、`firstRunTick`、`currentFilter = unread`。
+- **uiReady**：`startupInit()`（`common/StartupInit.ets` 纯函数：`database.init` 与 `settingsStore.init` 经 `Promise.all` 并行，二者完成后才 `readStatusStore.init`——待提交 diff 在首屏查询前恢复）→ 读初始系统深浅色并按 `themeMode`（自动=跟随系统/`COLOR_MODE_NOT_SET`，深色=`COLOR_MODE_DARK`）调用 `setColorMode`（在 `loadContent` 前，避免字体抖动）→ `accountRepository.ensureDefault()` → 发布 `darkMode`、`themeMode`、`systemDarkMode`、`activeAccountId`、`firstRunTick`、`currentFilter = unread`。
 - **finishDeferredInit**（`loadContent` 之后）：`gReaderTokenStore.init` → 创建 15 个 tick/状态键（全 `setOrCreate`，tick 键为 `setOrCreate(n,0)`）→ 异步 `cleanExpiredArticles(keepArticleDays)` → **仅当 `!isFirstRun() && syncOnLaunch`** 触发启动同步（首装由 `Index` 的首次引导建账号）。
 - 自定义字体在 `Index.aboutToAppear()` 用本页 `UIContext` 注册（`FontManager.register` + `setSystemFamily`），不在 EntryAbility（窗口上下文无绑定页面）。
-- `AppStorage` 键：`topInset`/`bottomInset`/`windowHeightVp`、`darkMode`/`activeAccountId`/`firstRunTick`/`currentFilter`、`accountSwitchTick`/`feedDataTick`/`syncFirstBatchTick`/`syncRowsTick`/`syncFinishedTick`/`navBackTick`/`fontDataTick`/`listSettingsTick`/`readStatusTick`/`readStatusFlushedTick`/`rowsTick`/`feedIconTick`/`splitReaderBackTick`/`splitReaderMoreTick`/`splitReaderActive`/`splitPaneWidth`。
+- `AppStorage` 键：`topInset`/`bottomInset`/`windowHeightVp`、`darkMode`/`themeMode`/`systemDarkMode`/`activeAccountId`/`firstRunTick`/`currentFilter`、`accountSwitchTick`/`feedDataTick`/`syncFirstBatchTick`/`syncRowsTick`/`syncFinishedTick`/`navBackTick`/`fontDataTick`/`listSettingsTick`/`readStatusTick`/`readStatusFlushedTick`/`rowsTick`/`feedIconTick`/`splitReaderBackTick`/`splitReaderMoreTick`/`splitReaderActive`/`splitPaneWidth`。
 
 ### 导航与视图
 

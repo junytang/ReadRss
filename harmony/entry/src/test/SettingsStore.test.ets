@@ -1,6 +1,7 @@
 import { describe, it, expect } from '@ohos/hypium';
 import { settingsStore } from '../main/ets/data/SettingsStore';
 import { AppSettings, defaultSettings } from '../main/ets/model/Models';
+import { THEME_MODE_AUTO, THEME_MODE_DARK } from '../main/ets/model/ThemeMode';
 
 interface PrefField { pref: Object | undefined; }
 interface LoadCacheField { loadCache(): Promise<AppSettings>; }
@@ -60,12 +61,13 @@ export default function settingsStoreTest(): void {
       expect(s.fetchBatchSize).assertEqual(defaultSettings().fetchBatchSize);
     });
 
-    it('setDarkMode updates cache and AppStorage', 0, async () => {
-      await settingsStore.setDarkMode(true);
-      expect(settingsStore.get().darkMode).assertTrue();
-      expect(AppStorage.get<boolean>('darkMode') ?? false).assertTrue();
-      await settingsStore.setDarkMode(false);
-      expect(settingsStore.get().darkMode).assertFalse();
+    it('setThemeMode updates cache and AppStorage', 0, async () => {
+      await settingsStore.setThemeMode(THEME_MODE_DARK);
+      expect(settingsStore.get().themeMode).assertEqual(THEME_MODE_DARK);
+      expect(AppStorage.get<number>('themeMode') ?? -1).assertEqual(THEME_MODE_DARK);
+      await settingsStore.setThemeMode(THEME_MODE_AUTO);
+      expect(settingsStore.get().themeMode).assertEqual(THEME_MODE_AUTO);
+      expect(AppStorage.get<number>('themeMode') ?? -1).assertEqual(THEME_MODE_AUTO);
     });
 
     it('setThemeIndex updates cache and AppStorage', 0, async () => {
@@ -134,13 +136,15 @@ export default function settingsStoreTest(): void {
   });
 
   describe('SettingsStore persistence with injected prefs', () => {
-    it('setDarkMode persists to preferences (put+flush)', 0, async () => {
+    it('setThemeMode persists themeMode to preferences (put+flush)', 0, async () => {
       const fake: FakePref = new FakePref();
       (settingsStore as object as PrefField).pref = fake as object;
-      await settingsStore.setDarkMode(true);
-      expect(fake.data.has('darkMode')).assertTrue();
+      await settingsStore.setThemeMode(THEME_MODE_DARK);
+      expect(fake.data.has('themeMode')).assertTrue();
+      expect(fake.data.get('themeMode') as number).assertEqual(THEME_MODE_DARK);
       expect(fake.writes >= 1).assertTrue();
       (settingsStore as object as PrefField).pref = undefined;
+      await settingsStore.setThemeMode(THEME_MODE_AUTO);
     });
 
     it('setThemeIndex persists to preferences', 0, async () => {
@@ -192,7 +196,7 @@ export default function settingsStoreTest(): void {
       gate.releaseAll();
       const settings: AppSettings = await loading;
       // Values from prefs are applied; untouched keys keep their defaults.
-      expect(settings.darkMode).assertTrue();
+      expect(settings.themeMode).assertEqual(THEME_MODE_DARK);
       expect(settings.fetchBatchSize).assertEqual(77);
       expect(settings.readerPageMargin).assertEqual(defaultSettings().readerPageMargin);
       (settingsStore as object as PrefField).pref = undefined;

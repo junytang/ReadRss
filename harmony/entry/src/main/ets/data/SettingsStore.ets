@@ -4,6 +4,7 @@ import { AppSettings, defaultSettings } from '../model/Models';
 import { PREFS_NAME } from '../common/Constants';
 import { Logger } from '../common/Logger';
 import { bumpTick } from '../common/AppTicks';
+import { migrateThemeMode, normalizeThemeMode, THEME_MODE_UNSET } from '../model/ThemeMode';
 
 /** Small preferences wrapper, equivalent to the Android DataStore preference classes. */
 class ReadYouSettingsStore {
@@ -33,7 +34,8 @@ class ReadYouSettingsStore {
    */
   private async loadCache(): Promise<AppSettings> {
     const activeAccountId: Promise<string> = this.readString('activeAccountId', this.cache.activeAccountId);
-    const darkMode: Promise<boolean> = this.readBool('darkMode', this.cache.darkMode);
+    const legacyDarkMode: Promise<boolean> = this.readBool('darkMode', false);
+    const themeModeRaw: Promise<number> = this.readInt('themeMode', THEME_MODE_UNSET);
     const themeIndex: Promise<number> = this.readInt('themeIndex', this.cache.themeIndex);
     const syncOnLaunch: Promise<boolean> = this.readBool('syncOnLaunch', this.cache.syncOnLaunch);
     const markReadOnOpen: Promise<boolean> = this.readBool('markReadOnOpen', this.cache.markReadOnOpen);
@@ -64,7 +66,7 @@ class ReadYouSettingsStore {
     const customFontName: Promise<string> = this.readString('customFontName', this.cache.customFontName);
     return {
       activeAccountId: await activeAccountId,
-      darkMode: await darkMode,
+      themeMode: migrateThemeMode(await themeModeRaw, await legacyDarkMode),
       themeIndex: await themeIndex,
       syncOnLaunch: await syncOnLaunch,
       markReadOnOpen: await markReadOnOpen,
@@ -168,7 +170,7 @@ class ReadYouSettingsStore {
     AppStorage.setOrCreate<string>('systemFontFamily', this.cache.systemFontFamily);
     // Publish every setting that any page binds to, so AppStorage is always the
     // single source of truth and a change in one page updates all listeners.
-    AppStorage.setOrCreate<boolean>('darkMode', this.cache.darkMode);
+    AppStorage.setOrCreate<number>('themeMode', this.cache.themeMode);
     AppStorage.setOrCreate<number>('themeIndex', this.cache.themeIndex);
     AppStorage.setOrCreate<string>('activeAccountId', this.cache.activeAccountId);
     AppStorage.setOrCreate<boolean>('syncOnLaunch', this.cache.syncOnLaunch);
@@ -228,12 +230,11 @@ class ReadYouSettingsStore {
     await this.write('backgroundScheduleVersion', value);
   }
 
-  async setDarkMode(value: boolean): Promise<void> {
-    this.cache.darkMode = value;
-    AppStorage.setOrCreate<boolean>('darkMode', value);
-    // The system bars' content color is re-applied UI-side (Index watches
-    // this AppStorage key); the data layer no longer touches the window.
-    await this.write('darkMode', value);
+  async setThemeMode(value: number): Promise<void> {
+    const mode: number = normalizeThemeMode(value);
+    this.cache.themeMode = mode;
+    AppStorage.setOrCreate<number>('themeMode', mode);
+    await this.write('themeMode', mode);
   }
 
   /** Change the app-wide color palette. Every themed view binds directly to

@@ -1,4 +1,5 @@
-import { AbilityConstant, ConfigurationConstant, UIAbility, Want } from '@kit.AbilityKit';
+import { AbilityConstant, Configuration, ConfigurationConstant, systemConfiguration, UIAbility, Want } from '@kit.AbilityKit';
+import { resourceManager } from '@kit.LocalizationKit';
 import { window, display } from '@kit.ArkUI';
 import { deviceInfo, settings } from '@kit.BasicServicesKit';
 import { database } from '../data/Database';
@@ -17,12 +18,17 @@ import { WindowInsets } from '../common/WindowInsets';
 import { bumpTick } from '../common/AppTicks';
 import { systemBarTheme } from '../common/SystemBarTheme';
 import { startupInit } from '../common/StartupInit';
+import { resolveDarkMode, THEME_MODE_AUTO, THEME_MODE_DARK } from '../model/ThemeMode';
 
 export default class EntryAbility extends UIAbility {
   private mainWindow?: window.Window;
   private avoidAreaCallback?: () => void;
   private sizeChangeCallback?: (data: window.Size) => void;
   private foldCallback?: (status: display.FoldStatus) => void;
+  // System's own light/dark mode, independent of the app's overridden color
+  // mode. Auto theme resolves against this; dark mode stays forced dark.
+  private systemDarkMode: boolean = false;
+  private systemConfigCallback?: systemConfiguration.UpdatedCallback;
 
   /** Whether the current device is a large-screen form factor (tablet / 2in1,
    *  or an unfolded foldable). Only these may use the two-pane split layout;
@@ -131,16 +137,77 @@ export default class EntryAbility extends UIAbility {
 
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
     Logger.info('EntryAbility onCreate');
+    try {
+      const callback: systemConfiguration.UpdatedCallback = {
+        onColorModeUpdated: (colorMode: ConfigurationConstant.ColorMode): void => {
+          this.onSystemColorModeChanged(colorMode);
+        },
+      };
+      this.systemConfigCallback = callback;
+      this.context.getApplicationContext().onSystemConfigurationUpdated(callback);
+    } catch (error) {
+      Logger.warn(`System color mode listener skipped: ${(error as Error).message}`);
+    }
   }
 
   onDestroy(): void {
+    if (this.systemConfigCallback !== undefined) {
+      try {
+        this.context.getApplicationContext().offSystemConfigurationUpdated(this.systemConfigCallback);
+      } catch (error) {
+        Logger.warn(`System color mode listener detach skipped: ${(error as Error).message}`);
+      }
+      this.systemConfigCallback = undefined;
+    }
     Logger.info('EntryAbility onDestroy');
   }
 
   /** Re-apply the transparent system bars once settings are loaded: the bars
    *  themselves stay clear, only their content color follows the theme. */
   private applySystemBarTheme(): void {
-    systemBarTheme.apply(settingsStore.get().themeIndex, settingsStore.get().darkMode);
+    systemBarTheme.apply(
+      settingsStore.get().themeIndex,
+      resolveDarkMode(settingsStore.get().themeMode, this.systemDarkMode)
+    );
+  }
+
+  /** Initial system mode before the app applies its own color-mode override. */
+  private readInitialSystemDark(): boolean {
+    try {
+      return this.context.resourceManager.getConfigurationSync().colorMode === resourceManager.ColorMode.DARK;
+    } catch (error) {
+      try {
+        return this.context.config.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK;
+      } catch (inner) {
+        return false;
+      }
+    }
+  }
+
+  private onSystemColorModeChanged(colorMode: ConfigurationConstant.ColorMode): void {
+    if (colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK
+      || colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT) {
+      this.publishSystemDarkMode(colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK);
+    }
+  }
+
+  private publishSystemDarkMode(systemDark: boolean): void {
+    this.systemDarkMode = systemDark;
+    const dark: boolean = resolveDarkMode(settingsStore.get().themeMode, systemDark);
+    AppStorage.setOrCreate<boolean>('systemDarkMode', systemDark);
+    AppStorage.setOrCreate<boolean>('darkMode', dark);
+    systemBarTheme.apply(settingsStore.get().themeIndex, dark);
+  }
+
+  /** Time-of-day system switch while following the system. The system
+   *  configuration callback above is primary; this covers a missed background
+   *  change when the ability comes back to the foreground. */
+  onConfigurationUpdate(newConfig: Configuration): void {
+    if (settingsStore.get().themeMode === THEME_MODE_AUTO
+      && (newConfig.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK
+        || newConfig.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT)) {
+      this.publishSystemDarkMode(newConfig.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK);
+    }
   }
 
   onWindowStageCreate(windowStage: window.WindowStage): void {
@@ -209,20 +276,26 @@ export default class EntryAbility extends UIAbility {
         readStatusStore.init(context);
       }
     ).then(async () => {
+        this.systemDarkMode = this.readInitialSystemDark();
+        AppStorage.setOrCreate<boolean>('systemDarkMode', this.systemDarkMode);
+        const themeMode: number = settingsStore.get().themeMode;
         // Apply the persisted color mode BEFORE loadContent. Calling setColorMode
         // after the UI starts building triggers a global config change that
         // re-lays out every Text component, visible as a one-frame font jitter.
         try {
           context.getApplicationContext().setColorMode(
-            settingsStore.get().darkMode
+            themeMode === THEME_MODE_DARK
               ? ConfigurationConstant.ColorMode.COLOR_MODE_DARK
-              : ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT
+              : ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET
           );
         } catch (error) {
           Logger.warn(`setColorMode skipped: ${(error as Error).message}`);
         }
         await accountRepository.ensureDefault();
-        AppStorage.setOrCreate<boolean>('darkMode', settingsStore.get().darkMode);
+        AppStorage.setOrCreate<boolean>(
+          'darkMode', resolveDarkMode(themeMode, this.systemDarkMode)
+        );
+        AppStorage.setOrCreate<number>('themeMode', themeMode);
         AppStorage.setOrCreate<number>('themeIndex', settingsStore.get().themeIndex);
         AppStorage.setOrCreate<string>('activeAccountId', settingsStore.get().activeAccountId);
         AppStorage.setOrCreate<number>(
@@ -326,6 +399,21 @@ export default class EntryAbility extends UIAbility {
     // the app was backgrounded.
     this.publishRotationLock();
     this.publishWideFormFactor();
+    // Reconcile a system light/dark switch that happened while backgrounded.
+    if (settingsStore.get().themeMode === THEME_MODE_AUTO) {
+      try {
+        const mode: ConfigurationConstant.ColorMode | undefined = this.context.config.colorMode;
+        if (mode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK
+          || mode === ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT) {
+          const systemDark: boolean = mode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK;
+          if (systemDark !== this.systemDarkMode) {
+            this.publishSystemDarkMode(systemDark);
+          }
+        }
+      } catch (error) {
+        // Keep the last known system color mode.
+      }
+    }
     // Background sync runs in another process, so its DB writes produce no UI
     // ticks here. Reload feeds/counts/rows when returning to the foreground,
     // otherwise the list keeps showing pre-background unread counts until an

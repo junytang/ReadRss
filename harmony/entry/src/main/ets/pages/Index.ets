@@ -151,9 +151,7 @@ struct Index {
     AppStorage.setOrCreate<number>('windowHeightVp', WindowInsets.height);
     AppStorage.setOrCreate<number>('windowWidthVp', WindowInsets.width);
     const settings = settingsStore.get();
-    AppStorage.setOrCreate<boolean>('darkMode', settings.darkMode);
     AppStorage.setOrCreate<number>('themeIndex', settings.themeIndex);
-    this.darkMode = settings.darkMode;
     // Color-mode switching happens in EntryAbility BEFORE loadContent (doing it
     // here triggers a global re-layout — all text jitters once on first paint).
     // The custom font must be registered here with THIS page's UIContext; using

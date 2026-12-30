@@ -8,6 +8,11 @@ import {
 } from '../common/UiKit';
 import { goBack, openFontPicker } from '../common/NavigationService';
 import { settingsStore } from '../data/SettingsStore';
+import { CenterMenuView, CenterMenuItem } from './CenterMenuView';
+import {
+  normalizeThemeMode, resolveDarkMode, themeModeLabel,
+  THEME_MODE_AUTO, THEME_MODE_DARK,
+} from '../model/ThemeMode';
 import { THEME_PALETTES, ThemePalette } from '../common/ThemePalette';
 
 /** Swatch geometry: paletteItem is 72vp wide and the Row uses 12vp spacing. */
@@ -22,12 +27,14 @@ export struct SystemStyleView {
 
   @StorageLink('darkMode') darkMode: boolean = false;
   @StorageProp('themeIndex') themeIndex: number = 0;
+  @StorageProp('themeMode') themeMode: number = THEME_MODE_AUTO;
   @StorageProp('topInset') topInset: number = 0;
   @StorageProp('bottomInset') bottomInset: number = 0;
   @StorageProp('fontDataTick') fontDataTick: number = 0;
   @StorageProp('systemFontFamily') @Watch('onFontChanged') fontKeyProp: string = 'sans-serif';
   @State fontScaleValue: number = 1.0;
   @State fontKey: string = 'sans-serif';
+  @State showThemeModeMenu: boolean = false;
 
   // Theme rail auto-scrolls once on open so the active swatch is visible.
   private themeScroller: Scroller = new Scroller();
@@ -170,19 +177,72 @@ export struct SystemStyleView {
     return '系统默认';
   }
 
-  private applyColorMode(dark: boolean): void {
-    this.darkMode = dark;
+  private themeModeText(mode: number): string {
+    return themeModeLabel(mode);
+  }
+
+  private themeModeMenuItems(): CenterMenuItem[] {
+    const items: CenterMenuItem[] = [];
+    items.push(new CenterMenuItem('跟随系统', undefined, undefined, () => {
+      this.applyThemeMode(THEME_MODE_AUTO);
+    }));
+    items.push(new CenterMenuItem('深色模式', undefined, undefined, () => {
+      this.applyThemeMode(THEME_MODE_DARK);
+    }));
+    return items;
+  }
+
+  private setThemeModeMenuVisible(visible: boolean): void {
+    this.getUIContext().animateTo({ duration: 220, curve: Curve.EaseInOut }, () => {
+      this.showThemeModeMenu = visible;
+    });
+  }
+
+  private applyThemeMode(mode: number): void {
+    const normalized: number = normalizeThemeMode(mode);
+    settingsStore.setThemeMode(normalized);
+    let dark: boolean = normalized === THEME_MODE_DARK;
     try {
       const hostContext = this.getUIContext().getHostContext();
       if (hostContext) {
         const context: common.UIAbilityContext = hostContext as common.UIAbilityContext;
         context.getApplicationContext().setColorMode(
-          dark ? ConfigurationConstant.ColorMode.COLOR_MODE_DARK
-               : ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT
+          normalized === THEME_MODE_DARK
+            ? ConfigurationConstant.ColorMode.COLOR_MODE_DARK
+            : ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET
         );
+        if (!dark) {
+          // Auto follows system: the context colorMode is the resolved app
+          // mode after setColorMode(NOT_SET); the EntryAbility listener
+          // corrects it if the config update lands asynchronously.
+          const current: ConfigurationConstant.ColorMode | undefined = context.config.colorMode;
+          if (current === ConfigurationConstant.ColorMode.COLOR_MODE_DARK) {
+            dark = true;
+          } else if (current === ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT) {
+            dark = false;
+          } else {
+            dark = resolveDarkMode(normalized, AppStorage.get<boolean>('systemDarkMode') ?? false);
+          }
+        }
+      } else {
+        dark = resolveDarkMode(normalized, AppStorage.get<boolean>('systemDarkMode') ?? false);
       }
     } catch (error) {
       // Ignore on form factors without explicit color mode control.
+      dark = resolveDarkMode(normalized, AppStorage.get<boolean>('systemDarkMode') ?? false);
+    }
+    this.darkMode = dark;
+  }
+
+  @Builder
+  themeModeMenuCover(): void {
+    if (this.showThemeModeMenu) {
+      CenterMenuView({
+        items: this.themeModeMenuItems(),
+        onDismiss: () => { this.setThemeModeMenuVisible(false); },
+      })
+        .width('100%')
+        .height('100%')
     }
   }
 
@@ -222,7 +282,8 @@ export struct SystemStyleView {
 
   build() {
     HdsNavDestination() {
-      Column() {
+      Stack() {
+        Column() {
 
         Scroll() {
           Column() {
@@ -233,17 +294,19 @@ export struct SystemStyleView {
               Row() {
                 Column() {
                   Text('深色模式').fontSize(this.fs(15)).fontFamily(this.appFont()).fontColor(this.textColor())
-                  Text('跟随应用设置').fontSize(this.fs(13)).fontFamily(this.appFont()).fontColor(this.secondaryColor()).margin({ top: 3 })
+                  Text('跟随系统自动切换或始终使用深色模式').fontSize(this.fs(13)).fontFamily(this.appFont())
+                    .fontColor(this.secondaryColor()).margin({ top: 3 })
                 }
                 .layoutWeight(1)
                 .alignItems(HorizontalAlign.Start)
-                Toggle({ isOn: this.darkMode, type: ToggleType.Switch })
-                  .selectedColor(themePrimaryColor(this.themeIndex, this.darkMode))
-                  .switchPointColor('#FFFFFF')
-                  .onChange((value: boolean) => {
-                    settingsStore.setDarkMode(value);
-                    this.applyColorMode(value);
-                  })
+                Row() {
+                  Text(this.themeModeText(this.themeMode)).fontFamily(this.appFont())
+                    .fontSize(this.fs(15)).fontColor(this.secondaryColor())
+                  Image($r('sys.media.ohos_ic_public_arrow_right'))
+                    .width(18).height(18).fillColor(this.secondaryColor()).margin({ left: 4 })
+                }
+                .alignItems(VerticalAlign.Center)
+                .onClick(() => this.setThemeModeMenuVisible(true))
               }
               .width('100%')
               .padding({ left: 16, right: 16, top: 14, bottom: 14 })
@@ -336,6 +399,23 @@ export struct SystemStyleView {
       .height('100%')
       .alignItems(HorizontalAlign.Start)
       .backgroundColor(themeBackgroundColor(this.themeIndex, this.darkMode))
+      }
+      .width('100%')
+      .height('100%')
+      // Modal lives on the content Stack (not on HdsNavDestination) so the
+      // HDS title bar material does not cross-fade when the cover opens.
+      .bindContentCover(
+        this.showThemeModeMenu,
+        this.themeModeMenuCover(),
+        {
+          backgroundColor: Color.Transparent,
+          transition: TransitionEffect.OPACITY.animation({ duration: 220, curve: Curve.EaseInOut }),
+          onWillDismiss: (action: DismissContentCoverAction) => {
+            this.setThemeModeMenuVisible(false);
+            action.dismiss();
+          },
+        }
+      )
     }
     // Paint the whole destination (including the area behind the title
     // bar) with the theme background: the push transition otherwise

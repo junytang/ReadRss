@@ -78,6 +78,8 @@
 
 `SettingsStore.ets`：从 `preferences`（`readyou_settings`）逐项读取，`publishAppearance()` 发布除 `customFontPath` 外全部键；滑块 setter 即时更新 + 200ms 延迟落盘；列表行为 setter bump `listSettingsTick`。设置页覆盖列表样式（实时预览）、阅读样式（改 CSS 变量而非重载 HTML，避免白闪）、系统样式（字号缩放 0.8–1.4）、字体选择。
 
+深色模式：`AppSettings.themeMode` 持久化（`0` 自动 / `1` 深色），旧布尔偏好 `darkMode` 仅在缺失 `themeMode` 时迁移（true→深色、false→自动）；`AppStorage('darkMode')` 是解析后的有效值，`AppStorage('systemDarkMode')` 由 `EntryAbility` 通过 `systemConfiguration.onColorModeUpdated`（主）+ `onConfigurationUpdate`/`onForeground` 兜底维护。自动模式调用 `setColorMode(COLOR_MODE_NOT_SET)` 跟随系统，深色强制 `COLOR_MODE_DARK`；`SystemStyleView` 用无图标弹出菜单（自动/深色）切换。
+
 主题：`common/ThemePalette.ets` 定义 16 套预设（各含 dark）与 `themePrimary`/`themeSelectedBg`/`themeStar`/`themeLink`；调色板按**强调色色相升序**排列（暖灰→绯红→咖啡→橙黄→米黄→橄榄→淡绿→薄荷→松石→冰青→钢青→蓝→靛蓝→藕紫→品红→樱粉），蓝色为默认（索引 11），橙黄与蓝色为保留配色；`themeIndex` 写 Preferences + AppStorage，组件用 `@StorageProp('themeIndex')` 即时重绘（无需 tick），`WebViewStyle`/`HtmlBuilder` 以末尾可选参数透传。导航栏圆按钮底色中性、仅图标用高亮色；Toggle/图片查看器/系统菜单刻意不主题化。**`themeIndex` 按下标持久化，重排会漂移用户已选主题。**
 
 ---

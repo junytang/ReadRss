@@ -5,6 +5,7 @@
  */
 
 import { DEFAULT_THEME_INDEX } from '../common/ThemePalette';
+import { THEME_MODE_AUTO } from './ThemeMode';
 
 export interface Feed {
   id: string;
@@ -66,7 +67,8 @@ export interface FeedGroup {
 
 export interface AppSettings {
   activeAccountId: string;
-  darkMode: boolean;
+  // Persisted appearance mode: 0 auto (follow system), 1 always dark.
+  themeMode: number;
   // Index into THEME_PALETTES; default blue matches the legacy accent color.
   themeIndex: number;
   syncOnLaunch: boolean;
@@ -106,7 +108,7 @@ export interface AppSettings {
 export function defaultSettings(): AppSettings {
   return {
     activeAccountId: '1',
-    darkMode: false,
+    themeMode: THEME_MODE_AUTO,
     themeIndex: DEFAULT_THEME_INDEX,
     syncOnLaunch: false,
     markReadOnOpen: true,
