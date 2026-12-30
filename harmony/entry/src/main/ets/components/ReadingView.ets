@@ -16,7 +16,7 @@ import { Logger } from '../common/Logger';
 import { FontManager } from '../common/FontManager';
 import {
   uiFontSize, uiFont, themeBackgroundColor, themeOnPrimaryColor, themePrimaryColor,
-  themeSecondaryColor, themeSurfaceColor, themeTextColor, themeStarColor, withAlpha,
+  themeSecondaryColor, themeSurfaceColor, themeTextColor, withAlpha,
 } from '../common/UiKit';
 import { FeedIcon } from '../common/FeedIcon';
 import { ArticleImageConverter } from '../common/ArticleImageConverter';
@@ -845,10 +845,6 @@ export struct ReadingView {
     return uiFont(this.fontDataTick, this.systemFontFamily);
   }
 
-  private starColor(): string {
-    return themeStarColor(this.themeIndex, this.darkMode);
-  }
-
   /** Rows of the "more" menu. Same icon conventions as the article long-press
    *  menu: a filled star means "collect" (tinted), an outline star means
    *  "uncollect" (neutral). */
@@ -857,17 +853,17 @@ export struct ReadingView {
     items.push(new CenterMenuItem(
       this.isStarred ? '取消收藏' : '标记收藏',
       this.isStarred ? $r('app.media.ic_star_outline') : $r('app.media.ic_filter_star'),
-      this.isStarred ? this.secondaryColor() : this.starColor(),
+      this.primaryColor(),
       () => this.toggleStar(),
     ));
     items.push(new CenterMenuItem(
-      '浏览器打开', $r('app.media.ic_open_browser'), undefined, () => this.openOriginal(),
+      '浏览器打开', $r('app.media.ic_open_browser'), this.primaryColor(), () => this.openOriginal(),
     ));
     items.push(new CenterMenuItem(
-      '复制链接', $r('app.media.ic_copy_link'), undefined, () => this.copyLink(),
+      '复制链接', $r('app.media.ic_copy_link'), this.primaryColor(), () => this.copyLink(),
     ));
     items.push(new CenterMenuItem(
-      '分享文章', $r('app.media.ic_share'), undefined, () => this.shareArticle(),
+      '分享文章', $r('app.media.ic_share'), this.primaryColor(), () => this.shareArticle(),
     ));
     return items;
   }
@@ -885,6 +881,9 @@ export struct ReadingView {
     if (this.showMoreMenu) {
       CenterMenuView({
         items: this.moreMenuItems(),
+        alignStart: true,
+        compactWidth: true,
+        dialogWidth: '80%',
         onDismiss: () => { this.setMoreMenuVisible(false); },
       })
         .width('100%')

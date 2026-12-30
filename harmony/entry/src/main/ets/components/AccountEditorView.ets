@@ -526,6 +526,8 @@ export struct AccountEditorView {
       CenterMenuView({
         items: this.openMenuItems(),
         alignStart: this.openMenu === MENU_ACCOUNT_TYPE,
+        compactWidth: this.openMenu === MENU_ACCOUNT_TYPE,
+        dialogWidth: this.openMenu === MENU_ACCOUNT_TYPE ? '80%' : '50%',
         onDismiss: (): void => { this.setMenuVisible(''); },
       })
         .width('100%')

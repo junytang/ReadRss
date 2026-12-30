@@ -231,6 +231,8 @@ export struct AccountsView {
       CenterMenuView({
         items: this.accountMenuItems(),
         alignStart: true,
+        compactWidth: true,
+        dialogWidth: '80%',
         onDismiss: () => { this.dismissAccountMenu(); },
       })
         .width('100%')

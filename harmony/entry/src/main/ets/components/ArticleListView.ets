@@ -1969,22 +1969,22 @@ export struct ArticleListView {
     items.push(new CenterMenuItem(
       this.menuArticleRead ? '标记为未读' : '标记为已读',
       this.menuArticleRead ? $r('app.media.ic_filter_unread') : $r('app.media.ic_mark_read'),
-      undefined, () => this.menuToggleRead(),
+      this.primaryColor(), () => this.menuToggleRead(),
     ));
     items.push(new CenterMenuItem(
       this.menuArticleStarred ? '取消收藏' : '标记为收藏',
       this.menuArticleStarred ? $r('app.media.ic_star_outline') : $r('app.media.ic_filter_star'),
-      this.menuArticleStarred ? this.secondaryColor() : this.starColor(),
+      this.primaryColor(),
       () => this.menuToggleStarred(),
     ));
     items.push(new CenterMenuItem(
-      '分享此篇文章', $r('app.media.ic_share'), undefined, () => this.menuShare(),
+      '分享此篇文章', $r('app.media.ic_share'), this.primaryColor(), () => this.menuShare(),
     ));
     items.push(new CenterMenuItem(
-      '标记以上为已读', $r('app.media.ic_arrow_up'), undefined, () => this.menuMarkByDate(true),
+      '标记以上为已读', $r('app.media.ic_arrow_up'), this.primaryColor(), () => this.menuMarkByDate(true),
     ));
     items.push(new CenterMenuItem(
-      '标记以下为已读', $r('app.media.ic_arrow_down'), undefined, () => this.menuMarkByDate(false),
+      '标记以下为已读', $r('app.media.ic_arrow_down'), this.primaryColor(), () => this.menuMarkByDate(false),
     ));
     return items;
   }
@@ -2169,6 +2169,9 @@ export struct ArticleListView {
     if (this.showArticleMenu) {
       CenterMenuView({
         items: this.articleMenuItems(),
+        alignStart: true,
+        compactWidth: true,
+        dialogWidth: '80%',
         onDismiss: () => { this.setArticleMenuVisible(false); },
       })
         // A custom component has no implicit size; without 100%x100% the
