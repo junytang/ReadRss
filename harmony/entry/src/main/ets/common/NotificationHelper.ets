@@ -1,4 +1,5 @@
 import { notificationManager } from '@kit.NotificationKit';
+import { wantAgent, WantAgent } from '@kit.AbilityKit';
 import { Logger } from './Logger';
 import { backgroundSummaryText } from './NotificationSummary';
 
@@ -35,6 +36,22 @@ export class NotificationHelper {
       } catch (error) {
         // Nothing to replace.
       }
+      // Tapping the summary brings the app back to the foreground.
+      let clickAgent: WantAgent | undefined = undefined;
+      try {
+        const agentInfo: wantAgent.WantAgentInfo = {
+          wants: [{
+            bundleName: 'me.ash.reader.harmony',
+            abilityName: 'EntryAbility',
+          }],
+          actionType: wantAgent.OperationType.START_ABILITY,
+          requestCode: 0,
+          actionFlags: [wantAgent.WantAgentFlags.UPDATE_PRESENT_FLAG],
+        };
+        clickAgent = await wantAgent.getWantAgent(agentInfo);
+      } catch (error) {
+        Logger.warn(`[BgSync] Build notification wantAgent failed: ${(error as Error).message}`);
+      }
       const request: notificationManager.NotificationRequest = {
         id: NotificationHelper.BACKGROUND_SUMMARY_ID,
         // DEFAULT/OTHER_TYPES slots are silent. SERVICE_INFORMATION is the
@@ -49,6 +66,9 @@ export class NotificationHelper {
           },
         },
       };
+      if (clickAgent !== undefined) {
+        request.wantAgent = clickAgent;
+      }
       await notificationManager.publish(request);
     } catch (error) {
       Logger.warn(`[BgSync] Publish background summary failed: ${(error as Error).message}`);
