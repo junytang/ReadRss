@@ -154,6 +154,15 @@ iframe, video, embed, object, img {
     max-width: calc(100% + 2 * var(--text-margin) - 2 * var(--img-margin)) !important;
     border-radius: var(--img-border-radius) !important;
 }
+/* Video embeds have no useful intrinsic width (an iframe defaults to 300x150
+   and a <video> may carry fixed attributes). Stretch them edge-to-edge like
+   wide images and let the player keep a widescreen 16:9 box. */
+iframe, video, embed, object {
+    display: block !important;
+    width: calc(100% + 2 * var(--text-margin) - 2 * var(--img-margin)) !important;
+    height: auto !important;
+}
+iframe { aspect-ratio: 16 / 9 !important; }
 img { height: auto !important; }
 img.loaded { opacity: 1; }
 /* Images that cannot fill the available width (tagged .thin by the page

@@ -222,6 +222,13 @@ export default function utilityTest(): void {
       expect(readerAlignCss(99)).assertEqual('start');
     });
 
+    it('video embeds span the full reader width with a 16:9 box', 0, () => {
+      const css: string = WebViewStyle.get(false, 17, 'sans-serif', 16, 1.75);
+      expect(css.indexOf('iframe, video, embed, object {') >= 0).assertTrue();
+      expect(css.indexOf('width: calc(100% + 2 * var(--text-margin) - 2 * var(--img-margin)) !important;') >= 0).assertTrue();
+      expect(css.indexOf('iframe { aspect-ratio: 16 / 9 !important; }') >= 0).assertTrue();
+    });
+
     it('WebViewStyle uses letter spacing and alignment arguments', 0, () => {
       const css: string = WebViewStyle.get(false, 17, 'sans-serif', 16, 1.75, 1.2, 3);
       expect(css.indexOf('--letter-spacing: 1.2px;') >= 0).assertTrue();
