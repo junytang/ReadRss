@@ -1,6 +1,6 @@
 import { Account, accountPrefixOf } from '../account/AccountModels';
 import { accountRepository } from '../account/AccountRepository';
-import { database, ArticleCounts, ArticleCursor } from '../data/Database';
+import { database, ArticleCounts, ArticleContentUpdate, ArticleCursor } from '../data/Database';
 import { Article, ArticleNeighbors, Feed, FeedGroup } from '../model/Models';
 import { FeedSyncService, SyncResult } from './SyncService';
 import { syncServiceFor } from './SyncServiceFactory';
@@ -254,13 +254,13 @@ class FeedRepository implements StatusCommitter {
         Logger.warn(`Batch body backfill failed for account ${account.id}: ${(error as Error).message}`);
         continue;
       }
-      const updates: Array<Promise<void>> = [];
+      const updates: ArticleContentUpdate[] = [];
       contents.forEach((html: string, articleId: string): void => {
         if (html.length > 0) {
-          updates.push(database.updateArticleContent(articleId, html));
+          updates.push({ id: articleId, content: html });
         }
       });
-      await Promise.all(updates);
+      await database.updateArticleContents(updates);
     }
   }
 
@@ -472,10 +472,22 @@ class FeedRepository implements StatusCommitter {
       if (backgroundSyncAborted()) {
         return emptySyncResult();
       }
+      // Refresh the account row once per sync: background sync runs in another
+      // process and advances updateAt/lastArticleId, so the cached active
+      // account from hot UI reads may hold stale cursors.
+      let syncAccount: Account = account;
+      try {
+        const fresh: Account | undefined = await database.getAccount(account.id);
+        if (fresh !== undefined) {
+          syncAccount = fresh;
+        }
+      } catch (error) {
+        Logger.warn(`Sync account refresh failed: ${(error as Error).message}`);
+      }
       // The service computes "inserted AND still unread" (first-screen delta +
       // main-pass notify map). A DB net delta here was wrong: reconciliation of
       // OLD rows (read↔unread) leaked into the "new articles" notification.
-      const result: SyncResult = await syncServiceFor(account).sync(account);
+      const result: SyncResult = await syncServiceFor(syncAccount).sync(syncAccount);
       succeeded = result.failed === 0;
       failedCount = result.failed;
       return result;

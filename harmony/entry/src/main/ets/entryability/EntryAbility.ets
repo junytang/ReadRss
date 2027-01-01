@@ -423,6 +423,7 @@ export default class EntryAbility extends UIAbility {
 
   onBackground(): void {
     Logger.info('EntryAbility onBackground');
+    accountRepository.clearCredentialCache();
     // Freeze the launcher badge on the active account's unread count. Flush
     // the pending read/star diffs FIRST: counting DB + delta while a commit is
     // half-applied subtracted the same 20 marks twice (badge 20 too low, then

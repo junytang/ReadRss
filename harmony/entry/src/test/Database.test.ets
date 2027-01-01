@@ -1,7 +1,7 @@
 import { describe, it, expect, MockKit, when } from '@ohos/hypium';
 import { database } from '../main/ets/data/Database';
 import { relationalStore } from '@kit.ArkData';
-import { Article } from '../main/ets/model/Models';
+import { Article, Feed } from '../main/ets/model/Models';
 import { PendingFilterIds } from '../main/ets/rss/StatusDiffs';
 
 interface DbAccess { db(): relationalStore.RdbStore; }
@@ -286,6 +286,45 @@ export default function databaseTest(): void {
       expect(capturedSql.indexOf('SUM(CASE WHEN is_starred = 1') >= 0).assertTrue();
       expect(capturedSql.indexOf('AND feed_id = ?') >= 0).assertTrue();
       expect(capturedSql.indexOf('feed_id IN (SELECT id FROM feed WHERE group_id = ?)') >= 0).assertTrue();
+      mock.clear(database);
+    });
+
+    it('listGroups uses a grouped join instead of correlated subqueries', 0, async () => {
+      const mock: MockKit = new MockKit();
+      let capturedSql: string = '';
+      const rs: relationalStore.ResultSet = new EmptyResultSet() as object as relationalStore.ResultSet;
+      const fakeStore: FakeStore = new FakeStore();
+      fakeStore.onQuery = (sql: string): Promise<relationalStore.ResultSet> => {
+        capturedSql = sql;
+        return Promise.resolve(rs);
+      };
+      const dbMock = mock.mockPrivateFunc(database, 'db');
+      when(dbMock)().afterReturn(fakeStore as object as relationalStore.RdbStore);
+      await database.listGroups('acc1');
+      expect(capturedSql.indexOf('GROUP BY f.group_id') >= 0).assertTrue();
+      expect(capturedSql.indexOf('SELECT MAX(a.published_at) FROM article a, feed f') < 0).assertTrue();
+      mock.clear(database);
+    });
+
+    it('upsertFeeds batches rows into one multi-row statement', 0, async () => {
+      const mock: MockKit = new MockKit();
+      const sqls: string[] = [];
+      const fakeStore: FakeStore = new FakeStore();
+      fakeStore.onExec = (sql: string): Promise<void> => { sqls.push(sql); return Promise.resolve(); };
+      const dbMock = mock.mockPrivateFunc(database, 'db');
+      when(dbMock)().afterReturn(fakeStore as object as relationalStore.RdbStore);
+      const f1: Feed = {
+        id: 'f1', title: 'A', url: 'https://a', groupId: 'g', iconUrl: '', sortOrder: 0,
+        unreadCount: 0, starredCount: 0,
+      };
+      const f2: Feed = {
+        id: 'f2', title: 'B', url: 'https://b', groupId: 'g', iconUrl: '', sortOrder: 1,
+        unreadCount: 0, starredCount: 0,
+      };
+      await database.upsertFeeds([f1, f2], 'acc1');
+      expect(sqls.length).assertEqual(1);
+      expect(sqls[0].indexOf('INSERT OR REPLACE INTO feed') >= 0).assertTrue();
+      expect(sqls[0].indexOf('(?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?)') >= 0).assertTrue();
       mock.clear(database);
     });
 

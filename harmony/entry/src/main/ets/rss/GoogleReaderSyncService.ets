@@ -334,10 +334,15 @@ export class GoogleReaderSyncService implements FeedSyncService {
       // concurrently. On a first sync this was 3 sequential round-trips before
       // any article could be shown; now it costs one (bounded by
       // SYNC_CONCURRENCY = 3).
-      const idStreams: [ItemIdPage, ItemIdPage] = await Promise.all([
+      // Subscriptions are independent of the ID streams: fetch them in the
+      // same bounded parallel window instead of adding a sequential round trip.
+      const idAndSubs: [ItemIdPage, ItemIdPage, GReaderSubscription[]] = await Promise.all([
         this.allItemIds(api, unreadParams, STATE_ID_PAGES),
         this.allItemIds(api, starredParams, STATE_ID_PAGES),
+        api.getSubscriptionList(),
       ]);
+      const idStreams: [ItemIdPage, ItemIdPage] = [idAndSubs[0], idAndSubs[1]];
+      const subscriptions: GReaderSubscription[] = idAndSubs[2];
       const unreadSet: Set<string> = new Set<string>(idStreams[0].ids);
       const starredSet: Set<string> = new Set<string>(idStreams[1].ids);
       // A truncated authoritative stream must not be used to mark the tail
@@ -360,12 +365,12 @@ export class GoogleReaderSyncService implements FeedSyncService {
       Logger.info(`GReader sync auth+ids: ${Date.now() - phaseTime}ms`);
       phaseTime = Date.now();
 
-      const subscriptions: GReaderSubscription[] = await api.getSubscriptionList();
       const keepGroupIds: string[] = [];
       const keepFeedIds: string[] = [];
       const defaultGroupId: string = dbId(account.id, DEFAULT_GROUP_SUFFIX);
       const groupsByName: Map<string, FeedGroup> = new Map<string, FeedGroup>();
       const groups: FeedGroup[] = [];
+      const feedsToUpsert: Feed[] = [];
 
       for (const subscription of subscriptions) {
         if (!subscription.id) {
@@ -400,14 +405,15 @@ export class GoogleReaderSyncService implements FeedSyncService {
           unreadCount: 0,
           starredCount: 0,
         };
-        await database.upsertFeed(feed, account.id);
+        feedsToUpsert.push(feed);
         keepFeedIds.push(feed.id);
       }
       groups.sort((a: FeedGroup, b: FeedGroup) => a.name.localeCompare(b.name));
       for (let i = 0; i < groups.length; i++) {
         groups[i].sortOrder = i;
-        await database.upsertGroup(groups[i], account.id);
       }
+      await database.upsertGroups(groups, account.id);
+      await database.upsertFeeds(feedsToUpsert, account.id);
 
       // One state scan replaces three full-table id queries (all / read /
       // starred) plus the per-id indexOf scans used to dedupe fetches.

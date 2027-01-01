@@ -8,9 +8,9 @@
 
 - 启动快路径：`schema_meta(key,value)` 记录 `SCHEMA_VERSION`（`Database.ets`）。冷启动先建/读该表，版本一致则跳过全部 `CREATE/ALTER` DDL（原先每次启动 ~20 条串行 DDL 卡在 `loadContent` 前）；改 schema 必须 +1 并保持 DDL 幂等，崩溃导致的缺版本会在下次启动重放。
 - 表：`account`（主键 `id`，含 `update_at`/`last_article_id`/6 个同步偏好列）、`feed_group`/`feed`（`account_id`、`group_id`、`icon_url`）、`article`（`account_id`、`feed_id`、`published_at`、`is_read`/`is_starred`、`content`/`full_content`）。升级用 `tryExecute` 吞掉重复列错误。
-- 索引围绕 `account_id + published_at/id`（全量与 keyset 分页）、read/star 状态、feed/group、状态聚合。
+- 索引围绕 `account_id + published_at/id`（全量与 keyset 分页）、read/star 状态、feed/group、状态聚合；schema v3 新增覆盖索引 `idx_article_account_feed_state(account_id, feed_id, is_read, is_starred, published_at)`（替代 `idx_article_account_state`）让 `articleCounts`/`listFeeds` 聚合走索引不读正文页。`listGroups` 用一次 `GROUP BY f.group_id` 聚合 join 取代逐组相关 `MAX` 子查询。
 - `listArticles` 的 keyset SQL：`WHERE account_id = ?` + 可选 `feed_id`；unread 为 `(is_read = 0 OR id IN pending.unreadIds) AND id NOT IN pending.readIds`，starred 同理；group 用 `feed_id IN (SELECT id FROM feed WHERE group_id = ?)`；search 的前置 LIKE 不走索引；游标 `(published_at > ? OR (= AND id > ?))`（ASC，DESC 反向）+ `ORDER BY published_at, id LIMIT ?`。`lightweight = true` 省略正文，按需取。
-- 批量写入：远端 `INSERT OR REPLACE`，本地 `INSERT OR IGNORE` + 预查询过滤，70 行/批（980 绑定变量 < SQLite 999）；`setStates` 500 id/批、单事务；`withTransaction` 用 `txChain` 串行化，失败回滚且链不中断。
+- 批量写入：远端 `INSERT OR REPLACE`，本地 `INSERT OR IGNORE` + 预查询过滤，70 行/批（980 绑定变量 < SQLite 999）；`setStates` 500 id/批、单事务；`upsertFeeds`/`upsertGroups` 单事务多行写入，`updateArticleContents` 单事务批量更新正文；OPML 导入先一次读取已有 URL 集合再逐条插入；`deleteFeedsExcept`/`deleteGroupsExcept` 只用 id 扫描，并把扫描+删除放进同一事务，不重跑聚合/分组排序；多行 SQL 的 chunkSize 由 `SQLITE_BIND_BUDGET=990` 与列数推导（upsertFeeds 7 列→141 行、upsertGroups 4 列→247 行、articles 14 列→70 行）。`withTransaction` 用 `txChain` 串行化，失败回滚且链不中断。
 - **非账号作用域**（调用注意）：`getFeedById`、`deleteFeedById`、`getArticle`/`getArticleMeta`、`updateArticleContent`/`updateArticleFullContent`、`setArticleRead`/`setArticleStarred`、`setStates`、`countStarredInFeed`、`deleteFeedPreservingStarred`、`fillMissingFeedTitles`。
 
 ---
@@ -75,6 +75,8 @@
 ---
 
 ## 5. 设置与主题
+
+账号读缓存：`AccountRepository.active()` 缓存当前账号（按 activeAccountId 命中，add/update/remove/切换失效），`credentials()` 按 `accountId|securityKey` 短暂缓存解码结果（上限 16、TTL 30s，update/remove 清掉该账号项，`onBackground` 调 `clearCredentialCache` 清空明文凭据），避免每次 `listFeeds/listGroups/listArticles/articleCounts` 都重复 `getAccount`/DES 解码；`RssRepository.doSync()` 在同步前从 DB 重新读一次账号，确保后台进程推进过的 `updateAt`/`lastArticleId` 游标不陈旧。同步元数据：GReader 订阅列表与两条 ID 流并发（同占 3 并发名额）、Fever groups/feeds/favicons 并发，三方元数据写库合并为批量 upsert；`ReadStatusStore.applyTo` 无 pending diff 时直接返回；All 视图 scoped/global counts 相同只查一次。
 
 `SettingsStore.ets`：从 `preferences`（`readyou_settings`）逐项读取，`publishAppearance()` 发布除 `customFontPath` 外全部键；滑块 setter 即时更新 + 200ms 延迟落盘；列表行为 setter bump `listSettingsTick`。设置页覆盖列表样式（实时预览）、阅读样式（改 CSS 变量而非重载 HTML，避免白闪）、系统样式（字号缩放 0.8–1.4）、字体选择。
 

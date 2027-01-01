@@ -10,6 +10,7 @@ import {
 import { forEachLimited, SYNC_CONCURRENCY, UI_WINDOW_SIZE } from './SyncRuntime';
 import {
   FeverApi, FeverFeed, FeverGroupMapping, FeverItem, FeverStatus, ItemsBody,
+  FeedsBody, GroupsBody, FaviconsBody,
 } from './FeverApi';
 import { FeedSyncService, FeedNotify, SyncResult, addFeedNotify , unreadNotifyCount } from './SyncService';
 import { Logger } from '../common/Logger';
@@ -181,9 +182,12 @@ export class FeverSyncService implements FeedSyncService {
         Logger.info(`Fever first-screen window (${freshSync ? 'fresh' : 'incremental'}): ${firstArticles.length} articles`);
       }
 
-      const groupsBody = await api.getGroups();
-      const feedsBody = await api.getFeeds();
-      const faviconsBody = await api.getFavicons();
+      const meta: [GroupsBody, FeedsBody, FaviconsBody] = await Promise.all([
+        api.getGroups(), api.getFeeds(), api.getFavicons(),
+      ]);
+      const groupsBody = meta[0];
+      const feedsBody = meta[1];
+      const faviconsBody = meta[2];
 
       const mappings: FeverGroupMapping[] = [];
       if (groupsBody.feeds_groups) {
@@ -204,6 +208,7 @@ export class FeverSyncService implements FeedSyncService {
       }
 
       const keepGroupIds: string[] = [];
+      const groupsToUpsert: FeedGroup[] = [];
       const remoteGroups = groupsBody.groups ?? [];
       for (let i = 0; i < remoteGroups.length; i++) {
         const group = remoteGroups[i];
@@ -216,9 +221,10 @@ export class FeverSyncService implements FeedSyncService {
           name: group.title ?? 'Empty',
           sortOrder: i,
         };
-        await database.upsertGroup(item, account.id);
+        groupsToUpsert.push(item);
         keepGroupIds.push(groupId);
       }
+      await database.upsertGroups(groupsToUpsert, account.id);
 
       // Fever JSON may encode ids as numbers or strings; use string keys so
       // favicon_id lookups never miss because of a type mismatch.
@@ -239,6 +245,7 @@ export class FeverSyncService implements FeedSyncService {
       }
 
       const remoteFeeds: FeverFeed[] = feedsBody.feeds ?? [];
+      const feedsToUpsert: Feed[] = [];
       for (let i = 0; i < remoteFeeds.length; i++) {
         const feed: FeverFeed = remoteFeeds[i];
         if (feed.id === undefined || feed.id === null || !feed.url) {
@@ -267,10 +274,11 @@ export class FeverSyncService implements FeedSyncService {
         if (!old || old.title !== local.title || old.url !== local.url
           || old.groupId !== local.groupId || old.iconUrl !== local.iconUrl
           || old.sortOrder !== local.sortOrder) {
-          await database.upsertFeed(local, account.id);
+          feedsToUpsert.push(local);
         }
         feedTitles.set(local.id, local.title);
       }
+      await database.upsertFeeds(feedsToUpsert, account.id);
 
       // lastArticleId is persisted in dbId form (account$id), but Fever's
       // since_id is a numeric remote id — strip the prefix like Android does.

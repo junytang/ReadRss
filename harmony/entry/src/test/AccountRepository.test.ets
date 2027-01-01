@@ -1,9 +1,10 @@
-import { describe, it, expect, MockKit, when, afterAll } from '@ohos/hypium';
+import { describe, it, expect, MockKit, when, afterAll, ArgumentMatchers } from '@ohos/hypium';
 import { accountRepository, DEFAULT_GROUP_SUFFIX } from '../main/ets/account/AccountRepository';
 import { database } from '../main/ets/data/Database';
 import { Account, AccountType, CredentialCodec, EMPTY_SECURITY_KEY, RemoteCredentials, dbId } from '../main/ets/account/AccountModels';
 import { gReaderTokenStore } from '../main/ets/rss/GReaderTokenStore';
 import { clearAccountTombstones } from '../main/ets/account/AccountTombstones';
+import { settingsStore } from '../main/ets/data/SettingsStore';
 
 function acc(id: string, type: AccountType): Account {
   const a: Account = {
@@ -139,6 +140,113 @@ export default function accountRepositoryTest(): void {
       expect(c.serverUrl).assertEqual('');
       expect(c.username).assertEqual('');
       expect(c.password).assertEqual('');
+    });
+  });
+
+  describe('AccountRepository credential cache', () => {
+    it('reuses decoded credentials for the same account/securityKey', 0, () => {
+      const mock: MockKit = new MockKit();
+      let decodes: number = 0;
+      const creds: RemoteCredentials = {
+        serverUrl: 'https://cached.example', username: 'u', password: 'p', clientCertificateAlias: '',
+      };
+      const codecFn = mock.mockFunc(CredentialCodec, CredentialCodec.decodeCredentials);
+      when(codecFn)('CACHE_KEY_1').afterAction((): RemoteCredentials => {
+        decodes++;
+        return creds;
+      });
+      const a: Account = acc('cache-account', AccountType.GOOGLE_READER);
+      a.securityKey = 'CACHE_KEY_1';
+      const first: RemoteCredentials = accountRepository.credentials(a);
+      const second: RemoteCredentials = accountRepository.credentials(a);
+      expect(decodes).assertEqual(1);
+      expect(first === second).assertTrue();
+      expect(first.serverUrl).assertEqual('https://cached.example');
+      // Explicit clear (also called on background) must drop decrypted secrets.
+      accountRepository.clearCredentialCache();
+      accountRepository.credentials(a);
+      expect(decodes).assertEqual(2);
+      accountRepository.clearCredentialCache();
+      mock.clear(CredentialCodec);
+    });
+
+    it('remove clears cached credentials for the deleted account', 0, async () => {
+      const mock: MockKit = new MockKit();
+      let decodes: number = 0;
+      const creds: RemoteCredentials = {
+        serverUrl: 'https://rm.example', username: 'u', password: 'p', clientCertificateAlias: '',
+      };
+      const codecFn = mock.mockFunc(CredentialCodec, CredentialCodec.decodeCredentials);
+      when(codecFn)('RM_KEY_1').afterAction((): RemoteCredentials => {
+        decodes++;
+        return creds;
+      });
+      const target: Account = acc('cache-rm-account', AccountType.GOOGLE_READER);
+      target.securityKey = 'RM_KEY_1';
+      accountRepository.credentials(target);
+      expect(decodes).assertEqual(1);
+
+      const ga = mock.mockFunc(database, database.getAccount);
+      when(ga)(target.id).afterReturn(Promise.resolve(target));
+      const da = mock.mockFunc(database, database.deleteAccount);
+      when(da)(target.id).afterReturn(Promise.resolve());
+      const la = mock.mockFunc(database, database.listAccounts);
+      when(la)().afterReturn(Promise.resolve([]));
+      const clearFn = mock.mockFunc(gReaderTokenStore, gReaderTokenStore.clear);
+      when(clearFn)('https://rm.example', 'u').afterReturn(Promise.resolve());
+      await accountRepository.remove(target.id);
+      // remove() invalidated before token cleanup (so cleanup decoded again),
+      // then invalidated once more afterwards: no deleted-account cache entry.
+      expect(decodes).assertEqual(2);
+      accountRepository.credentials(target);
+      expect(decodes).assertEqual(3);
+      accountRepository.clearCredentialCache();
+      clearAccountTombstones();
+      mock.clear(database);
+      mock.clear(gReaderTokenStore);
+      mock.clear(CredentialCodec);
+    });
+  });
+
+  describe('AccountRepository.active cache', () => {
+    it('reuses active account and invalidates on switch/update', 0, async () => {
+      const mock: MockKit = new MockKit();
+      const a1: Account = acc('cache-active-1', AccountType.LOCAL);
+      const a2: Account = acc('cache-active-2', AccountType.LOCAL);
+      const la = mock.mockFunc(database, database.listAccounts);
+      when(la)().afterReturn(Promise.resolve([a1, a2]));
+      let get1: number = 0;
+      let get2: number = 0;
+      const ga = mock.mockFunc(database, database.getAccount);
+      when(ga)(a1.id).afterAction((): Promise<Account> => {
+        get1++;
+        return Promise.resolve(a1);
+      });
+      when(ga)(a2.id).afterAction((): Promise<Account> => {
+        get2++;
+        return Promise.resolve(a2);
+      });
+      await settingsStore.setActiveAccountId(a1.id);
+      const first: Account | undefined = await accountRepository.active();
+      const second: Account | undefined = await accountRepository.active();
+      expect(first?.id).assertEqual(a1.id);
+      expect(second?.id).assertEqual(a1.id);
+      expect(get1).assertEqual(1);
+
+      await accountRepository.switchTo(a2.id);
+      await accountRepository.active();
+      await accountRepository.active();
+      expect(get2).assertEqual(1);
+
+      // update() must invalidate the cached row for the same account id.
+      const ua = mock.mockFunc(database, database.updateAccount);
+      when(ua)(ArgumentMatchers.any).afterReturn(Promise.resolve());
+      await accountRepository.update(a2);
+      await accountRepository.active();
+      expect(get2).assertEqual(2);
+
+      mock.clear(database);
+      await settingsStore.setActiveAccountId(a1.id);
     });
   });
 

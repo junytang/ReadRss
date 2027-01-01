@@ -205,6 +205,11 @@ class ReadStatusStore {
   }
 
   applyTo(articles: Article[]): void {
+    // Most reloads have no pending local marks: avoid two Map lookups per row
+    // (up to ~1000 loaded rows) when there is nothing to project.
+    if (this.diffs.readCount() === 0 && this.diffs.starCount() === 0) {
+      return;
+    }
     for (const article of articles) {
       article.isRead = !this.effectiveUnread(article.id, !article.isRead);
       article.isStarred = this.effectiveStarred(article.id, article.isStarred);

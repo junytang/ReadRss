@@ -19,10 +19,30 @@ import { clearFeedSyncStates } from '../rss/FeedSyncStatus';
 export const DEFAULT_GROUP_SUFFIX: string = 'read_you_app_default_group';
 const INITIAL_FEED_URL: string = 'https://github.com/ReadYouApp/ReadYou/releases.atom';
 
+interface CachedCredentials {
+  credentials: RemoteCredentials;
+  expiresAt: number;
+}
+
 /** Owns account CRUD and the currently selected account, like Android's AccountService. */
 class ReadYouAccountRepository {
+  private static readonly MAX_CREDENTIAL_CACHE: number = 16;
+  // Decoded credentials contain a plaintext password. Keep the decode cache
+  // short-lived (and cleared on background) so hot badge refreshes avoid
+  // repeated DES work without retaining secrets for the whole process lifetime.
+  private static readonly CREDENTIAL_CACHE_TTL_MS: number = 30000;
   private ensureTask?: Promise<void>;
   private firstRun: boolean = false;
+  // Hot UI reads (listFeeds/listGroups/listArticles/counts) all resolve the
+  // active account. Caching it avoids a redundant getAccount DB round trip on
+  // every repository call; sync refreshes its account from the DB separately
+  // because another process may advance sync cursors.
+  private activeCacheId: string = '';
+  private activeCacheHit: boolean = false;
+  private activeAccountCache?: Account;
+  // Remote credential decoding is DES + JSON; listFeeds runs on every sync
+  // badge tick, so reuse the decoded object until the security key changes.
+  private credentialCache: Map<string, CachedCredentials> = new Map<string, CachedCredentials>();
 
   async ensureDefault(): Promise<void> {
     if (!this.ensureTask) {
@@ -93,7 +113,28 @@ class ReadYouAccountRepository {
 
   async active(): Promise<Account | undefined> {
     await this.ensureDefault();
-    return await database.getAccount(settingsStore.get().activeAccountId);
+    const id: string = settingsStore.get().activeAccountId;
+    if (this.activeCacheHit && this.activeCacheId === id) {
+      return this.activeAccountCache;
+    }
+    const account: Account | undefined = await database.getAccount(id);
+    this.activeCacheId = id;
+    this.activeCacheHit = true;
+    this.activeAccountCache = account;
+    return account;
+  }
+
+  private invalidateAccount(id: string): void {
+    if (this.activeCacheId === id) {
+      this.activeCacheHit = false;
+      this.activeAccountCache = undefined;
+    }
+    const prefix: string = `${id}|`;
+    for (const key of Array.from(this.credentialCache.keys())) {
+      if (key.startsWith(prefix)) {
+        this.credentialCache.delete(key);
+      }
+    }
   }
 
   /** Creates an account; credentials are DES-encrypted before storage. */
@@ -135,6 +176,9 @@ class ReadYouAccountRepository {
       await this.createDefaultGroup(id);
     }
     await settingsStore.setActiveAccountId(id);
+    this.activeCacheId = id;
+    this.activeCacheHit = true;
+    this.activeAccountCache = account;
     return account;
   }
 
@@ -143,6 +187,7 @@ class ReadYouAccountRepository {
       account.securityKey = CredentialCodec.encodeCredentials(credentials);
     }
     await database.updateAccount(account);
+    this.invalidateAccount(account.id);
   }
 
   /** Deletes an account. The last account may be removed too; the empty-state
@@ -152,6 +197,7 @@ class ReadYouAccountRepository {
     // fetch and its DB inserts, and its writes must be rejected from now on
     // (otherwise it resurrects feed/article rows for a deleted account).
     markAccountDeleted(id);
+    this.invalidateAccount(id);
     const wasActive: boolean = settingsStore.get().activeAccountId === id;
     // Read the account BEFORE deleting it: GReader/FreshRSS cache ClientLogin
     // tokens keyed by server+username, and those must go with the account —
@@ -174,6 +220,9 @@ class ReadYouAccountRepository {
         Logger.warn(`GReader token cleanup failed: ${(error as Error).message}`);
       }
     }
+    // Token cleanup above decoded credentials again; drop that transient
+    // cache entry so a deleted account leaves no plaintext password in memory.
+    this.invalidateAccount(id);
     const remaining: Account[] = await database.listAccounts();
     if (remaining.length === 0) {
       await settingsStore.setActiveAccountId('');
@@ -191,7 +240,33 @@ class ReadYouAccountRepository {
     if (account.type === AccountType.LOCAL) {
       return emptyCredentials();
     }
-    return CredentialCodec.decodeCredentials(account.securityKey);
+    const key: string = `${account.id}|${account.securityKey}`;
+    const now: number = Date.now();
+    const cached: CachedCredentials | undefined = this.credentialCache.get(key);
+    if (cached !== undefined && cached.expiresAt > now) {
+      return cached.credentials;
+    }
+    if (cached !== undefined) {
+      this.credentialCache.delete(key);
+    }
+    const decoded: RemoteCredentials = CredentialCodec.decodeCredentials(account.securityKey);
+    while (this.credentialCache.size >= ReadYouAccountRepository.MAX_CREDENTIAL_CACHE) {
+      const oldest: string | undefined = this.credentialCache.keys().next().value;
+      if (oldest === undefined) {
+        break;
+      }
+      this.credentialCache.delete(oldest);
+    }
+    this.credentialCache.set(key, {
+      credentials: decoded,
+      expiresAt: now + ReadYouAccountRepository.CREDENTIAL_CACHE_TTL_MS,
+    });
+    return decoded;
+  }
+
+  /** Drop decrypted credentials from memory (called when the app backgrounds). */
+  clearCredentialCache(): void {
+    this.credentialCache.clear();
   }
 }
 

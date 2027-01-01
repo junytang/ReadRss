@@ -533,21 +533,23 @@ export class MinifluxSyncService implements FeedSyncService {
       const defaultCategoryId: number = this.defaultCategoryId(categories);
 
       const keepGroupIds: string[] = [];
-      for (let i = 0; i < categories.length; i++) {
+      const groupsToUpsert: FeedGroup[] = [];
+      for (let i: number = 0; i < categories.length; i++) {
         const group: FeedGroup = {
           id: dbId(account.id, String(categories[i].id)),
           name: categories[i].title ?? 'Empty',
           sortOrder: i,
         };
-        await database.upsertGroup(group, account.id);
+        groupsToUpsert.push(group);
         keepGroupIds.push(group.id);
       }
       const defaultGroupId: string = dbId(account.id, String(defaultCategoryId));
       if (keepGroupIds.indexOf(defaultGroupId) < 0) {
         const group: FeedGroup = { id: defaultGroupId, name: DEFAULT_GROUP_TITLE, sortOrder: 0 };
-        await database.upsertGroup(group, account.id);
+        groupsToUpsert.push(group);
         keepGroupIds.push(defaultGroupId);
       }
+      await database.upsertGroups(groupsToUpsert, account.id);
 
       const existingFeeds: Map<string, Feed> = new Map<string, Feed>();
       for (const feed of await database.listFeeds(account.id)) {
@@ -580,6 +582,7 @@ export class MinifluxSyncService implements FeedSyncService {
       }
 
       const keepFeedIds: string[] = [];
+      const feedsToUpsert: Feed[] = [];
       for (let i = 0; i < remoteFeeds.length; i++) {
         const remote: MinifluxFeed = remoteFeeds[i];
         const categoryId: number = remote.category?.id ?? defaultCategoryId;
@@ -606,11 +609,12 @@ export class MinifluxSyncService implements FeedSyncService {
         if (!old || old.title !== local.title || old.url !== local.url
           || old.groupId !== local.groupId || old.iconUrl !== local.iconUrl
           || old.sortOrder !== local.sortOrder) {
-          await database.upsertFeed(local, account.id);
+          feedsToUpsert.push(local);
         }
         keepFeedIds.push(feedId);
         feedTitles.set(feedId, local.title);
       }
+      await database.upsertFeeds(feedsToUpsert, account.id);
       // First-screen articles were built before remote feed titles existed.
       await database.fillMissingFeedTitles();
       Logger.info(`Miniflux sync remote metadata: ${Date.now() - phaseTime}ms`);

@@ -14,6 +14,12 @@ export interface ArticleCounts {
   total: number;
 }
 
+/** One article body update, batched inside a single transaction. */
+export interface ArticleContentUpdate {
+  id: string;
+  content: string;
+}
+
 /** Minimal read/star state of an article, used for remote reconciliation. */
 export interface ArticleState {
   id: string;
@@ -40,6 +46,8 @@ interface ArticleColumns {
 
 /** Max ids per `UPDATE ... WHERE id IN (...)`; SQLite's variable limit is 999. */
 const STATE_UPDATE_CHUNK: number = 500;
+/** Conservative bind-variable budget below SQLite's 999 limit. */
+const SQLITE_BIND_BUDGET: number = 990;
 
 /** Keyset cursor for article pagination: the last row of the previous page. */
 export interface ArticleCursor {
@@ -54,7 +62,7 @@ export interface ArticleCursor {
 class ReadYouDatabase {
   /** Bump whenever the CREATE/ALTER block below changes: the fast path then
    *  re-runs the (idempotent) DDL once and records the new version. */
-  private static readonly SCHEMA_VERSION: number = 2;
+  private static readonly SCHEMA_VERSION: number = 3;
   private static readonly SCHEMA_META_TABLE: string =
     'CREATE TABLE IF NOT EXISTS schema_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)';
 
@@ -65,6 +73,12 @@ class ReadYouDatabase {
   // a sync's batch insert (which would throw "already in transaction" or time
   // out waiting for the connection).
   private txChain: Promise<void> = Promise.resolve();
+
+  /** Max rows per multi-row statement for a given column count. Keeps the
+   *  statement under the bind-variable limit even if columns change later. */
+  private chunkSizeFor(columnsPerRow: number): number {
+    return Math.max(1, Math.floor(SQLITE_BIND_BUDGET / Math.max(1, columnsPerRow)));
+  }
 
   /** Run `body` inside a serialized transaction. commit() runs outside the
    *  body's catch so a commit failure is never masked by rollBack(). */
@@ -232,10 +246,13 @@ class ReadYouDatabase {
     await this.exec(
       'CREATE INDEX IF NOT EXISTS idx_article_account_pub_id ON article(account_id, published_at DESC, id DESC)'
     );
-    // Covers the unread/starred/total aggregate used on every badge refresh.
+    // Covers the unread/starred/total aggregate (global + feed scoped) and
+    // listFeeds' grouped sums without touching article content pages.
     await this.exec(
-      'CREATE INDEX IF NOT EXISTS idx_article_account_state ON article(account_id, is_read, is_starred)'
+      'CREATE INDEX IF NOT EXISTS idx_article_account_feed_state ON article(account_id, feed_id, is_read, is_starred, published_at)'
     );
+    // Superseded by the covering index above; drop once on schema upgrade.
+    await this.exec('DROP INDEX IF EXISTS idx_article_account_state');
     // Cross-process sync lease. The UI process and the WorkScheduler extension
     // process share this DB; an expiring row lets both take turns instead of
     // syncing (and writing) at the same time. `expires_at` also recovers a
@@ -497,13 +514,19 @@ class ReadYouDatabase {
 
   async listGroups(accountId: string): Promise<FeedGroup[]> {
     const result: FeedGroup[] = [];
+    // Grouped join instead of one correlated MAX subquery per group.
     const rs = await this.query(
-      `SELECT id, name, sort_order FROM feed_group WHERE account_id = ?
-       ORDER BY (SELECT MAX(a.published_at) FROM article a, feed f
-                 WHERE a.feed_id = f.id AND f.group_id = feed_group.id
-                   AND a.account_id = ?) DESC,
-                sort_order, name`,
-      [accountId, accountId]
+      `SELECT g.id, g.name, g.sort_order
+       FROM feed_group g
+       LEFT JOIN (
+         SELECT f.group_id AS group_id, MAX(a.published_at) AS latest_at
+         FROM feed f JOIN article a ON a.feed_id = f.id
+         WHERE f.account_id = ? AND a.account_id = ?
+         GROUP BY f.group_id
+       ) agg ON agg.group_id = g.id
+       WHERE g.account_id = ?
+       ORDER BY COALESCE(agg.latest_at, 0) DESC, g.sort_order ASC, g.name ASC`,
+      [accountId, accountId, accountId]
     );
     try {
       const idCol: number = this.colIndex(rs, 'id');
@@ -532,12 +555,53 @@ class ReadYouDatabase {
     );
   }
 
-  async deleteGroupsExcept(accountId: string, keepIds: string[]): Promise<void> {
-    for (const group of await this.listGroups(accountId)) {
-      if (keepIds.indexOf(group.id) < 0) {
-        await this.exec('DELETE FROM feed_group WHERE id = ?', [group.id]);
-      }
+  async upsertGroups(groups: FeedGroup[], accountId: string): Promise<void> {
+    if (groups.length === 0 || isAccountDeleted(accountId)) {
+      return;
     }
+    const chunkSize: number = this.chunkSizeFor(4);
+    await this.withTransaction(async () => {
+      if (isAccountDeleted(accountId)) {
+        return;
+      }
+      for (let i: number = 0; i < groups.length; i += chunkSize) {
+        const chunk: FeedGroup[] = groups.slice(i, i + chunkSize);
+        const values: string = chunk.map((): string => '(?, ?, ?, ?)').join(', ');
+        const args: Array<string | number> = [];
+        for (const group of chunk) {
+          args.push(group.id, accountId, group.name, group.sortOrder);
+        }
+        await this.exec(
+          `INSERT OR REPLACE INTO feed_group (id, account_id, name, sort_order) VALUES ${values}`,
+          args
+        );
+      }
+    });
+  }
+
+  /** Prune groups using a lightweight id scan (never recompute group order).
+   *  Scan + delete share one transaction so a concurrently restored id cannot
+   *  slip into the removal snapshot. */
+  async deleteGroupsExcept(accountId: string, keepIds: string[]): Promise<void> {
+    const keep: Set<string> = new Set<string>(keepIds);
+    await this.withTransaction(async () => {
+      const rs = await this.query('SELECT id FROM feed_group WHERE account_id = ?', [accountId]);
+      const removed: string[] = [];
+      try {
+        const idCol: number = this.colIndex(rs, 'id');
+        while (this.nextRow(rs)) {
+          const id: string = this.str(rs, idCol);
+          if (!keep.has(id)) {
+            removed.push(id);
+          }
+        }
+      } finally {
+        this.closeRs(rs);
+      }
+      for (const id of removed) {
+        await this.exec('DELETE FROM feed_group WHERE id = ?', [id]);
+      }
+    });
   }
 
   // -------------------------------- feeds ---------------------------------
@@ -651,6 +715,34 @@ class ReadYouDatabase {
     );
   }
 
+  /** Batch metadata writes: one transaction + multi-row statements instead of
+   *  one auto-committed write per feed during every sync. */
+  async upsertFeeds(feeds: Feed[], accountId: string): Promise<void> {
+    if (feeds.length === 0 || isAccountDeleted(accountId)) {
+      return;
+    }
+    const chunkSize: number = this.chunkSizeFor(7);
+    await this.withTransaction(async () => {
+      if (isAccountDeleted(accountId)) {
+        return;
+      }
+      for (let i: number = 0; i < feeds.length; i += chunkSize) {
+        const chunk: Feed[] = feeds.slice(i, i + chunkSize);
+        const values: string = chunk.map((): string => '(?, ?, ?, ?, ?, ?, ?)').join(', ');
+        const args: Array<string | number> = [];
+        for (const feed of chunk) {
+          args.push(
+            feed.id, accountId, feed.title, feed.url, feed.groupId, feed.iconUrl, feed.sortOrder
+          );
+        }
+        await this.exec(
+          `INSERT OR REPLACE INTO feed (id, account_id, title, url, group_id, icon_url, sort_order) VALUES ${values}`,
+          args
+        );
+      }
+    });
+  }
+
   /** Bulk OPML import: group inserts + feed existence checks + feed inserts
    *  inside ONE transaction. The old per-row loop paid a transaction per feed
    *  (plus one per group), so a 500-feed OPML made ~1000 serial DB round trips
@@ -667,6 +759,17 @@ class ReadYouDatabase {
       if (isAccountDeleted(accountId)) {
         return;
       }
+      // Load existing URLs once instead of one SELECT per imported feed.
+      const existingUrls: Set<string> = new Set<string>();
+      const urlRs = await this.query('SELECT url FROM feed WHERE account_id = ?', [accountId]);
+      try {
+        const urlCol: number = this.colIndex(urlRs, 'url');
+        while (this.nextRow(urlRs)) {
+          existingUrls.add(this.str(urlRs, urlCol));
+        }
+      } finally {
+        this.closeRs(urlRs);
+      }
       for (const group of groups) {
         await this.exec(
           `INSERT OR REPLACE INTO feed_group (id, account_id, name, sort_order) VALUES (?, ?, ?, ?)`,
@@ -674,19 +777,10 @@ class ReadYouDatabase {
         );
       }
       for (const feed of feeds) {
-        const rs = await this.query(
-          'SELECT 1 FROM feed WHERE account_id = ? AND url = ? LIMIT 1',
-          [accountId, feed.url]
-        );
-        let exists: boolean = false;
-        try {
-          exists = this.nextRow(rs);
-        } finally {
-          this.closeRs(rs);
-        }
-        if (exists) {
+        if (existingUrls.has(feed.url)) {
           continue;
         }
+        existingUrls.add(feed.url);
         await this.exec(
           `INSERT OR REPLACE INTO feed (id, account_id, title, url, group_id, icon_url, sort_order)
            VALUES (?, ?, ?, ?, ?, ?, ?)`,
@@ -699,16 +793,35 @@ class ReadYouDatabase {
   }
 
   async deleteFeedById(id: string): Promise<void> {
-    await this.exec('DELETE FROM article WHERE feed_id = ?', [id]);
-    await this.exec('DELETE FROM feed WHERE id = ?', [id]);
+    await this.withTransaction(async () => {
+      await this.exec('DELETE FROM article WHERE feed_id = ?', [id]);
+      await this.exec('DELETE FROM feed WHERE id = ?', [id]);
+    });
   }
 
+  /** Prune feeds using an id-only scan (not listFeeds' whole-table aggregate).
+   *  Scan + delete share one transaction to avoid racing a concurrent restore. */
   async deleteFeedsExcept(accountId: string, keepIds: string[]): Promise<void> {
-    for (const feed of await this.listFeeds(accountId)) {
-      if (keepIds.indexOf(feed.id) < 0) {
-        await this.deleteFeedById(feed.id);
+    const keep: Set<string> = new Set<string>(keepIds);
+    await this.withTransaction(async () => {
+      const rs = await this.query('SELECT id FROM feed WHERE account_id = ?', [accountId]);
+      const removed: string[] = [];
+      try {
+        const idCol: number = this.colIndex(rs, 'id');
+        while (this.nextRow(rs)) {
+          const id: string = this.str(rs, idCol);
+          if (!keep.has(id)) {
+            removed.push(id);
+          }
+        }
+      } finally {
+        this.closeRs(rs);
       }
-    }
+      for (const id of removed) {
+        await this.exec('DELETE FROM article WHERE feed_id = ?', [id]);
+        await this.exec('DELETE FROM feed WHERE id = ?', [id]);
+      }
+    });
   }
 
   // ------------------------------ articles --------------------------------
@@ -940,8 +1053,8 @@ class ReadYouDatabase {
       '(id, account_id, feed_id, feed_title, title, author, link, summary, content, full_content,' +
       ' image_url, published_at, is_read, is_starred)';
     const rowSql: string = '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)';
-    // 14 bind variables per row; keep below SQLite's 999-variable limit.
-    const chunkSize: number = 70;
+    // 14 bind variables per row; derived to stay below SQLite's variable limit.
+    const chunkSize: number = this.chunkSizeFor(14);
     let inserted: number = 0;
     await this.withTransaction(async () => {
       // Re-check at execution time: deleteAccount queues its own transaction on
@@ -1013,6 +1126,19 @@ class ReadYouDatabase {
 
   async updateArticleContent(id: string, content: string): Promise<void> {
     await this.exec('UPDATE article SET content = ? WHERE id = ?', [content, id]);
+  }
+
+  /** Batch body writes inside ONE transaction so prefetch/reader backfill no
+   *  longer pays one SQLite commit per article. */
+  async updateArticleContents(updates: ArticleContentUpdate[]): Promise<void> {
+    if (updates.length === 0) {
+      return;
+    }
+    await this.withTransaction(async () => {
+      for (const update of updates) {
+        await this.exec('UPDATE article SET content = ? WHERE id = ?', [update.content, update.id]);
+      }
+    });
   }
 
   async updateArticleFullContent(id: string, content: string): Promise<void> {

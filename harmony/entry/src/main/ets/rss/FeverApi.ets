@@ -22,7 +22,7 @@ export interface FeverFeed {
   url?: string;
   site_url?: string;
 }
-interface FeedsBody extends FeverCommon {
+export interface FeedsBody extends FeverCommon {
   feeds?: FeverFeed[];
   feeds_groups?: FeverGroupMapping[];
 }
@@ -30,7 +30,7 @@ export interface FeverGroup {
   id: number;
   title?: string;
 }
-interface GroupsBody extends FeverCommon {
+export interface GroupsBody extends FeverCommon {
   groups?: FeverGroup[];
   feeds_groups?: FeverGroupMapping[];
 }
@@ -39,7 +39,7 @@ export interface FeverGroupMapping {
   feed_ids: string;
 }
 export interface FeverFavicon { id: number | string; data?: string }
-interface FaviconsBody extends FeverCommon {
+export interface FaviconsBody extends FeverCommon {
   favicons?: FeverFavicon[];
 }
 export interface FeverItem {

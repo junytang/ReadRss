@@ -560,20 +560,35 @@ export struct ArticleListView {
   private async refreshCounts(): Promise<void> {
     const seq: number = ++this.countsSeq;
     // Counts = DB aggregate + local diff delta. No dual counters to keep in sync.
-    // The scoped and global aggregates have no data dependency on each other:
-    // fetch them together so an optimistic mark does not pay two serial DB
-    // round trips on every render.
-    const pairs: [ArticleCounts, ArticleCounts] = await Promise.all([
-      rssRepository.articleCounts(this.currentFeedId, this.currentGroupId),
-      rssRepository.articleCounts(),
-    ]);
-    if (seq !== this.countsSeq) {
-      return;
+    // When no feed/group scope is selected the scoped and global aggregates are
+    // the same query: pay for it once (the default "all" view is common).
+    const globalScope: boolean = this.currentFeedId.length === 0 && this.currentGroupId.length === 0;
+    let scoped: ArticleCounts;
+    let global: ArticleCounts;
+    if (globalScope) {
+      global = await rssRepository.articleCounts();
+      scoped = global;
+      if (seq !== this.countsSeq) {
+        return;
+      }
+    } else {
+      // The scoped and global aggregates have no data dependency on each other:
+      // fetch them together so an optimistic mark does not pay two serial DB
+      // round trips on every render.
+      const pairs: [ArticleCounts, ArticleCounts] = await Promise.all([
+        rssRepository.articleCounts(this.currentFeedId, this.currentGroupId),
+        rssRepository.articleCounts(),
+      ]);
+      if (seq !== this.countsSeq) {
+        return;
+      }
+      scoped = pairs[0];
+      global = pairs[1];
     }
     // Cache the authoritative baseline; applyCountsDelta derives the shown
     // values from it so readStatusTick (local-only) needs no DB round trip.
-    this.cachedScoped = pairs[0];
-    this.cachedGlobal = pairs[1];
+    this.cachedScoped = scoped;
+    this.cachedGlobal = global;
     this.applyCountsDelta();
   }
 
@@ -762,9 +777,13 @@ export struct ArticleListView {
     this.feeds = filterFeedsByDrawer(
       this.iconFeeds, this.currentFilter, (feed: Feed): boolean => isFeedSyncPending(feed.id)
     );
-    this.groups = this.allGroups.filter((group: FeedGroup) =>
-      this.feeds.some((feed: Feed) => feed.groupId === group.id)
-    );
+    const groupIds: Set<string> = new Set<string>();
+    for (const feed of this.feeds) {
+      if (feed.groupId.length > 0) {
+        groupIds.add(feed.groupId);
+      }
+    }
+    this.groups = this.allGroups.filter((group: FeedGroup): boolean => groupIds.has(group.id));
   }
 
   /** Refresh the drawer's per-feed unread badges and global totals after a
@@ -808,8 +827,12 @@ export struct ArticleListView {
     // any of them belongs to a group the drawer has not read yet, refresh the
     // group list too — otherwise the sources render without their folders
     // until the filter/selection changes force a full reload.
+    const knownGroups: Set<string> = new Set<string>();
+    for (const group of this.allGroups) {
+      knownGroups.add(group.id);
+    }
     const missingGroup: boolean = feeds.some((feed: Feed): boolean =>
-      feed.groupId.length > 0 && !this.allGroups.some((group: FeedGroup): boolean => group.id === feed.groupId)
+      feed.groupId.length > 0 && !knownGroups.has(feed.groupId)
     );
     if (missingGroup) {
       this.allGroups = await rssRepository.listGroups();
