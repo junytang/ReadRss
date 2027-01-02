@@ -4,6 +4,12 @@ import { common } from '@kit.AbilityKit';
 import { CredentialCodec } from '../account/AccountModels';
 import { Logger } from './Logger';
 import { bumpTick } from './AppTicks';
+import { isSafeFetchUrl } from './NetworkPolicy';
+
+interface IconDiskEntry {
+  name: string;
+  mtime: number;
+}
 
 /** Two-level (memory + sandbox file) cache for remote feed icons. */
 class FeedIconCacheImpl {
@@ -11,6 +17,11 @@ class FeedIconCacheImpl {
    *  only avoids a statSync per row. Unbounded growth under many feeds/accounts
    *  or repeated add/remove cycles kept dead paths resident forever. */
   private static readonly MAX_MEMORY_ICONS: number = 200;
+  // Bound the on-disk icon cache too: without a cap every dead feed URL left a
+  // PNG behind forever.
+  private static readonly MAX_DISK_ICONS: number = 240;
+  private static readonly TRIM_TARGET: number = 200;
+  private static readonly MAX_ICON_BYTES: number = 512 * 1024;
   private memory: Map<string, string> = new Map<string, string>();
   private inFlight: Set<string> = new Set<string>();
   /** URLs whose download got a deterministic HTTP error (4xx/5xx).
@@ -30,6 +41,47 @@ class FeedIconCacheImpl {
         break;
       }
       this.memory.delete(oldest);
+    }
+  }
+
+  /** Delete the oldest cached icon files when the cache exceeds its cap. */
+  private trimDiskCache(dir: string): void {
+    try {
+      const names: string[] = fs.listFileSync(dir);
+      if (names.length <= FeedIconCacheImpl.MAX_DISK_ICONS) {
+        return;
+      }
+      const entries: IconDiskEntry[] = [];
+      for (const name of names) {
+        try {
+          const full: string = `${dir}/${name}`;
+          const entry: IconDiskEntry = { name: name, mtime: fs.statSync(full).mtime };
+          entries.push(entry);
+        } catch (error) {
+          // Entry vanished between list and stat.
+        }
+      }
+      entries.sort((a: IconDiskEntry, b: IconDiskEntry): number => a.mtime - b.mtime);
+      const removeCount: number = entries.length - FeedIconCacheImpl.TRIM_TARGET;
+      for (let i: number = 0; i < removeCount; i++) {
+        const full: string = `${dir}/${entries[i].name}`;
+        try {
+          fs.unlinkSync(full);
+          this.forgetPath(full);
+        } catch (error) {
+          // Best effort; the next ensure() retries the trim.
+        }
+      }
+    } catch (error) {
+      // Cache directory unavailable/unreadable: skip trimming.
+    }
+  }
+
+  private forgetPath(full: string): void {
+    for (const key of Array.from(this.memory.keys())) {
+      if (this.memory.get(key) === full) {
+        this.memory.delete(key);
+      }
     }
   }
 
@@ -67,7 +119,8 @@ class FeedIconCacheImpl {
 
   /** Ensure the icon is downloaded once; subsequent calls return the cached path. */
   async ensure(context: common.Context, url: string): Promise<string> {
-    if (!url.startsWith('http://') && !url.startsWith('https://')) {
+    // Feed icon URLs are feed-controlled: reject local/private targets.
+    if (!isSafeFetchUrl(url)) {
       return '';
     }
     if (this.failedUrls.has(url)) {
@@ -97,6 +150,7 @@ class FeedIconCacheImpl {
       } catch (error) {
         // File does not exist yet.
       }
+      this.trimDiskCache(dir);
 
       const request: http.HttpRequest = http.createHttp();
       try {
@@ -116,7 +170,7 @@ class FeedIconCacheImpl {
           return '';
         }
         const data: ArrayBuffer = response.result as ArrayBuffer;
-        if (data.byteLength === 0) {
+        if (!data || data.byteLength === 0 || data.byteLength > FeedIconCacheImpl.MAX_ICON_BYTES) {
           return '';
         }
         const file = fs.openSync(path, fs.OpenMode.CREATE | fs.OpenMode.READ_WRITE);

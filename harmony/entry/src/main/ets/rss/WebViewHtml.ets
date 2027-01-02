@@ -5,6 +5,7 @@ export class WebViewHtml {
 <head>
 <meta name="viewport" content="initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no, width=device-width, viewport-fit=cover" />
 <meta content="text/html; charset=utf-8" http-equiv="content-type" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src http: https: data: blob:; media-src http: https:; font-src http: https: data:; style-src 'unsafe-inline'; script-src 'nonce-%NONCE%'; frame-src https://www.youtube.com https://www.youtube-nocookie.com https://player.bilibili.com https://player.vimeo.com; connect-src 'none'; object-src 'none'; form-action 'none'" />
 <style type="text/css">
 %s
 </style>
@@ -16,7 +17,7 @@ export class WebViewHtml {
 %s
 </article>
 </main>
-<script>
+<script nonce="%NONCE%">
 %s
 </script>
 </body>
@@ -159,13 +160,21 @@ if (window.MutationObserver) {
   }
 
   static fill(style: string, baseHref: string, body: string): string {
+    // Per-document CSP nonce: only the reader's own inlined script may run, so
+    // any script the sanitiser might miss is still refused by the WebView.
+    const nonce: string = WebViewHtml.nonce();
     // Function replacers avoid String.replace's `$&` / `$'` substitution
     // semantics, which would corrupt article HTML containing those sequences.
     let result: string = WebViewHtml.HTML;
+    result = result.split('%NONCE%').join(nonce);
     result = result.replace('%s', (): string => style);
     result = result.replace('%s', (): string => baseHref);
     result = result.replace('%s', (): string => body);
     result = result.replace('%s', (): string => WebViewHtml.SCRIPT);
     return result;
+  }
+
+  private static nonce(): string {
+    return Math.random().toString(36).substring(2) + Date.now().toString(36);
   }
 }

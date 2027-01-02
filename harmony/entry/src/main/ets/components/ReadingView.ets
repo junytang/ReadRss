@@ -1,4 +1,5 @@
 import { HdsNavDestination } from '@kit.UIDesignKit';
+import { FormatDate } from '../common/DateFormatUtil';
 import { webview } from '@kit.ArkWeb';
 import { buffer } from '@kit.ArkTS';
 import { common } from '@kit.AbilityKit';
@@ -13,6 +14,7 @@ import { ArticleScope } from '../common/Constants';
 import { neighborIdsFromList } from '../model/AccountSelection';
 import { settingsStore } from '../data/SettingsStore';
 import { Logger } from '../common/Logger';
+import { t } from '../common/I18n';
 import { FontManager } from '../common/FontManager';
 import {
   uiFontSize, uiFont, themeBackgroundColor, themeOnPrimaryColor, themePrimaryColor,
@@ -21,6 +23,8 @@ import {
 import { FeedIcon } from '../common/FeedIcon';
 import { ArticleImageConverter } from '../common/ArticleImageConverter';
 import { ReaderWebSupport } from '../common/ReaderWebSupport';
+import { isAllowedWebNavigation, isHttpUrl } from '../rss/HtmlSanitizer';
+import { isSafeFetchUrl } from '../common/NetworkPolicy';
 import { readStatusStore } from '../rss/ReadStatusStore';
 import { ToastUtil } from '../common/ToastUtil';
 import { ImageRect } from '../common/ImageFit';
@@ -121,6 +125,9 @@ export struct ReadingView {
   @StorageProp('readingTextAlign') @Watch('onStyleChanged') textAlign: number = 0;
   @State article: Article | undefined = undefined;
   @State html: string = '';
+  // True when the requested article id no longer exists in the DB (deleted by
+  // a prune/clear): show an explicit message instead of a permanent spinner.
+  @State loadMissing: boolean = false;
   @State isStarred: boolean = false;
   @State previousId: string = '';
   @State nextId: string = '';
@@ -169,18 +176,28 @@ export struct ReadingView {
     },
     (): void => this.onPageRendered(),
     (url: string, x: number, y: number, w: number, h: number): void => {
-      if (url.length > 0) {
-        this.zoomOrigin = {
-          // CSS pixels from the WebView map 1:1 to vp; converting with px2vp
-          // would shrink the rect by the device density and start the animation
-          // from a tiny point at the top-left corner.
-          x: x + this.webGlobalX,
-          y: y + this.webGlobalY,
-          width: w,
-          height: h,
-        };
-        this.zoomImageUrl = url;
+      // Script running in the WebView (our page script or a navigated page) can
+      // call the bridge: accept only absolute http(s) image URLs and finite,
+      // bounded geometry so it cannot steer native requests at file:/data: or
+      // inject NaN/negative sizes into the zoom animation.
+      if (!isHttpUrl(url) || !isSafeFetchUrl(url) || !Number.isFinite(x) || !Number.isFinite(y)
+        || !Number.isFinite(w) || !Number.isFinite(h)) {
+        return;
       }
+      const safeX: number = Math.max(0, Math.min(10000, x));
+      const safeY: number = Math.max(0, Math.min(10000, y));
+      const safeW: number = Math.max(0, Math.min(10000, w));
+      const safeH: number = Math.max(0, Math.min(10000, h));
+      this.zoomOrigin = {
+        // CSS pixels from the WebView map 1:1 to vp; converting with px2vp
+        // would shrink the rect by the device density and start the animation
+        // from a tiny point at the top-left corner.
+        x: safeX + this.webGlobalX,
+        y: safeY + this.webGlobalY,
+        width: safeW,
+        height: safeH,
+      };
+      this.zoomImageUrl = url;
     },
     (): void => { this.webNavigated = true; }
   );
@@ -273,9 +290,18 @@ export struct ReadingView {
     // (empty server html / read-state-only ids) is backfilled in the
     // background below instead of blocking the first frame on the network.
     let article: Article | undefined = await rssRepository.getArticle(articleId);
-    if (!article || seq !== this.loadSeq) {
+    if (seq !== this.loadSeq) {
       return;
     }
+    if (!article) {
+      this.article = undefined;
+      this.html = '';
+      this.htmlSignatureCached = '';
+      this.lastPushedSignature = '';
+      this.loadMissing = true;
+      return;
+    }
+    this.loadMissing = false;
     // Render immediately from whatever body is cached; full content arrives in background.
     this.article = article;
     this.isStarred = article.isStarred;
@@ -379,6 +405,7 @@ export struct ReadingView {
     this.previousId = '';
     this.nextId = '';
     this.isStarred = false;
+    this.loadMissing = false;
     this.pageMaxScroll = 0;
     this.atTopNow = true;
     this.atBottomNow = false;
@@ -558,17 +585,17 @@ export struct ReadingView {
         this.pullOffset = Math.min(delta * 0.5, 160);
         // Only promise a switch when a neighbor actually exists.
         if (this.previousId.length === 0) {
-          hint = '已经是第一篇';
+          hint = t('reader_first_article');
         } else {
-          hint = delta >= PULL_TRIGGER_VP ? '释放查看上一篇' : '下拉查看上一篇';
+          hint = delta >= PULL_TRIGGER_VP ? t('reader_release_prev') : t('reader_pull_prev');
         }
       } else if (this.pullFromBottom && delta < 0) {
         this.pullAtBottom = true;
         this.pullOffset = Math.max(delta * 0.5, -160);
         if (this.nextId.length === 0) {
-          hint = '已经是最后一篇';
+          hint = t('reader_last_article');
         } else {
-          hint = -delta >= PULL_TRIGGER_VP ? '释放查看下一篇' : '上拉查看下一篇';
+          hint = -delta >= PULL_TRIGGER_VP ? t('reader_release_next') : t('reader_pull_next');
         }
       } else {
         // Direction reversed: the user resumed normal reading, so stop the pull.
@@ -759,7 +786,11 @@ export struct ReadingView {
     this.lastPushedSignature = signature;
     try {
       Logger.info(`Reader html length=${this.html.length}`);
-      const baseUrl: string = this.article?.link ?? '';
+      // Only an http(s) article link may become the document base; a feed can
+      // put anything in <link>, and file:/javascript: bases would let relative
+      // URLs resolve against local resources.
+      const rawBase: string = this.article?.link ?? '';
+      const baseUrl: string = isHttpUrl(rawBase) ? rawBase : '';
       if (baseUrl.length > 0) {
         // With a website baseUrl the engine treats data as a plain string and
         // ignores base64 decoding, so pass the raw HTML as UTF-8. The site
@@ -779,14 +810,14 @@ export struct ReadingView {
     const next: boolean = !this.isStarred;
     const id: string = this.currentArticleId;
     this.isStarred = next;
-    ToastUtil.show(this.getUIContext(), next ? '已收藏' : '已取消收藏');
+    ToastUtil.show(this.getUIContext(), next ? t('article_starred') : t('article_unstarred'));
     readStatusStore.markStarred(id, next, !next, this.article?.feedId ?? '');
   }
 
   private openOriginal(): void {
     const link: string = this.article?.link ?? '';
     if (link.length === 0) {
-      ToastUtil.show(this.getUIContext(), '这篇文章没有原文链接');
+      ToastUtil.show(this.getUIContext(), t('article_no_link'));
       return;
     }
     try {
@@ -796,29 +827,29 @@ export struct ReadingView {
         context.startAbility({ action: 'ohos.want.action.viewData', uri: link });
       }
     } catch (error) {
-      ToastUtil.show(this.getUIContext(), `无法打开链接：${(error as Error).message}`);
+      ToastUtil.show(this.getUIContext(), t('reader_open_link_failed', (error as Error).message));
     }
   }
 
   private async copyLink(): Promise<void> {
     const link: string = this.article?.link ?? '';
     if (link.length === 0) {
-      ToastUtil.show(this.getUIContext(), '这篇文章没有原文链接');
+      ToastUtil.show(this.getUIContext(), t('article_no_link'));
       return;
     }
     try {
       const pasteData: pasteboard.PasteData = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, link);
       await pasteboard.getSystemPasteboard().setData(pasteData);
-      ToastUtil.show(this.getUIContext(), '链接已复制');
+      ToastUtil.show(this.getUIContext(), t('reader_link_copied'));
     } catch (error) {
-      ToastUtil.show(this.getUIContext(), `复制失败：${(error as Error).message}`);
+      ToastUtil.show(this.getUIContext(), t('reader_copy_failed', (error as Error).message));
     }
   }
 
   private async shareArticle(): Promise<void> {
     const link: string = this.article?.link ?? '';
     if (link.length === 0) {
-      ToastUtil.show(this.getUIContext(), '这篇文章没有原文链接');
+      ToastUtil.show(this.getUIContext(), t('article_no_link'));
       return;
     }
     try {
@@ -837,7 +868,7 @@ export struct ReadingView {
         previewMode: systemShare.SharePreviewMode.DETAIL,
       });
     } catch (error) {
-      ToastUtil.show(this.getUIContext(), `分享失败：${(error as Error).message}`);
+      ToastUtil.show(this.getUIContext(), t('article_share_failed', (error as Error).message));
     }
   }
 
@@ -851,19 +882,19 @@ export struct ReadingView {
   private moreMenuItems(): CenterMenuItem[] {
     const items: CenterMenuItem[] = [];
     items.push(new CenterMenuItem(
-      this.isStarred ? '取消收藏' : '标记收藏',
+      this.isStarred ? t('article_unstar') : t('article_star'),
       this.isStarred ? $r('app.media.ic_star_outline') : $r('app.media.ic_filter_star'),
       this.primaryColor(),
       () => this.toggleStar(),
     ));
     items.push(new CenterMenuItem(
-      '浏览器打开', $r('app.media.ic_open_browser'), this.primaryColor(), () => this.openOriginal(),
+      t('reader_open_in_browser'), $r('app.media.ic_open_browser'), this.primaryColor(), () => this.openOriginal(),
     ));
     items.push(new CenterMenuItem(
-      '复制链接', $r('app.media.ic_copy_link'), this.primaryColor(), () => this.copyLink(),
+      t('reader_copy_link'), $r('app.media.ic_copy_link'), this.primaryColor(), () => this.copyLink(),
     ));
     items.push(new CenterMenuItem(
-      '分享文章', $r('app.media.ic_share'), this.primaryColor(), () => this.shareArticle(),
+      t('reader_share_article'), $r('app.media.ic_share'), this.primaryColor(), () => this.shareArticle(),
     ));
     return items;
   }
@@ -998,8 +1029,7 @@ export struct ReadingView {
     if (time <= 0) {
       return '';
     }
-    const date: Date = new Date(time);
-    return `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()} ${date.getHours()}:${date.getMinutes().toString().padStart(2, '0')}`;
+    return FormatDate.formatDate(new Date(time), 'YYYY-M-D H:mm');
   }
 
   @Builder
@@ -1012,13 +1042,21 @@ export struct ReadingView {
             // the hint sits in the exposed space instead of covering text.
             Stack() {
               Web({ src: '', controller: this.controller })
+              // JavaScript stays on for the reader's own nonce-gated page
+              // script (boundary reports, image taps, page-ready signal).
+              // Untrusted article HTML is script-free via HtmlSanitizer, and
+              // the CSP nonce in WebViewHtml refuses anything that slips past.
               .javaScriptAccess(true)
-              .domStorageAccess(true)
-              .fileAccess(true)
-              // Embedded video (YouTube/Bilibili/Vimeo iframes, <video src=http>)
-              // is often served over http inside our https-based document;
-              // MixedMode.None silently blocks it, so nothing is playable.
-              .mixedMode(MixedMode.All)
+              // Article rendering needs neither persistent DOM storage nor
+              // local-file access; both only widen the attack surface for
+              // scripts running in a navigated page.
+              .domStorageAccess(false)
+              .fileAccess(false)
+              // No http subresources inside an https document: whitelisted
+              // video iframes are https-only, and article images load over the
+              // page's own scheme. Blocks http-in-https request forgery/mixed
+              // content.
+              .mixedMode(MixedMode.None)
               .width('100%')
               .height('100%')
               .padding({ bottom: 16 })
@@ -1038,6 +1076,14 @@ export struct ReadingView {
                 this.pushHtml();
               })
               .javaScriptOnDocumentStart(this.documentStartScripts())
+              // Main-frame navigation policy: only http(s) links, about:blank
+              // and the data:text/html document produced by the base64 loadData
+              // path may load. file:, javascript:, intent: and custom schemes
+              // are blocked even if a link or redirect tries to reach them.
+              .onLoadIntercept((event) => {
+                const target: string = event ? event.data.getRequestUrl() : '';
+                return !isAllowedWebNavigation(target);
+              })
               .onAreaChange((oldValue: Area, newValue: Area) => {
                 this.webHeight = newValue.height as number;
                 this.webGlobalX = newValue.globalPosition.x as number;
@@ -1134,7 +1180,7 @@ export struct ReadingView {
           .backgroundColor(this.bgColor())
         } else {
           Column() {
-            Text('正在加载文章…').fontFamily(this.appFont())
+            Text(this.loadMissing ? t('reader_missing_article') : t('reader_loading_article')).fontFamily(this.appFont())
               .fontSize(this.fs(15))
               .fontColor(this.secondaryColor())
           }
@@ -1168,9 +1214,9 @@ export struct ReadingView {
       if (!this.embedded) {
       Column() {
         Row() {
-          this.readerNavButton($r('app.media.ic_back'), { right: 8 }, (): void => {
+          this.readerNavButton($r('sys.symbol.chevron_backward'), { right: 8 }, (): void => {
             this.handleBack();
-          })
+          }, t('common_back'), true)
           if (this.feedIconUrl.length > 0) {
             // 30% larger than the old 14vp (matches the article list).
             Image(this.feedIconUrl)
@@ -1201,7 +1247,7 @@ export struct ReadingView {
           Blank()
           this.readerNavButton($r('app.media.ic_more'), { left: 8 }, (): void => {
             this.setMoreMenuVisible(true);
-          })
+          }, t('common_more'))
         }
         .width('100%')
       }
@@ -1267,12 +1313,19 @@ export struct ReadingView {
    *  title bar, and this page keeps its scroll-linked floating header, so the
    *  rim is drawn from theme roles instead. No layout/interaction change. */
   @Builder
-  readerNavButton(icon: Resource, marginValue: Margin, action: () => void) {
+  readerNavButton(icon: Resource, marginValue: Margin, action: () => void, label: string,
+    isSymbol: boolean = false) {
     Button() {
-      Image(icon)
-        .width(19)
-        .height(19)
-        .fillColor(this.primaryColor())
+      if (isSymbol) {
+        SymbolGlyph(icon)
+          .fontSize(20)
+          .fontColor([this.primaryColor()])
+      } else {
+        Image(icon)
+          .width(19)
+          .height(19)
+          .fillColor(this.primaryColor())
+      }
     }
     .type(ButtonType.Circle)
     .width(38)
@@ -1296,6 +1349,7 @@ export struct ReadingView {
       offsetY: 18,
     })
     .margin(marginValue)
+    .accessibilityText(label)
     .onClick((): void => { action(); })
   }
 

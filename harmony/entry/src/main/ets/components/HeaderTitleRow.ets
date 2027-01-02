@@ -1,4 +1,5 @@
 import { openSettings } from '../common/NavigationService';
+import { t } from '../common/I18n';
 import { navBarButtonMaterial } from '../common/NavBarMaterial';
 import {
   uiFontSize, uiFont, themeSurfaceColor, themeTextColor,
@@ -32,6 +33,14 @@ export struct HeaderTitleRow {
   // pages show only the back button, or a single trailing add button.
   @Prop showActions: boolean = true;
   @Prop showAdd: boolean = false;
+  // Accessibility label for the leading icon button (back on pushed pages,
+  // subscription drawer toggle on the root bar).
+  @Prop leadingLabel: string = '';
+  // The default leading icon is the native system symbol for "back"
+  // (sys.symbol.chevron_backward, same glyph the official sample_in_harmonyos
+  // header uses). Set false when a caller supplies its own app.media icon
+  // (e.g. the root bar's feeds button).
+  @Prop leadingSymbol: boolean = true;
   leadingIcon: Resource = $r('app.media.ic_back');
   onLeadingClick: () => void = () => {};
   onSearchClick: () => void = () => {};
@@ -53,7 +62,7 @@ export struct HeaderTitleRow {
    *  primary-tinted icon. marginValue gives the leading button its right
    *  margin and the trailing buttons their left margin. */
   @Builder
-  headerButton(icon: Resource, marginValue: Margin, action: () => void) {
+  headerButton(icon: Resource, marginValue: Margin, action: () => void, label: string) {
     Button() {
       Image(icon)
         .width(19)
@@ -70,6 +79,26 @@ export struct HeaderTitleRow {
     // System 沉浸光感 (the halo/light rim on built-in apps' nav buttons).
     .systemMaterial(navBarButtonMaterial())
     .margin(marginValue)
+    .accessibilityText(label)
+    .onClick((): void => { action(); })
+  }
+
+  /** Native system-symbol variant of headerButton (SymbolGlyph scales with the
+   *  font and follows the theme tint, no bitmap/SVG asset needed). */
+  @Builder
+  symbolButton(symbol: Resource, size: number, marginValue: Margin, action: () => void, label: string) {
+    Button() {
+      SymbolGlyph(symbol)
+        .fontSize(size)
+        .fontColor([themePrimaryColor(this.themeIndex, this.darkMode)])
+    }
+    .type(ButtonType.Circle)
+    .width(38)
+    .height(38)
+    .backgroundColor(themeSurfaceColor(this.themeIndex, this.darkMode))
+    .systemMaterial(navBarButtonMaterial())
+    .margin(marginValue)
+    .accessibilityText(label)
     .onClick((): void => { action(); })
   }
 
@@ -88,7 +117,13 @@ export struct HeaderTitleRow {
         // Left pane keeps the drawer/split toggle; the back button sits at
         // the article column's original leading position instead of taking
         // the toggle's slot.
-        this.headerButton(this.leadingIcon, { right: 8 }, this.onLeadingClick)
+        if (this.leadingSymbol) {
+          this.symbolButton($r('sys.symbol.chevron_backward'), 20, { right: 8 }, this.onLeadingClick,
+            this.leadingLabel.length > 0 ? this.leadingLabel : t('common_back'))
+        } else {
+          this.headerButton(this.leadingIcon, { right: 8 }, this.onLeadingClick,
+            this.leadingLabel.length > 0 ? this.leadingLabel : t('common_back'))
+        }
         Text(this.headerTitle).fontFamily(this.appFont())
           .fontSize(this.fs(19))
           .fontWeight(FontWeight.Medium)
@@ -96,11 +131,18 @@ export struct HeaderTitleRow {
           .width(this.readerTitleWidth())
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
-        this.headerButton($r('app.media.ic_back'), { left: 0, right: 8 }, this.onReaderBackClick)
+        this.symbolButton($r('sys.symbol.chevron_backward'), 20, { left: 0, right: 8 },
+          this.onReaderBackClick, t('common_back'))
         Blank()
-        this.headerButton($r('app.media.ic_more'), { left: 8 }, this.onMoreClick)
+        this.headerButton($r('app.media.ic_more'), { left: 8 }, this.onMoreClick, t('common_more'))
       } else {
-        this.headerButton(this.leadingIcon, { right: 8 }, this.onLeadingClick)
+        if (this.leadingSymbol) {
+          this.symbolButton($r('sys.symbol.chevron_backward'), 20, { right: 8 }, this.onLeadingClick,
+            this.leadingLabel.length > 0 ? this.leadingLabel : t('common_back'))
+        } else {
+          this.headerButton(this.leadingIcon, { right: 8 }, this.onLeadingClick,
+            this.leadingLabel.length > 0 ? this.leadingLabel : t('common_back'))
+        }
 
         Text(this.headerTitle).fontFamily(this.appFont())
           .fontSize(this.fs(19))
@@ -111,11 +153,13 @@ export struct HeaderTitleRow {
           .textOverflow({ overflow: TextOverflow.Ellipsis })
 
         if (this.showActions) {
-          this.headerButton($r('app.media.ic_settings'), { left: 8 }, (): void => { openSettings(); })
-          this.headerButton($r('app.media.ic_search'), { left: 8 }, this.onSearchClick)
-          this.headerButton($r('app.media.ic_mark_read'), { left: 8 }, this.onMarkReadClick)
+          this.symbolButton($r('sys.symbol.gearshape'), 20, { left: 8 }, (): void => { openSettings(); },
+            t('common_settings'))
+          this.headerButton($r('app.media.ic_search'), { left: 8 }, this.onSearchClick, t('common_search'))
+          this.headerButton($r('app.media.ic_mark_read'), { left: 8 }, this.onMarkReadClick,
+            t('common_mark_read'))
         } else if (this.showAdd) {
-          this.headerButton($r('app.media.ic_add'), { left: 8 }, this.onAddClick)
+          this.headerButton($r('app.media.ic_add'), { left: 8 }, this.onAddClick, t('common_add'))
         }
       }
     }

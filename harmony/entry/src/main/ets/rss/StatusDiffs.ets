@@ -35,6 +35,13 @@ export interface PendingFilterIds {
   readIds: string[];
 }
 
+/** Account prefix of a DB article id (`${accountId}$${remoteId}`). Unprefixed
+ *  ids (legacy cache/tests) return '' and keep the single-account path. */
+export function accountIdOfId(id: string): string {
+  const index: number = id.indexOf('$');
+  return index > 0 ? id.substring(0, index) : '';
+}
+
 export class StatusDiffs {
   private readDiffs: Map<string, ReadDiff> = new Map<string, ReadDiff>();
   private starDiffs: Map<string, StarDiff> = new Map<string, StarDiff>();
@@ -48,9 +55,8 @@ export class StatusDiffs {
     this.attempts.clear();
   }
 
-  /** Clear only one account's diffs. Article ids are "accountId|remoteId". */
+  /** Clear only one account's diffs. Article ids are "accountId$remoteId". */
   clearAccount(accountId: string): void {
-    // dbId() joins with '$' (see AccountModels), not '|'.
     const prefix: string = `${accountId}$`;
     for (const id of Array.from(this.readDiffs.keys())) {
       if (id.startsWith(prefix)) {
@@ -176,6 +182,45 @@ export class StatusDiffs {
       }
     });
     return { readIds: readIds, unreadIds: unreadIds };
+  }
+
+  /** Partition read diffs by the account that owns each id. Flush uses this
+   *  so every diff is pushed through its own account's service, never the
+   *  currently active account's. */
+  readPartitionsByAccount(): Map<string, ReadIdPartition> {
+    const result: Map<string, ReadIdPartition> = new Map<string, ReadIdPartition>();
+    this.readDiffs.forEach((diff: ReadDiff, id: string): void => {
+      const accountId: string = accountIdOfId(id);
+      let part: ReadIdPartition | undefined = result.get(accountId);
+      if (part === undefined) {
+        part = { readIds: [], unreadIds: [] };
+        result.set(accountId, part);
+      }
+      if (diff.unread) {
+        part.unreadIds.push(id);
+      } else {
+        part.readIds.push(id);
+      }
+    });
+    return result;
+  }
+
+  starPartitionsByAccount(): Map<string, StarIdPartition> {
+    const result: Map<string, StarIdPartition> = new Map<string, StarIdPartition>();
+    this.starDiffs.forEach((diff: StarDiff, id: string): void => {
+      const accountId: string = accountIdOfId(id);
+      let part: StarIdPartition | undefined = result.get(accountId);
+      if (part === undefined) {
+        part = { starredIds: [], unstarredIds: [] };
+        result.set(accountId, part);
+      }
+      if (diff.starred) {
+        part.starredIds.push(id);
+      } else {
+        part.unstarredIds.push(id);
+      }
+    });
+    return result;
   }
 
   starIdsByState(): StarIdPartition {

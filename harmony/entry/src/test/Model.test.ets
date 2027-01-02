@@ -85,6 +85,8 @@ export default function modelTest(): void {
       expect(usesLocalService(AccountType.FEEDLY)).assertTrue();
       expect(usesLocalService(AccountType.FEVER)).assertFalse();
       expect(usesLocalService(AccountType.MINIFLUX)).assertFalse();
+      // Inoreader syncs remotely over the GReader protocol.
+      expect(usesLocalService(AccountType.INOREADER)).assertFalse();
     });
 
     it('valid account type range', 0, () => {
@@ -94,8 +96,9 @@ export default function modelTest(): void {
       expect(isValidAccountType(999)).assertFalse();
     });
 
-    it('accountTypeShortName uses 本地 for local', 0, () => {
-      expect(accountTypeShortName(AccountType.LOCAL)).assertEqual('本地');
+    it('accountTypeShortName resolves the local label resource key', 0, () => {
+      // I18n is uninitialised under Hypium, so t() returns the resource key.
+      expect(accountTypeShortName(AccountType.LOCAL)).assertEqual('account_type_local');
       expect(accountTypeShortName(AccountType.FEVER)).assertEqual('Fever');
     });
 

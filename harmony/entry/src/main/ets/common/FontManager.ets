@@ -8,6 +8,9 @@ let activeFamily: string = 'sans-serif';
 let customRegistered: boolean = false;
 let customFontName: string = '';
 const FONT_FILE: string = 'readyou-custom-font.ttf';
+/** Reject absurdly large fonts before copying them into the sandbox: they are
+ *  loaded synchronously on startup and would stall cold start or OOM. */
+const MAX_FONT_BYTES: number = 20 * 1024 * 1024;
 
 /** Custom font installation and registration (Android has no direct equivalent). */
 export class FontManager {
@@ -37,6 +40,12 @@ export class FontManager {
       customFontName = slash >= 0 ? rawName.substring(slash + 1) : rawName;
       const source = fs.openSync(uris[0], fs.OpenMode.READ_ONLY);
       try {
+        const size: number = fs.statSync(source.fd).size;
+        if (size <= 0 || size > MAX_FONT_BYTES) {
+          Logger.warn(`Font file rejected: size=${size}`);
+          customFontName = '';
+          return '';
+        }
         const destination = fs.openSync(
           FontManager.fontPath(context),
           fs.OpenMode.CREATE | fs.OpenMode.READ_WRITE

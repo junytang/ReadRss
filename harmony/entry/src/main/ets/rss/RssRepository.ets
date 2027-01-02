@@ -1,7 +1,10 @@
-import { Account, accountPrefixOf } from '../account/AccountModels';
+import { Account, AccountType, accountPrefixOf, dbId } from '../account/AccountModels';
+import { t } from '../common/I18n';
+import { errorWithCode, ERROR_CODE_NO_ACCOUNT } from '../common/AppError';
 import { accountRepository } from '../account/AccountRepository';
-import { database, ArticleCounts, ArticleContentUpdate, ArticleCursor } from '../data/Database';
-import { Article, ArticleNeighbors, Feed, FeedGroup } from '../model/Models';
+import { database, ArticleCounts, ArticleContentUpdate, ArticleCursor, FilterApplyCounts } from '../data/Database';
+import { Article, ArticleNeighbors, Feed, FeedGroup, FilterRule } from '../model/Models';
+import { saveFeedSecrets, removeFeedSecrets } from './FeedAuth';
 import { FeedSyncService, SyncResult } from './SyncService';
 import { syncServiceFor } from './SyncServiceFactory';
 import { Logger } from '../common/Logger';
@@ -82,7 +85,7 @@ class FeedRepository implements StatusCommitter {
   async activeAccount(): Promise<Account> {
     const account: Account | undefined = await accountRepository.active();
     if (!account) {
-      throw new Error('没有可用账号');
+      throw errorWithCode(ERROR_CODE_NO_ACCOUNT, t('error_no_account'));
     }
     return account;
   }
@@ -455,7 +458,7 @@ class FeedRepository implements StatusCommitter {
       if (background) {
         return emptySyncResult();
       }
-      throw new Error('后台同步进行中，请稍后再试');
+      throw new Error(t('error_sync_in_progress'));
     }
     let succeeded: boolean = false;
     let failedCount: number = 0;
@@ -490,9 +493,34 @@ class FeedRepository implements StatusCommitter {
       const result: SyncResult = await syncServiceFor(syncAccount).sync(syncAccount);
       succeeded = result.failed === 0;
       failedCount = result.failed;
+      // Remote protocols sync the whole account in one batch: stamp every
+      // feed's persisted sync time / clear its error here. Local sync records
+      // each feed individually inside LocalSyncService.
+      if (syncAccount.type !== AccountType.LOCAL) {
+        try {
+          await database.markFeedsSynced(syncAccount.id, Date.now());
+        } catch (error) {
+          Logger.warn(`Persist sync time failed: ${(error as Error).message}`);
+        }
+      }
+      // Per-feed retention (keep_limit) applies to every protocol: unread and
+      // starred rows are never trimmed, only old read ones beyond the limit.
+      try {
+        await database.trimAccountFeedArticles(syncAccount.id);
+      } catch (error) {
+        Logger.warn(`Apply per-feed retention failed: ${(error as Error).message}`);
+      }
       return result;
     } catch (error) {
-      Logger.error(`Sync failed: ${(error as Error).message}`);
+      const message: string = (error as Error).message;
+      Logger.error(`Sync failed: ${message}`);
+      if (account.type !== AccountType.LOCAL) {
+        try {
+          await database.markFeedsSyncError(account.id, message);
+        } catch (dbError) {
+          Logger.warn(`Persist sync error failed: ${(dbError as Error).message}`);
+        }
+      }
       throw error as Error;
     } finally {
       // Single authoritative end signal for every protocol and every error
@@ -527,6 +555,66 @@ class FeedRepository implements StatusCommitter {
     // feed is gone, and a Loading/Failed entry nothing ever settles would leak
     // in the state map until the whole account is deleted.
     clearFeedSyncState(id);
+    // No vault secret may outlive the feed row it belonged to.
+    removeFeedSecrets(id);
+  }
+
+  /** Persist per-feed advanced settings (local fetch controls + retention /
+   *  notification preferences). Password and header block go through the
+   *  credential vault; only their markers reach the feed row. */
+  async updateFeedSettings(
+    feedId: string, paused: boolean, quiet: boolean, keepLimit: number,
+    httpUser: string, httpPassword: string, headersText: string
+  ): Promise<void> {
+    const feed: Feed | undefined = await database.getFeedById(feedId);
+    if (!feed) {
+      throw new Error(t('error_feed_not_found'));
+    }
+    const trimmedLimit: number = Math.max(0, Math.min(10000, Math.floor(keepLimit)));
+    const markers: string[] = saveFeedSecrets(feedId, httpPassword, headersText);
+    await database.updateFeedSettings(
+      feedId, paused, quiet, trimmedLimit, httpUser.trim(), markers[0], markers[1]
+    );
+    bumpTick('feedDataTick');
+  }
+
+  // ------------------------------ filter rules -----------------------------
+
+  async listFilterRules(): Promise<FilterRule[]> {
+    const account: Account = await this.activeAccount();
+    return database.listFilterRules(account.id);
+  }
+
+  async saveFilterRule(rule: FilterRule): Promise<FilterRule> {
+    const account: Account = await this.activeAccount();
+    const saved: FilterRule = {
+      id: rule.id.length > 0
+        ? rule.id
+        : dbId(account.id, `rule-${Date.now().toString()}-${Math.floor(Math.random() * 1e9).toString()}`),
+      feedId: rule.feedId,
+      field: rule.field,
+      matchMode: rule.matchMode,
+      pattern: rule.pattern,
+      action: rule.action,
+      enabled: rule.enabled,
+    };
+    await database.upsertFilterRule(saved, account.id);
+    return saved;
+  }
+
+  async deleteFilterRule(id: string): Promise<void> {
+    await database.deleteFilterRule(id);
+  }
+
+  /** Re-run every enabled rule over already stored articles and report how
+   *  many rows were marked read / starred / hidden. */
+  async reapplyFilterRules(): Promise<FilterApplyCounts> {
+    const account: Account = await this.activeAccount();
+    const counts: FilterApplyCounts = await database.applyFilterRulesToExisting(account.id);
+    if (counts.read > 0 || counts.starred > 0 || counts.hidden > 0) {
+      bumpTick('feedDataTick');
+    }
+    return counts;
   }
 
   /** Rename and/or move a feed. When the protocol can do both in one request
@@ -536,15 +624,15 @@ class FeedRepository implements StatusCommitter {
     const account: Account = await this.activeAccount();
     const service: FeedSyncService = syncServiceFor(account);
     if (!service.canUpdateSubscription) {
-      throw new Error('当前账号协议不支持编辑订阅源');
+      throw new Error(t('error_protocol_edit_unsupported'));
     }
     const feed: Feed | undefined = await database.getFeedById(feedId);
     if (!feed) {
-      throw new Error('订阅源不存在');
+      throw new Error(t('error_feed_not_found'));
     }
     const trimmedTitle: string = title.trim();
     if (trimmedTitle.length === 0) {
-      throw new Error('名称不能为空');
+      throw new Error(t('error_name_required'));
     }
     const originGroupId: string = feed.groupId;
     const rename: boolean = trimmedTitle !== feed.title;
@@ -561,13 +649,13 @@ class FeedRepository implements StatusCommitter {
     let working: Feed = this.editedFeed(feed, trimmedTitle, originGroupId);
     if (rename) {
       if (service.renameFeed === undefined) {
-        throw new Error('当前账号协议不支持重命名');
+        throw new Error(t('error_rename_unsupported'));
       }
       await service.renameFeed(account, working);
     }
     if (move) {
       if (service.moveFeed === undefined) {
-        throw new Error('当前账号协议不支持移动分组');
+        throw new Error(t('error_move_unsupported'));
       }
       working = this.editedFeed(feed, trimmedTitle, groupId);
       await service.moveFeed(account, originGroupId, working);
@@ -580,6 +668,9 @@ class FeedRepository implements StatusCommitter {
       id: feed.id, title: title, url: feed.url, groupId: groupId,
       iconUrl: feed.iconUrl, sortOrder: feed.sortOrder,
       unreadCount: feed.unreadCount, starredCount: feed.starredCount,
+      // Keep the last source title so local sync can tell a derived title from
+      // a user-renamed (custom) one after an edit/move.
+      sourceTitle: feed.sourceTitle ?? '',
     };
   }
 
@@ -592,10 +683,10 @@ class FeedRepository implements StatusCommitter {
     const service: FeedSyncService = syncServiceFor(account);
     const trimmed: string = name.trim();
     if (trimmed.length === 0) {
-      throw new Error('名称不能为空');
+      throw new Error(t('error_name_required'));
     }
     if (service.addGroup === undefined) {
-      throw new Error('当前账号协议不支持新建分组');
+      throw new Error(t('error_add_group_unsupported'));
     }
     return await service.addGroup(account, trimmed, destFeed);
   }
@@ -613,6 +704,34 @@ class FeedRepository implements StatusCommitter {
     }
     const account: Account = await this.activeAccount();
     return syncServiceFor(account).markRead(account, ids, read, before);
+  }
+
+  /** Account-explicit batch write used by ReadStatusStore.flush: pending marks
+   *  are routed by the account id embedded in the article id, never by the
+   *  currently active account (switching accounts with pending marks used to
+   *  push account A's remote ids through account B's server connection).
+   *  A deleted/missing account has nothing left to persist or push, so its ids
+   *  are reported as handled and the store drops the stale diffs. */
+  async markReadBatchForAccount(accountId: string, ids: string[], read: boolean): Promise<string[]> {
+    if (ids.length === 0) {
+      return [];
+    }
+    const account: Account | undefined = await database.getAccount(accountId);
+    if (account === undefined || isAccountDeleted(accountId)) {
+      return ids.slice();
+    }
+    return syncServiceFor(account).markRead(account, ids, read);
+  }
+
+  async markStarredBatchForAccount(accountId: string, ids: string[], starred: boolean): Promise<string[]> {
+    if (ids.length === 0) {
+      return [];
+    }
+    const account: Account | undefined = await database.getAccount(accountId);
+    if (account === undefined || isAccountDeleted(accountId)) {
+      return ids.slice();
+    }
+    return syncServiceFor(account).markStarredBatch(account, ids, starred);
   }
 
   /** No UI caller at the moment (the drawer's group actions go through

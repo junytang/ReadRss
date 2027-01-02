@@ -18,7 +18,7 @@ CHROME_TAGS = {'script', 'style', 'noscript', 'nav', 'header', 'footer',
                'aside', 'form', 'svg', 'button'}
 CHROME_CLASS = re.compile(
     r'header|footer|nav|sidebar|menu|comment|share|related|recommend|'
-    r'advert|promo|pagination|breadcrumb|toolbar|login|copyright|meta|'
+    r'advert|promo|download|pagination|breadcrumb|toolbar|login|copyright|meta|'
     r'notice|guide|ads|tools|rightbar|leftbar|pro-campaign|pro-unit|campaign|adsbygoogle')
 
 
@@ -124,19 +124,34 @@ def stats(n):
     return (t, lt, tc, img, br)
 
 
+TAXONOMY = re.compile(r'\b(?:category|tag|post_tag|author|type|status|format|has)-[a-z0-9_-]+')
+
+
+def chrome_class_id(n):
+    """class/id text for chrome matching with taxonomy tokens removed.
+    WordPress wrappers like `category-online-tools` otherwise match `tools`."""
+    return TAXONOMY.sub(' ', class_id(n))
+
+
 def content_score(n):
     t, lt, tc, img, br = stats(n)
-    penalty = 200 if CHROME_CLASS.search(class_id(n)) else 0
-    # <br>-rich inline text is a strong article signal; it also exempts the
-    # link-heavy penalty because link lists inside posts are normal.
+    penalty = 200 if CHROME_CLASS.search(chrome_class_id(n)) else 0
+    link_ratio = lt / t if t > 0 else 0
+    # A block whose text is almost entirely anchor text is a recommendation /
+    # video / related-link list, even when each item wraps its title in <p>
+    # and an <img> thumbnail (which otherwise collects the paragraph/image
+    # bonuses and can outscore the real article body). Penalise it again by
+    # the link-text volume. Threshold 0.65 sits above the most link-heavy
+    # article body in the fixture set (V2EX link post: 0.51).
+    if link_ratio > 0.65:
+        penalty += int(lt * 1.5)
     # Rich-text signals: <p> paragraphs, several <br>, or embedded images.
     # Only penalise link-heavy no-paragraph nodes when none of these apply.
     rich = tc > 0 or br >= 2 or img >= 2
     if not rich:
-        link_ratio = lt / t if t > 0 else 0
         if tc == 0 and link_ratio > 0.2:
             penalty += 200
-    return t - lt * 2 + tc * 30 + img * 10 + (br * 15 if br >= 3 else 0) - penalty
+    return t - lt * 2 + tc * 30 + img * 10 + (br * 15 if br >= 2 else 0) - penalty
 
 
 def strip_chrome(n):
@@ -144,7 +159,7 @@ def strip_chrome(n):
     for c in n.children:
         if c.tag in CHROME_TAGS:
             continue
-        if CHROME_CLASS.search(class_id(c)):
+        if CHROME_CLASS.search(chrome_class_id(c)):
             continue
         strip_chrome(c)
         kept.append(c)
@@ -200,8 +215,10 @@ def drill(n):
             if sibling_image_group:
                 break
         # A child with embedded images is a strong sign of the real article
-        # body; allow descending even when its score is somewhat lower.
-        threshold = 0.5 if best_img >= 2 else 0.7
+        # body; allow descending even when its score is somewhat lower. The
+        # text-only threshold is 0.6 so a wrapper (title + metadata + body)
+        # still descends into the body container.
+        threshold = 0.5 if best_img >= 2 else 0.6
         if bc is None or bs < cur_score * threshold:
             break
         cur, cur_score = bc, bs
@@ -232,6 +249,16 @@ def extract(html):
     return drill(found if found else body)
 
 
+def has_substance(html):
+    """Mirror ArticleExtractor.hasArticleSubstance: a wrapper-only result is
+    not an article and is never cached as full content."""
+    if re.search(r'<(?:img|video|iframe|picture|audio)\b', html, re.I):
+        return True
+    text = re.sub(r'<[^>]*>', ' ', html)
+    text = re.sub(r'&[a-z#0-9]+;', ' ', text, flags=re.I).strip()
+    return len(text) >= 1
+
+
 def main():
     here = os.path.dirname(os.path.abspath(__file__))
     with open(os.path.join(here, 'cases.json'), encoding='utf-8') as f:
@@ -243,7 +270,8 @@ def main():
             html = f.read()
         node = extract(html)
         selected = (node.tag + ' ' + node.attrs) if node else ''
-        ok = node is not None and case['container'] in selected.lower()
+        out = tohtml(node) if node else ''
+        ok = node is not None and case['container'] in selected.lower() and has_substance(out)
         print(('PASS' if ok else 'FAIL') + ' | ' + case['name'])
         if not ok:
             failed += 1

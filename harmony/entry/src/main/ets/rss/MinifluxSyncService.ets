@@ -96,6 +96,12 @@ export class MinifluxSyncService implements FeedSyncService {
     return categories.length > 0 ? categories[0].id : 0;
   }
 
+  /** Import an OPML document into the server account (POST /v1/import). */
+  async importOpml(account: Account, opmlXml: string): Promise<void> {
+    const api: MinifluxApi = this.api(account);
+    await api.importOpml(opmlXml);
+  }
+
   async subscribe(account: Account, url: string, title?: string, groupId?: string): Promise<Feed> {
     const api: MinifluxApi = this.api(account);
     let categoryId: number;

@@ -42,6 +42,9 @@ class ReadYouSettingsStore {
     const markReadOnScroll: Promise<boolean> = this.readBool('markReadOnScroll', this.cache.markReadOnScroll);
     const keepArticleDays: Promise<number> = this.readInt('keepArticleDays', this.cache.keepArticleDays);
     const fetchBatchSize: Promise<number> = this.readInt('fetchBatchSize', this.cache.fetchBatchSize);
+    const avifProxyEnabled: Promise<boolean> = this.readBool('avifProxyEnabled', this.cache.avifProxyEnabled);
+    const notifyNewArticles: Promise<boolean> = this.readBool('notifyNewArticles', this.cache.notifyNewArticles);
+    const allowPrivateFeedHosts: Promise<boolean> = this.readBool('allowPrivateFeedHosts', this.cache.allowPrivateFeedHosts);
     const articleTitleFontSize: Promise<number> = this.readInt('articleTitleFontSize', this.cache.articleTitleFontSize);
     const articleSummaryFontSize: Promise<number> = this.readInt('articleSummaryFontSize', this.cache.articleSummaryFontSize);
     const articleMetaFontSize: Promise<number> = this.readInt('articleMetaFontSize', this.cache.articleMetaFontSize);
@@ -73,6 +76,9 @@ class ReadYouSettingsStore {
       markReadOnScroll: await markReadOnScroll,
       keepArticleDays: await keepArticleDays,
       fetchBatchSize: await fetchBatchSize,
+      avifProxyEnabled: await avifProxyEnabled,
+      notifyNewArticles: await notifyNewArticles,
+      allowPrivateFeedHosts: await allowPrivateFeedHosts,
       articleTitleFontSize: await articleTitleFontSize,
       articleSummaryFontSize: await articleSummaryFontSize,
       articleMetaFontSize: await articleMetaFontSize,
@@ -178,6 +184,9 @@ class ReadYouSettingsStore {
     AppStorage.setOrCreate<boolean>('markReadOnScroll', this.cache.markReadOnScroll);
     AppStorage.setOrCreate<number>('keepArticleDays', this.cache.keepArticleDays);
     AppStorage.setOrCreate<number>('fetchBatchSize', this.cache.fetchBatchSize);
+    AppStorage.setOrCreate<boolean>('avifProxyEnabled', this.cache.avifProxyEnabled);
+    AppStorage.setOrCreate<boolean>('notifyNewArticles', this.cache.notifyNewArticles);
+    AppStorage.setOrCreate<boolean>('allowPrivateFeedHosts', this.cache.allowPrivateFeedHosts);
     AppStorage.setOrCreate<string>('customFontName', this.cache.customFontName);
     } catch (error) {
       // No AppStorage in the extension process.
@@ -276,6 +285,24 @@ class ReadYouSettingsStore {
     this.cache.fetchBatchSize = value;
     AppStorage.setOrCreate<number>('fetchBatchSize', value);
     await this.write('fetchBatchSize', value);
+  }
+
+  async setAvifProxyEnabled(value: boolean): Promise<void> {
+    this.cache.avifProxyEnabled = value;
+    AppStorage.setOrCreate<boolean>('avifProxyEnabled', value);
+    await this.write('avifProxyEnabled', value);
+  }
+
+  async setNotifyNewArticles(value: boolean): Promise<void> {
+    this.cache.notifyNewArticles = value;
+    AppStorage.setOrCreate<boolean>('notifyNewArticles', value);
+    await this.write('notifyNewArticles', value);
+  }
+
+  async setAllowPrivateFeedHosts(value: boolean): Promise<void> {
+    this.cache.allowPrivateFeedHosts = value;
+    AppStorage.setOrCreate<boolean>('allowPrivateFeedHosts', value);
+    await this.write('allowPrivateFeedHosts', value);
   }
 
   async setCustomFontPath(value: string, name: string = ''): Promise<void> {

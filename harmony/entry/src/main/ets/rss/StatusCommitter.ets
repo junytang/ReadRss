@@ -14,4 +14,9 @@
 export interface StatusCommitter {
   markReadBatch(articleIds: string[], read: boolean, before?: number): Promise<string[]>;
   markStarredBatch(articleIds: string[], starred: boolean): Promise<string[]>;
+  /** Account-explicit variants: pending marks are partitioned by the account
+   *  id embedded in `${accountId}$...` so a flush can never route one
+   *  account's ids through another account's server connection. */
+  markReadBatchForAccount(accountId: string, articleIds: string[], read: boolean): Promise<string[]>;
+  markStarredBatchForAccount(accountId: string, articleIds: string[], starred: boolean): Promise<string[]>;
 }

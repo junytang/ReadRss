@@ -44,6 +44,7 @@ import {
   themeBackgroundColor, themeTextColor,
 } from '../common/UiKit';
 import { bumpTick } from '../common/AppTicks';
+import { t } from '../common/I18n';
 
 /** Root page: owns the Navigation container and the route table. */
 @Entry
@@ -52,7 +53,7 @@ struct Index {
   @State pathStack: NavPathStack = navStack;
   @StorageLink('darkMode') @Watch('onSystemBarThemeChange') darkMode: boolean = false;
   @StorageProp('themeIndex') @Watch('onSystemBarThemeChange') themeIndex: number = 0;
-  @StorageProp('navMainTitle') navMainTitle: string = '未读文章';
+  @StorageProp('navMainTitle') navMainTitle: string = '';
   @StorageProp('splitReaderActive') splitReaderActive: boolean = false;
   @StorageProp('splitPaneWidth') splitPaneWidth: number = 220;
   @StorageProp('firstRunTick') @Watch('onFirstRunTick') firstRunTick: number = 0;
@@ -179,7 +180,9 @@ struct Index {
   hdsTitleContent(): void {
     HeaderTitleRow({
       leadingIcon: $r('app.media.ic_feeds'),
-      headerTitle: this.navMainTitle,
+      leadingSymbol: false,
+      leadingLabel: t('nav_feeds'),
+      headerTitle: this.navMainTitle.length > 0 ? this.navMainTitle : t('list_title_unread'),
       padTop: 14,
       padBottom: 4,
       readerMode: this.splitReaderActive,
@@ -287,7 +290,7 @@ struct Index {
       // Standard navigation: the root article list draws its own frosted
       // title bar; destinations keep their custom headers.
       HdsNavigation(this.pathStack) {
-        ArticleListView({ feedId: '', feedTitle: '未读文章', isRoot: true })
+        ArticleListView({ feedId: '', feedTitle: '', isRoot: true })
       }
       .navDestination(this.pageMap)
       .mode(NavigationMode.Stack)

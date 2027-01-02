@@ -170,7 +170,7 @@ export default function subscribeTest(): void {
       expect(feed.title).assertEqual('自定义名');
       expect(feed.groupId).assertEqual(dbId('1', 'tech'));
       expect(feed.url).assertEqual('https://e.com/f');
-      const idx: number = findExec(store.execs, 'INSERT OR REPLACE INTO feed ');
+      const idx: number = findExec(store.execs, 'INSERT INTO feed ');
       expect(idx >= 0).assertTrue();
       expect(store.execArgs[idx][0]).assertEqual(dbId('1', '123'));
       expect(store.execArgs[idx][2]).assertEqual('自定义名');
@@ -203,7 +203,7 @@ export default function subscribeTest(): void {
       expect(feed.id).assertEqual(dbId('1', '456'));
       expect(feed.title).assertEqual('发现名');
       expect(feed.groupId).assertEqual(dbId('1', DEFAULT_GROUP_SUFFIX));
-      const idx: number = findExec(store.execs, 'INSERT OR REPLACE INTO feed ');
+      const idx: number = findExec(store.execs, 'INSERT INTO feed ');
       expect(idx >= 0).assertTrue();
       expect(store.execArgs[idx][4]).assertEqual(dbId('1', DEFAULT_GROUP_SUFFIX));
       mock.verify('subscriptionEdit', ['edit', 'feed/456', categoryStreamId(DEFAULT_GROUP_SUFFIX), '', '发现名']).once();
@@ -235,7 +235,7 @@ export default function subscribeTest(): void {
       expect(feed.id).assertEqual(dbId('1', '42'));
       expect(feed.title).assertEqual('自定义名');
       expect(feed.groupId).assertEqual(dbId('1', '5'));
-      const idx: number = findExec(store.execs, 'INSERT OR REPLACE INTO feed ');
+      const idx: number = findExec(store.execs, 'INSERT INTO feed ');
       expect(idx >= 0).assertTrue();
       expect(store.execArgs[idx][0]).assertEqual(dbId('1', '42'));
       expect(store.execArgs[idx][4]).assertEqual(dbId('1', '5'));
@@ -344,7 +344,7 @@ export default function subscribeTest(): void {
       expect(feed.groupId).assertEqual(dbId('1', 'g1'));
       expect(feed.unreadCount).assertEqual(1);
       expect(feed.url).assertEqual(url);
-      const feedIdx: number = findExec(store.execs, 'INSERT OR REPLACE INTO feed ');
+      const feedIdx: number = findExec(store.execs, 'INSERT INTO feed ');
       expect(feedIdx >= 0).assertTrue();
       expect(store.execArgs[feedIdx][2]).assertEqual('自定义名');
       expect(store.execArgs[feedIdx][4]).assertEqual(dbId('1', 'g1'));

@@ -1,4 +1,7 @@
 import { Article } from '../model/Models';
+import { ArticleImageConverter } from '../common/ArticleImageConverter';
+import { FormatDate } from '../common/DateFormatUtil';
+import { t } from '../common/I18n';
 import { DESC_LONG, DESC_NONE, DESC_SHORT } from '../common/Constants';
 import {
   uiFontSize, uiFont, themeReadTextColor, themeSecondaryColor, themeStarColor,
@@ -180,14 +183,22 @@ export struct ArticleRowView {
       date.getMonth() === now.getMonth() &&
       date.getDate() === now.getDate();
     if (sameDay) {
-      return `${date.getHours()}:${date.getMinutes().toString().padStart(2, '0')}`;
+      return FormatDate.formatDate(date, 'H:mm');
     }
-    return `${date.getMonth() + 1}月${date.getDate()}日`;
+    return t('date_month_day', date.getMonth() + 1, date.getDate());
   }
 
   private dateText(): string {
     return this.dateTextOverride.length > 0
       ? this.dateTextOverride : this.formatDate(this.publishedAtNow());
+  }
+
+  /** Spoken row summary: read/star state, title, feed and date. */
+  private accessibilityLabel(): string {
+    const state: string = this.isReadNow()
+      ? (this.isStarredNow() ? t('article_read_starred') : t('article_read'))
+      : (this.isStarredNow() ? t('article_unread_starred') : t('article_unread'));
+    return t('article_row_a11y', state, this.titleNow(), this.feedTitleNow(), this.dateText());
   }
 
   build() {
@@ -223,10 +234,15 @@ export struct ArticleRowView {
               .objectFit(ImageFit.Cover).margin({ left: 10 })
               .syncLoad(true)
           } else if (this.imageUrlNow().length > 0) {
-            Image(this.imageUrlNow())
+            // AVIF thumbnails are routed through the JPEG proxy (see
+            // ArticleImageConverter.thumbnailUrl); other formats stay direct.
+            Image(ArticleImageConverter.thumbnailUrl(this.imageUrlNow()))
               .width(64).height(64).borderRadius(6)
               .objectFit(ImageFit.Cover).margin({ left: 10 })
               .syncLoad(false)
+              // Decode at the 64vp display size instead of the full origin
+              // resolution: network thumbnails are often multi-megapixel.
+              .autoResize(true)
           }
         }
       }
@@ -274,6 +290,8 @@ export struct ArticleRowView {
       top: 14 * this.fontScale, bottom: 14 * this.fontScale,
     })
     .backgroundColor(this.surfaceColor())
+    .accessibilityGroup(true)
+    .accessibilityText(this.accessibilityLabel())
     .gesture(LongPressGesture().onAction(() => this.onLongPress()))
   }
 }

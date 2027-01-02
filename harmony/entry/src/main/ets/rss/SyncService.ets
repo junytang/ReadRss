@@ -9,6 +9,35 @@ export interface SyncResult {
    *  instead of newArticles: a fresh sync can import hundreds of already-read
    *  rows, which must not be announced as "new". */
   unreadArticles: number;
+  /** Per-feed counts of newly inserted unread articles (quiet feeds already
+   *  excluded). Used for per-feed notifications; absent for protocols that do
+   *  not report it (the summary notification covers those). */
+  newByFeed?: FeedNewCount[];
+}
+
+/** Newly inserted unread article count for one feed. */
+export interface FeedNewCount {
+  feedId: string;
+  feedTitle: string;
+  count: number;
+}
+
+/** Accumulate one feed's new-article count into the result (dedup by id). */
+export function addNewByFeed(result: SyncResult, feedId: string, feedTitle: string, count: number): void {
+  if (count <= 0 || feedId.length === 0) {
+    return;
+  }
+  if (result.newByFeed === undefined) {
+    result.newByFeed = [];
+  }
+  const list: FeedNewCount[] = result.newByFeed;
+  for (const entry of list) {
+    if (entry.feedId === feedId) {
+      entry.count += count;
+      return;
+    }
+  }
+  list.push({ feedId: feedId, feedTitle: feedTitle, count: count });
 }
 
 /** Pending notification for one feed, coalesced across all sync batches. */
@@ -72,6 +101,10 @@ export interface FeedSyncService {
    *  allows (GReader). Returns ids the server confirmed for retry purposes. */
   markStarredBatch(account: Account, articleIds: string[], starred: boolean): Promise<string[]>;
   deleteFeed(account: Account, feedId: string): Promise<void>;
+  /** Import an OPML document into the account's server-side subscriptions.
+   *  Implemented by GReader/FreshRSS (subscription/import) and Miniflux
+   *  (/v1/import); absent where the protocol offers no such API (Fever). */
+  importOpml?(account: Account, opmlXml: string): Promise<void>;
   /** Fetch full content on demand when a stored article has no body (read-only ids). */
   fetchContent?(account: Account, article: Article): Promise<string>;
   /** Batch body fetch for prefetching: returns article DB id -> body html.

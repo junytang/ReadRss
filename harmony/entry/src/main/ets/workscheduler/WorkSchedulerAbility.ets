@@ -3,6 +3,7 @@ import { workScheduler, WorkSchedulerExtensionAbility } from '@kit.BackgroundTas
 import { initBackgroundAppData } from '../common/BackgroundBootstrap';
 import { isAppForeground } from '../common/AppForeground';
 import { Logger } from '../common/Logger';
+import { initI18n } from '../common/I18n';
 import { rssRepository } from '../rss/RssRepository';
 import { accountRepository } from '../account/AccountRepository';
 import { database } from '../data/Database';
@@ -39,6 +40,9 @@ export default class WorkSchedulerAbility extends WorkSchedulerExtensionAbility 
   private probing: boolean = false;
 
   onWorkStart(workInfo: workScheduler.WorkInfo): void {
+    // This extension runs in its own process: localise notifications and
+    // repository messages independently from EntryAbility.
+    initI18n(this.context);
     resetBackgroundSyncStop();
     this.run(workInfo).catch((error: Error) => {
       Logger.error(`[BgSync] Background sync failed: ${error.message}`);
@@ -97,7 +101,8 @@ export default class WorkSchedulerAbility extends WorkSchedulerExtensionAbility 
       const activeUnread: number = await rssRepository.unreadCountWithPending();
       await setAppIconBadge(activeUnread);
       await NotificationHelper.notifyBackgroundSummary(
-        account !== undefined ? account.name : '', result.unreadArticles, result.failed
+        account !== undefined ? account.name : '', result.unreadArticles, result.failed,
+        result.newByFeed
       );
     } catch (error) {
       Logger.warn(`[BgSync] Background sync aborted/failed: ${(error as Error).message}`);

@@ -2,6 +2,7 @@ import { Feed, FeedGroup } from '../model/Models';
 import { rssRepository } from '../rss/RssRepository';
 
 import { ToastUtil } from '../common/ToastUtil';
+import { t } from '../common/I18n';
 import {
   uiFontSize, uiFont, dialogFailMessage, themePrimaryColor, themeSecondaryColor,
   themeSelectedBgColor, themeSurfaceColor, themeTextColor,
@@ -91,7 +92,7 @@ export struct GroupPickerView {
     }
     const name: string = this.newGroupName.trim();
     if (name.length === 0) {
-      ToastUtil.show(this.getUIContext(), '名称不能为空');
+      ToastUtil.show(this.getUIContext(), t('feed_name_required'));
       return;
     }
     this.creating = true;
@@ -102,7 +103,7 @@ export struct GroupPickerView {
       this.creatingGroup = false;
       this.newGroupName = '';
     } catch (error) {
-      ToastUtil.show(this.getUIContext(), dialogFailMessage('新建分组失败：', error as Error));
+      ToastUtil.show(this.getUIContext(), dialogFailMessage(t('group_create_failed_prefix'), error as Error));
     } finally {
       this.creating = false;
     }
@@ -118,7 +119,7 @@ export struct GroupPickerView {
         .fontSize(this.fs(16))
         .fontWeight(FontWeight.Medium)
         .fontColor(this.primaryColor())
-      Text('新建分类').fontFamily(this.appFont())
+      Text(t('group_new')).fontFamily(this.appFont())
         .fontSize(this.fs(15))
         .fontColor(this.primaryColor())
         .layoutWeight(1)
@@ -139,7 +140,7 @@ export struct GroupPickerView {
   @Builder
   newGroupInputRow(): void {
     Row({ space: 8 }) {
-      TextInput({ text: this.newGroupName, placeholder: '分组名称' })
+      TextInput({ text: this.newGroupName, placeholder: t('group_name_placeholder') })
         .layoutWeight(1)
         .height(40)
         .fontSize(this.fs(15))
@@ -156,7 +157,7 @@ export struct GroupPickerView {
         .onSubmit(() => {
           this.confirmNewGroup();
         })
-      Button('确定', { type: ButtonType.Normal })
+      Button(t('group_confirm'), { type: ButtonType.Normal })
         .fontFamily(this.appFont())
         .fontSize(this.fs(14))
         .fontColor(Color.White)

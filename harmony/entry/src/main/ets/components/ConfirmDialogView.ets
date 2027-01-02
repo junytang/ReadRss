@@ -2,6 +2,7 @@ import {
   uiFontSize, uiFont, themeSurfaceColor, themeTextColor, themeSecondaryColor,
 } from '../common/UiKit';
 import { DANGER_COLOR, SCRIM_COLOR } from '../common/ThemePalette';
+import { t } from '../common/I18n';
 
 /** Shared destructive-confirmation layer: scrim + standard card
  *  (82% card, borderRadius 16, 0.92 scale transition).
@@ -14,7 +15,7 @@ export struct ConfirmDialogView {
   // Card content.
   title: string = '';
   description: string = '';
-  confirmLabel: string = '确认';
+  confirmLabel: string = '';
   onCancel: () => void = () => {};
   onConfirm: () => void = () => {};
   // Scrim tap dismisses only the confirm layer (the host's scrim contract).
@@ -66,13 +67,13 @@ export struct ConfirmDialogView {
           .fontColor(this.secondaryColor())
           .margin({ top: 12 })
         Row() {
-          Text('取消').fontFamily(this.appFont())
+          Text(t('common_cancel')).fontFamily(this.appFont())
             .fontSize(this.fs(15))
             .fontColor(this.secondaryColor())
             .layoutWeight(1)
             .textAlign(TextAlign.Center)
             .onClick(() => { this.onCancel(); })
-          Text(this.confirmLabel).fontFamily(this.appFont())
+          Text(this.confirmLabel.length > 0 ? this.confirmLabel : t('common_confirm')).fontFamily(this.appFont())
             .fontSize(this.fs(15))
             .fontColor(DANGER_COLOR)
             .layoutWeight(1)

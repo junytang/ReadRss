@@ -21,7 +21,8 @@
 
 export interface ThemePalette {
   key: string;
-  name: string;
+  /** Resource key for the palette's display name (see common/I18n). */
+  nameKey: string;
   /** Vivid seed color used for the selector swatch. */
   seed: string;
   // Light mode roles.
@@ -49,7 +50,7 @@ export interface ThemePalette {
 export const THEME_PALETTES: ThemePalette[] = [
   // --- Neutral accent (no hue) leads the wheel. ---
   {
-    key: 'gray', name: '暖灰', seed: '#8C7A66',
+    key: 'gray', nameKey: 'theme_name_gray', seed: '#8C7A66',
     bgLight: '#F0EFED', surfaceLight: '#F9F8F6',
     textLight: '#2A2927', secondaryLight: '#6B6863', readTextLight: '#98948E',
     dividerLight: '#DFDCD8',
@@ -61,7 +62,7 @@ export const THEME_PALETTES: ThemePalette[] = [
   },
   // --- Warm accents, hue ascending (red → orange → gold). ---
   {
-    key: 'crimson', name: '绯红', seed: '#B04438',
+    key: 'crimson', nameKey: 'theme_name_crimson', seed: '#B04438',
     bgLight: '#F8ECE9', surfaceLight: '#FBF3F1',
     textLight: '#332220', secondaryLight: '#73605B', readTextLight: '#A38F8A',
     dividerLight: '#EBDAD5',
@@ -72,7 +73,7 @@ export const THEME_PALETTES: ThemePalette[] = [
     selectedBgDark: '#4A2C28', primaryDark: '#E28B7C', starDark: '#D3A45E',
   },
   {
-    key: 'coffee', name: '咖啡', seed: '#7A5230',
+    key: 'coffee', nameKey: 'theme_name_coffee', seed: '#7A5230',
     bgLight: '#EFE8DE', surfaceLight: '#F7F1E9',
     textLight: '#2E261E', secondaryLight: '#6A5C4C', readTextLight: '#98897A',
     dividerLight: '#E1D5C4',
@@ -85,7 +86,7 @@ export const THEME_PALETTES: ThemePalette[] = [
   {
     // Orange highlight on a warm yellow page: the background/surface pair is
     // tuned one step yellower than sepia so the two sit as neighbours.
-    key: 'orange', name: '橙黄', seed: '#E8862E',
+    key: 'orange', nameKey: 'theme_name_orange', seed: '#E8862E',
     bgLight: '#F6ECD0', surfaceLight: '#FBF3DC',
     textLight: '#3B3222', secondaryLight: '#7C6B4E', readTextLight: '#A8957A',
     dividerLight: '#E7D9B6',
@@ -97,7 +98,7 @@ export const THEME_PALETTES: ThemePalette[] = [
   },
   {
     // Deep gold accent on the classic cream page.
-    key: 'sepia', name: '米黄', seed: '#C9A227',
+    key: 'sepia', nameKey: 'theme_name_sepia', seed: '#C9A227',
     bgLight: '#F5EFE2', surfaceLight: '#FDF9F0',
     textLight: '#3A3125', secondaryLight: '#786B58', readTextLight: '#A2957E',
     dividerLight: '#E3D8C2',
@@ -108,7 +109,7 @@ export const THEME_PALETTES: ThemePalette[] = [
     selectedBgDark: '#4A3A26', primaryDark: '#D9A566', starDark: '#D9A566',
   },
   {
-    key: 'olive', name: '橄榄', seed: '#7A8434',
+    key: 'olive', nameKey: 'theme_name_olive', seed: '#7A8434',
     bgLight: '#F0EEDD', surfaceLight: '#F7F5E8',
     textLight: '#2A2B1C', secondaryLight: '#68684E', readTextLight: '#96967B',
     dividerLight: '#E2DFC6',
@@ -120,7 +121,7 @@ export const THEME_PALETTES: ThemePalette[] = [
   },
   // --- Green / teal / cyan accents, hue ascending. ---
   {
-    key: 'green', name: '淡绿', seed: '#4CAF7D',
+    key: 'green', nameKey: 'theme_name_green', seed: '#4CAF7D',
     bgLight: '#EEF3EC', surfaceLight: '#F8FAF7',
     textLight: '#243027', secondaryLight: '#5F7363', readTextLight: '#91A093',
     dividerLight: '#D8E3D8',
@@ -131,7 +132,7 @@ export const THEME_PALETTES: ThemePalette[] = [
     selectedBgDark: '#2F4A37', primaryDark: '#81C995', starDark: '#C9A45B',
   },
   {
-    key: 'mint', name: '薄荷', seed: '#2F8563',
+    key: 'mint', nameKey: 'theme_name_mint', seed: '#2F8563',
     bgLight: '#E7F2EA', surfaceLight: '#F0F8F2',
     textLight: '#203026', secondaryLight: '#54705C', readTextLight: '#8BA695',
     dividerLight: '#D5E5D9',
@@ -142,7 +143,7 @@ export const THEME_PALETTES: ThemePalette[] = [
     selectedBgDark: '#264A38', primaryDark: '#7CC9A4', starDark: '#D3A45E',
   },
   {
-    key: 'teal', name: '松石', seed: '#1E8A82',
+    key: 'teal', nameKey: 'theme_name_teal', seed: '#1E8A82',
     bgLight: '#EAF3F1', surfaceLight: '#F5F9F8',
     textLight: '#1E2C2A', secondaryLight: '#556B67', readTextLight: '#8CA19D',
     dividerLight: '#D7E6E2',
@@ -153,7 +154,7 @@ export const THEME_PALETTES: ThemePalette[] = [
     selectedBgDark: '#254A45', primaryDark: '#6FD0C6', starDark: '#D3A45E',
   },
   {
-    key: 'ice', name: '冰青', seed: '#237B8A',
+    key: 'ice', nameKey: 'theme_name_ice', seed: '#237B8A',
     bgLight: '#EFF5F6', surfaceLight: '#F7FAFB',
     textLight: '#1C2A2E', secondaryLight: '#54666C', readTextLight: '#8FA0A5',
     dividerLight: '#DCE7E9',
@@ -165,7 +166,7 @@ export const THEME_PALETTES: ThemePalette[] = [
   },
   // --- Blue / indigo accents. ---
   {
-    key: 'slate', name: '钢青', seed: '#3E6478',
+    key: 'slate', nameKey: 'theme_name_slate', seed: '#3E6478',
     bgLight: '#ECF0F2', surfaceLight: '#F4F6F8',
     textLight: '#202A30', secondaryLight: '#57646D', readTextLight: '#8B98A1',
     dividerLight: '#D9E0E4',
@@ -177,7 +178,7 @@ export const THEME_PALETTES: ThemePalette[] = [
   },
   {
     // Default accent: the pre-theme brand blue, kept byte-for-byte.
-    key: 'blue', name: '蓝色', seed: '#2663D6',
+    key: 'blue', nameKey: 'theme_name_blue', seed: '#2663D6',
     bgLight: '#F7F8FA', surfaceLight: '#FFFFFF',
     textLight: '#1A1C1E', secondaryLight: '#5E636A', readTextLight: '#9AA0A6',
     dividerLight: '#ECEFF2',
@@ -188,7 +189,7 @@ export const THEME_PALETTES: ThemePalette[] = [
     selectedBgDark: '#3A4657', primaryDark: '#8AB4F8', starDark: '#F9A825',
   },
   {
-    key: 'indigo', name: '靛蓝', seed: '#4A55B0',
+    key: 'indigo', nameKey: 'theme_name_indigo', seed: '#4A55B0',
     bgLight: '#EDEFF9', surfaceLight: '#F6F7FC',
     textLight: '#1F2233', secondaryLight: '#585E7C', readTextLight: '#8C91A8',
     dividerLight: '#DBDFEE',
@@ -200,7 +201,7 @@ export const THEME_PALETTES: ThemePalette[] = [
   },
   // --- Purple / magenta / pink accents close the hue wheel. ---
   {
-    key: 'lilac', name: '藕紫', seed: '#7B5EA7',
+    key: 'lilac', nameKey: 'theme_name_lilac', seed: '#7B5EA7',
     bgLight: '#F1EDF6', surfaceLight: '#F8F5FB',
     textLight: '#2A2436', secondaryLight: '#655C77', readTextLight: '#958CA8',
     dividerLight: '#E2DAEC',
@@ -211,7 +212,7 @@ export const THEME_PALETTES: ThemePalette[] = [
     selectedBgDark: '#3F3352', primaryDark: '#BBA0DE', starDark: '#D3A45E',
   },
   {
-    key: 'magenta', name: '品红', seed: '#B03E7E',
+    key: 'magenta', nameKey: 'theme_name_magenta', seed: '#B03E7E',
     bgLight: '#F8EDF3', surfaceLight: '#FCF5F9',
     textLight: '#33212D', secondaryLight: '#755E6C', readTextLight: '#A38C99',
     dividerLight: '#EBDAE4',
@@ -222,7 +223,7 @@ export const THEME_PALETTES: ThemePalette[] = [
     selectedBgDark: '#4A2B3D', primaryDark: '#E48FBE', starDark: '#D3A45E',
   },
   {
-    key: 'sakura', name: '樱粉', seed: '#C24D62',
+    key: 'sakura', nameKey: 'theme_name_sakura', seed: '#C24D62',
     bgLight: '#F8EEEE', surfaceLight: '#FCF6F6',
     textLight: '#33242A', secondaryLight: '#715F66', readTextLight: '#A18D93',
     dividerLight: '#EBDBDD',

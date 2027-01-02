@@ -7,6 +7,7 @@ import {
 } from '../common/UiKit';
 import { goBack, openFontPicker } from '../common/NavigationService';
 import { settingsStore } from '../data/SettingsStore';
+import { t } from '../common/I18n';
 import { Article } from '../model/Models';
 import { ArticleRowView } from './ArticleRowView';
 import {
@@ -66,13 +67,13 @@ export struct ArticleListStyleView {
   }
 
   private fontLabel(): string {
-    if (this.fontKey === 'serif') return '衬线字体';
-    if (this.fontKey === 'monospace') return '等宽字体';
+    if (this.fontKey === 'serif') return t('font_serif');
+    if (this.fontKey === 'monospace') return t('font_monospace');
     if (this.fontKey === 'custom') {
       const name: string = settingsStore.get().customFontName;
-      return name.length > 0 ? name : '自定义字体';
+      return name.length > 0 ? name : t('font_custom');
     }
-    return '系统默认';
+    return t('font_system_default');
   }
 
   /** Fixed preview: reuses the exact same row component as the real list, so
@@ -81,10 +82,10 @@ export struct ArticleListStyleView {
   previewRow(): void {
     ArticleRowView({
       article: {
-        id: 'preview', feedId: 'preview', feedTitle: '示例订阅源',
-        title: '这是一篇文章的标题，用来预览标题字号的实际效果',
+        id: 'preview', feedId: 'preview', feedTitle: t('list_preview_feed'),
+        title: t('list_preview_title'),
         author: '', link: '',
-        summary: '这是摘要文字，用来预览摘要字号。RSS 文章通常会有一段简要介绍，这里作为占位内容展示实际效果。',
+        summary: t('list_preview_summary'),
         content: '', fullContent: '', imageUrl: 'preview',
         publishedAt: 0, isRead: false, isStarred: false,
       } as Article,
@@ -118,19 +119,19 @@ export struct ArticleListStyleView {
   }
 
   private swipeLabel(action: number): string {
-    if (action === SWIPE_TOGGLE_READ) return '标已读/未读';
-    if (action === SWIPE_TOGGLE_STARRED) return '收藏/取消收藏';
-    return '无';
+    if (action === SWIPE_TOGGLE_READ) return t('list_swipe_toggle_read_label');
+    if (action === SWIPE_TOGGLE_STARRED) return t('list_swipe_toggle_star_label');
+    return t('list_swipe_none_label');
   }
 
   private descLabel(): string {
-    if (this.descLength === DESC_NONE) return '不显示';
-    if (this.descLength === DESC_LONG) return '长（3 行）';
-    return '短（2 行）';
+    if (this.descLength === DESC_NONE) return t('list_desc_hidden');
+    if (this.descLength === DESC_LONG) return t('list_desc_long');
+    return t('list_desc_short');
   }
 
   private sortLabel(): string {
-    return this.sortEarliest ? '最早在前' : '最新在前';
+    return this.sortEarliest ? t('list_sort_earliest_first') : t('list_sort_newest_first');
   }
 
   /** Surface used for the option buttons (a subtle raised chip). */
@@ -165,7 +166,7 @@ export struct ArticleListStyleView {
   navTitleContent(): void {
     HeaderTitleRow({
       leadingIcon: $r('app.media.ic_back'),
-      headerTitle: '文章列表',
+      headerTitle: t('list_style_title'),
       padTop: 14,
       padBottom: 4,
       showActions: false,
@@ -192,7 +193,7 @@ export struct ArticleListStyleView {
 
         // Fixed preview: stays visible and live-updates while settings scroll below.
         Column() {
-          Text('预览').fontSize(this.fs(14)).fontFamily(this.appFont()).fontColor(this.secondaryColor())
+          Text(t('common_preview')).fontSize(this.fs(14)).fontFamily(this.appFont()).fontColor(this.secondaryColor())
             .width('100%').textAlign(TextAlign.Start)
             .padding({ left: 16, bottom: 8})
             .margin({ top: 16 })
@@ -205,7 +206,7 @@ export struct ArticleListStyleView {
 
         Scroll() {
           Column() {
-            Text('字号与字体').fontSize(this.fs(14)).fontFamily(this.appFont()).fontColor(this.secondaryColor())
+            Text(t('list_style_fonts_section')).fontSize(this.fs(14)).fontFamily(this.appFont()).fontColor(this.secondaryColor())
               .width('100%').textAlign(TextAlign.Start)
               .padding({ left: 16, bottom: 8 })
               .margin({ top: 24 })
@@ -214,7 +215,7 @@ export struct ArticleListStyleView {
             Column() {
               // Label + slider + value all on one row.
               Row() {
-                Text('标题字号').fontSize(this.fs(15)).fontFamily(this.appFont()).fontColor(this.textColor()).width(96 * this.fontScale).maxLines(1)
+                Text(t('list_style_title_size')).fontSize(this.fs(15)).fontFamily(this.appFont()).fontColor(this.textColor()).width(96 * this.fontScale).maxLines(1)
                 Slider({ value: this.titleSize, min: 12, max: 26, step: 1, style: SliderStyle.OutSet })
                   .selectedColor(this.controlColor()).blockColor(this.controlColor())
                   .layoutWeight(1)
@@ -232,7 +233,7 @@ export struct ArticleListStyleView {
               this.divider()
 
               Row() {
-                Text('摘要字号').fontSize(this.fs(15)).fontFamily(this.appFont()).fontColor(this.textColor()).width(96 * this.fontScale).maxLines(1)
+                Text(t('list_style_summary_size')).fontSize(this.fs(15)).fontFamily(this.appFont()).fontColor(this.textColor()).width(96 * this.fontScale).maxLines(1)
                 Slider({ value: this.summarySize, min: 11, max: 24, step: 1, style: SliderStyle.OutSet })
                   .selectedColor(this.controlColor()).blockColor(this.controlColor())
                   .layoutWeight(1)
@@ -250,7 +251,7 @@ export struct ArticleListStyleView {
               this.divider()
 
               Row() {
-                Text('订阅源与时间').fontSize(this.fs(15)).fontFamily(this.appFont()).fontColor(this.textColor())
+                Text(t('list_style_meta_size')).fontSize(this.fs(15)).fontFamily(this.appFont()).fontColor(this.textColor())
                   .width(96 * this.fontScale).maxLines(1)
                 Slider({ value: this.metaSize, min: 10, max: 20, step: 1, style: SliderStyle.OutSet })
                   .selectedColor(this.controlColor()).blockColor(this.controlColor())
@@ -270,7 +271,7 @@ export struct ArticleListStyleView {
 
               Row() {
                 Column() {
-                  Text('字体').fontSize(this.fs(15)).fontFamily(this.appFont()).fontColor(this.textColor())
+                  Text(t('font_title')).fontSize(this.fs(15)).fontFamily(this.appFont()).fontColor(this.textColor())
                   Text(this.fontLabel()).fontSize(this.fs(13)).fontFamily(this.appFont()).fontColor(this.secondaryColor()).margin({ top: 3 })
                 }
                 .layoutWeight(1)
@@ -286,7 +287,7 @@ export struct ArticleListStyleView {
             .backgroundColor(this.surfaceColor())
             .borderRadius(10)
 
-            Text('排序与显示').fontSize(this.fs(14)).fontFamily(this.appFont()).fontColor(this.secondaryColor())
+            Text(t('list_style_sort_section')).fontSize(this.fs(14)).fontFamily(this.appFont()).fontColor(this.secondaryColor())
               .width('100%').textAlign(TextAlign.Start)
               .padding({ left: 16, bottom: 8 })
               .margin({ top: 24 })
@@ -294,7 +295,7 @@ export struct ArticleListStyleView {
             Column() {
               // Display toggles.
               Row() {
-                Text('显示订阅源图标').fontSize(this.fs(15)).fontFamily(this.appFont()).fontColor(this.textColor()).layoutWeight(1)
+                Text(t('list_style_show_feed_icon')).fontSize(this.fs(15)).fontFamily(this.appFont()).fontColor(this.textColor()).layoutWeight(1)
                 Toggle({ isOn: this.showFeedIcon, type: ToggleType.Switch })
                   .selectedColor(this.controlColor()).switchPointColor('#FFFFFF')
                   .onChange((value: boolean) => {
@@ -308,7 +309,7 @@ export struct ArticleListStyleView {
               this.divider()
 
               Row() {
-                Text('显示订阅源名称').fontSize(this.fs(15)).fontFamily(this.appFont()).fontColor(this.textColor()).layoutWeight(1)
+                Text(t('list_style_show_feed_name')).fontSize(this.fs(15)).fontFamily(this.appFont()).fontColor(this.textColor()).layoutWeight(1)
                 Toggle({ isOn: this.showFeedName, type: ToggleType.Switch })
                   .selectedColor(this.controlColor()).switchPointColor('#FFFFFF')
                   .onChange((value: boolean) => {
@@ -322,7 +323,7 @@ export struct ArticleListStyleView {
               this.divider()
 
               Row() {
-                Text('显示文章图片').fontSize(this.fs(15)).fontFamily(this.appFont()).fontColor(this.textColor()).layoutWeight(1)
+                Text(t('list_style_show_image')).fontSize(this.fs(15)).fontFamily(this.appFont()).fontColor(this.textColor()).layoutWeight(1)
                 Toggle({ isOn: this.showArticleImage, type: ToggleType.Switch })
                   .selectedColor(this.controlColor()).switchPointColor('#FFFFFF')
                   .onChange((value: boolean) => {
@@ -338,14 +339,15 @@ export struct ArticleListStyleView {
               // Summary length — options inlined so @State drives the selected chip.
               Row() {
                 Column() {
-                  Text('摘要长度').fontSize(this.fs(15)).fontFamily(this.appFont()).fontColor(this.textColor())
+                  Text(t('list_style_summary_length')).fontSize(this.fs(15)).fontFamily(this.appFont()).fontColor(this.textColor())
                   Text(this.descLabel()).fontSize(this.fs(13)).fontFamily(this.appFont()).fontColor(this.secondaryColor()).margin({ top: 3 })
                 }
                 .layoutWeight(1)
                 .alignItems(HorizontalAlign.Start)
                 Row() {
                   ForEach([DESC_NONE, DESC_SHORT, DESC_LONG], (value: number, idx: number) => {
-                    Text(value === DESC_NONE ? '无' : (value === DESC_SHORT ? '短' : '长'))
+                    Text(value === DESC_NONE ? t('list_desc_none')
+                        : (value === DESC_SHORT ? t('list_desc_short_chip') : t('list_desc_long_chip')))
                       .fontSize(this.fs(15))
                       .fontFamily(this.appFont())
                       .fontColor(this.chipText(this.descLength === value))
@@ -369,14 +371,14 @@ export struct ArticleListStyleView {
               // Unread sort — moved to right after summary length.
               Row() {
                 Column() {
-                  Text('未读排序').fontSize(this.fs(15)).fontFamily(this.appFont()).fontColor(this.textColor())
+                  Text(t('list_style_unread_sort')).fontSize(this.fs(15)).fontFamily(this.appFont()).fontColor(this.textColor())
                   Text(this.sortLabel()).fontSize(this.fs(13)).fontFamily(this.appFont()).fontColor(this.secondaryColor()).margin({ top: 3 })
                 }
                 .layoutWeight(1)
                 .alignItems(HorizontalAlign.Start)
                 Row() {
                   ForEach([false, true], (earliest: boolean, idx: number) => {
-                    Text(earliest ? '最早' : '最新')
+                    Text(earliest ? t('list_sort_earliest_chip') : t('list_sort_newest_chip'))
                       .fontSize(this.fs(15))
                       .fontFamily(this.appFont())
                       .fontColor(this.chipText(this.sortEarliest === earliest))
@@ -399,7 +401,7 @@ export struct ArticleListStyleView {
             .backgroundColor(this.surfaceColor())
             .borderRadius(10)
 
-            Text('滑动动作').fontSize(this.fs(14)).fontFamily(this.appFont()).fontColor(this.secondaryColor())
+            Text(t('list_style_swipe_section')).fontSize(this.fs(14)).fontFamily(this.appFont()).fontColor(this.secondaryColor())
               .width('100%').textAlign(TextAlign.Start)
               .padding({ left: 16, bottom: 8 })
               .margin({ top: 24 })
@@ -407,7 +409,7 @@ export struct ArticleListStyleView {
             Column() {
               Row() {
                 Column() {
-                  Text('向右滑').fontSize(this.fs(15)).fontFamily(this.appFont()).fontColor(this.textColor())
+                  Text(t('list_style_swipe_right')).fontSize(this.fs(15)).fontFamily(this.appFont()).fontColor(this.textColor())
                   Text(this.swipeLabel(this.swipeStart)).fontSize(this.fs(13)).fontFamily(this.appFont()).fontColor(this.secondaryColor()).margin({ top: 3 })
                 }
                 .layoutWeight(1)
@@ -439,7 +441,7 @@ export struct ArticleListStyleView {
 
               Row() {
                 Column() {
-                  Text('向左滑').fontSize(this.fs(15)).fontFamily(this.appFont()).fontColor(this.textColor())
+                  Text(t('list_style_swipe_left')).fontSize(this.fs(15)).fontFamily(this.appFont()).fontColor(this.textColor())
                   Text(this.swipeLabel(this.swipeEnd)).fontSize(this.fs(13)).fontFamily(this.appFont()).fontColor(this.secondaryColor()).margin({ top: 3 })
                 }
                 .layoutWeight(1)

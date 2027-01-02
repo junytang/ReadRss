@@ -1,3 +1,4 @@
+import { t } from '../common/I18n';
 import {
   Account,
   AccountType,
@@ -21,12 +22,14 @@ import {
 import { forEachLimited, SYNC_CONCURRENCY, UI_WINDOW_SIZE, chunk } from './SyncRuntime';
 import {
   ApiParams,
+  GReaderOAuthOptions,
   GReaderSubscription,
   GoogleReaderApi,
   ItemIdsDto,
   ItemsContentsResult,
   QuickAddDto,
 } from './GoogleReaderApi';
+import { INOREADER_BASE_URL } from './InoreaderOAuth';
 import { XmlParser } from './XmlParser';
 import { FeedSyncService, FeedNotify, SyncResult, addFeedNotify , unreadNotifyCount } from './SyncService';
 import { Logger } from '../common/Logger';
@@ -122,10 +125,35 @@ export class GoogleReaderSyncService implements FeedSyncService {
   readonly canMoveSubscription: boolean = true;
   readonly canDeleteSubscription: boolean = true;
   readonly canUpdateSubscription: boolean = true;
+  private lastCredentialError: string = '';
 
   private api(account: Account): GoogleReaderApi {
     const credentials = accountRepository.credentials(account);
+    if (account.type === AccountType.INOREADER) {
+      // Inoreader is GReader-protocol compatible but authenticates with OAuth
+      // 2.0 Bearer tokens; the refresh token lives in the credential vault.
+      const oauth: GReaderOAuthOptions = {
+        clientId: credentials.oauthClientId ?? '',
+        clientSecret: credentials.oauthClientSecret ?? '',
+        refreshToken: credentials.oauthRefreshToken ?? '',
+        onRefreshToken: (token: string): void => {
+          accountRepository.updateOAuthRefreshToken(account, token)
+            .catch((error: Error): void => {
+              Logger.warn(`Inoreader refresh token persist failed: ${error.message}`);
+            });
+        },
+      };
+      return new GoogleReaderApi(
+        INOREADER_BASE_URL, credentials.username, '', oauth
+      );
+    }
     return new GoogleReaderApi(credentials.serverUrl, credentials.username, credentials.password);
+  }
+
+  /** Last credential-check failure, surfaced by the account editor instead of
+   *  guessing "wrong password" for every error. */
+  lastError(): string {
+    return this.lastCredentialError;
   }
 
   async validCredentials(account: Account): Promise<boolean> {
@@ -133,18 +161,40 @@ export class GoogleReaderSyncService implements FeedSyncService {
     // Do not overwrite the user-entered display name with the remote username:
     // the header should show the chosen name, falling back to username only
     // when no name was provided.
-    return await api.validCredentials();
+    const valid: boolean = await api.validCredentials();
+    this.lastCredentialError = valid ? '' : api.lastError();
+    return valid;
+  }
+
+  /** Bulk mark-all-as-read cutoff in the server's expected unit.
+   *  Google Reader `ts` is in microseconds per the FreshRSS implementation
+   *  (entry ids are seconds + 6-digit microseconds, compared as id <= ts);
+   *  passing seconds made day-limited "mark all read" mark nothing server-side.
+   *  Google Reader keeps the existing seconds conversion for compatibility. */
+  private bulkCutoff(account: Account, before?: number): number | undefined {
+    if (before === undefined) {
+      return undefined;
+    }
+    return account.type === AccountType.FRESH_RSS
+      ? Math.floor(before * 1000)
+      : Math.floor(before / 1000);
   }
 
   clearAuthorization(): void {
     // Each sync creates a fresh API instance in this port.
   }
 
+  /** Import an OPML document into the server account (FreshRSS / GReader). */
+  async importOpml(account: Account, opmlXml: string): Promise<void> {
+    const api: GoogleReaderApi = this.api(account);
+    await api.importOpml(opmlXml);
+  }
+
   async subscribe(account: Account, rawUrl: string, title?: string, groupId?: string): Promise<Feed> {
     const api: GoogleReaderApi = this.api(account);
     const added: QuickAddDto = await api.quickAdd(rawUrl);
     if (!added.streamId) {
-      throw new Error('无法订阅该地址');
+      throw new Error(t('feed_unable_to_subscribe'));
     }
     const id: string = feedIdFromStreamId(added.streamId);
     const discoveredTitle: string = added.streamName && added.streamName.trim().length > 0
@@ -280,7 +330,8 @@ export class GoogleReaderSyncService implements FeedSyncService {
 
   async sync(account: Account): Promise<SyncResult> {
     const result: SyncResult = { succeeded: 0, failed: 0, newArticles: 0, unreadArticles: 0 };
-    if (account.type !== AccountType.GOOGLE_READER && account.type !== AccountType.FRESH_RSS) {
+    if (account.type !== AccountType.GOOGLE_READER && account.type !== AccountType.FRESH_RSS
+      && account.type !== AccountType.INOREADER) {
       throw new Error('account type is invalid');
     }
     const api: GoogleReaderApi = this.api(account);
@@ -385,7 +436,7 @@ export class GoogleReaderSyncService implements FeedSyncService {
           : undefined;
         const groupName: string = category
           ? String(category.label)
-          : '默认';
+          : t('feed_default_group');
         const groupId: string = category && category.id
           ? dbId(account.id, categoryIdFromStreamId(category.id))
           : defaultGroupId;
@@ -618,7 +669,7 @@ export class GoogleReaderSyncService implements FeedSyncService {
     const streamId: string = feedId.length > 0
       ? feedStreamId(remoteId(feedId))
       : groupId.length > 0 ? categoryStreamId(remoteId(groupId)) : READING_LIST_STREAM;
-    const since: number | undefined = before !== undefined ? Math.floor(before / 1000) : undefined;
+    const since: number | undefined = this.bulkCutoff(account, before);
     await this.api(account).markAllAsRead(streamId, since);
     if (feedId.length > 0) {
       await database.setStatesByFeed(account.id, feedId, true, before);
@@ -632,7 +683,7 @@ export class GoogleReaderSyncService implements FeedSyncService {
   async markReadGroup(account: Account, groupId: string, read: boolean, before?: number): Promise<void> {
     const api: GoogleReaderApi = this.api(account);
     try {
-      await api.markAllAsRead(categoryStreamId(remoteId(groupId)), before);
+      await api.markAllAsRead(categoryStreamId(remoteId(groupId)), this.bulkCutoff(account, before));
     } catch (error) {
       Logger.error(`GReader markGroup failed: ${(error as Error).message}`);
     }
@@ -642,7 +693,7 @@ export class GoogleReaderSyncService implements FeedSyncService {
     await database.setStatesByFeed(account.id, feedId, read);
     const api: GoogleReaderApi = this.api(account);
     try {
-      await api.markAllAsRead(feedStreamId(remoteId(feedId)), before);
+      await api.markAllAsRead(feedStreamId(remoteId(feedId)), this.bulkCutoff(account, before));
     } catch (error) {
       Logger.error(`GReader markFeed failed: ${(error as Error).message}`);
     }

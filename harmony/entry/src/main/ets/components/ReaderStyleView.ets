@@ -15,6 +15,7 @@ import { WebViewStyle } from '../rss/WebViewStyle';
 import { WebViewHtml } from '../rss/WebViewHtml';
 import { ReaderWebSupport } from '../common/ReaderWebSupport';
 import { Logger } from '../common/Logger';
+import { t } from '../common/I18n';
 import {
   READ_ALIGN_VALUES, readerAlignLabel, READER_LETTER_SPACING_DEFAULT,
 } from '../common/Constants';
@@ -97,13 +98,20 @@ export struct ReaderStyleView {
   }
 
   private fontLabel(): string {
-    if (this.fontKey === 'serif') return '衬线字体';
-    if (this.fontKey === 'monospace') return '等宽字体';
+    if (this.fontKey === 'serif') return t('font_serif');
+    if (this.fontKey === 'monospace') return t('font_monospace');
     if (this.fontKey === 'custom') {
       const name: string = settingsStore.get().customFontName;
-      return name.length > 0 ? name : '自定义字体';
+      return name.length > 0 ? name : t('font_custom');
     }
-    return '系统默认';
+    return t('font_system_default');
+  }
+
+  private alignShortLabel(index: number): string {
+    if (index === 3) return t('align_short_justify');
+    if (index === 0) return t('align_short_left');
+    if (index === 1) return t('align_short_right');
+    return t('align_short_center');
   }
 
   private surfaceColor(): string {
@@ -179,7 +187,7 @@ export struct ReaderStyleView {
   navTitleContent(): void {
     HeaderTitleRow({
       leadingIcon: $r('app.media.ic_back'),
-      headerTitle: '全文阅读',
+      headerTitle: t('reader_style_title'),
       padTop: 14,
       padBottom: 4,
       showActions: false,
@@ -206,14 +214,17 @@ export struct ReaderStyleView {
 
         // Fixed preview: stays visible and live-updates while settings scroll below.
         Column() {
-          Text('预览').fontSize(this.fs(14)).fontFamily(this.appFont()).fontColor(this.secondaryColor())
+          Text(t('common_preview')).fontSize(this.fs(14)).fontFamily(this.appFont()).fontColor(this.secondaryColor())
             .width('100%').textAlign(TextAlign.Start)
             .padding({ left: 16, bottom: 8 })
             .margin({ top: 16 })
           Web({ src: '', controller: this.previewController })
             .javaScriptAccess(true)
-            .domStorageAccess(true)
-            .fileAccess(true)
+            // Preview HTML is our own static sample (sanitised by HtmlBuilder),
+            // so it needs neither DOM storage nor local-file access.
+            .domStorageAccess(false)
+            .fileAccess(false)
+            .mixedMode(MixedMode.None)
             .width('100%')
             .height(200)
             .backgroundColor(themeSurfaceColor(this.themeIndex, this.darkMode))
@@ -256,14 +267,14 @@ export struct ReaderStyleView {
 
         Scroll() {
           Column() {
-            Text('排版').fontSize(this.fs(14)).fontFamily(this.appFont()).fontColor(this.secondaryColor())
+            Text(t('reader_style_typography')).fontSize(this.fs(14)).fontFamily(this.appFont()).fontColor(this.secondaryColor())
               .width('100%').textAlign(TextAlign.Start)
               .padding({ left: 16, bottom: 8 })
               .margin({ top: 24 })
 
             Column() {
               Row() {
-                Text('正文字号').fontSize(this.fs(15)).fontFamily(this.appFont()).fontColor(this.textColor()).width(72)
+                Text(t('reader_style_body_size')).fontSize(this.fs(15)).fontFamily(this.appFont()).fontColor(this.textColor()).width(72)
                 Slider({ value: this.bodySize, min: 12, max: 30, step: 1, style: SliderStyle.OutSet })
                   .selectedColor(this.controlColor()).blockColor(this.controlColor())
                   .layoutWeight(1)
@@ -282,7 +293,7 @@ export struct ReaderStyleView {
               this.divider()
 
               Row() {
-                Text('页边距').fontSize(this.fs(15)).fontFamily(this.appFont()).fontColor(this.textColor()).width(72)
+                Text(t('reader_style_page_margin')).fontSize(this.fs(15)).fontFamily(this.appFont()).fontColor(this.textColor()).width(72)
                 Slider({ value: this.pageMargin, min: 0, max: 40, step: 1, style: SliderStyle.OutSet })
                   .selectedColor(this.controlColor()).blockColor(this.controlColor())
                   .layoutWeight(1)
@@ -301,7 +312,7 @@ export struct ReaderStyleView {
               this.divider()
 
               Row() {
-                Text('行距').fontSize(this.fs(15)).fontFamily(this.appFont()).fontColor(this.textColor()).width(72)
+                Text(t('reader_style_line_spacing')).fontSize(this.fs(15)).fontFamily(this.appFont()).fontColor(this.textColor()).width(72)
                 Slider({ value: this.lineSpacing, min: 1.0, max: 2.5, step: 0.05, style: SliderStyle.OutSet })
                   .selectedColor(this.controlColor()).blockColor(this.controlColor())
                   .layoutWeight(1)
@@ -320,7 +331,7 @@ export struct ReaderStyleView {
               this.divider()
 
               Row() {
-                Text('字符间距').fontSize(this.fs(15)).fontFamily(this.appFont()).fontColor(this.textColor()).width(72)
+                Text(t('reader_style_letter_spacing')).fontSize(this.fs(15)).fontFamily(this.appFont()).fontColor(this.textColor()).width(72)
                 Slider({ value: this.letterSpacing, min: 0, max: 3, step: 0.1, style: SliderStyle.OutSet })
                   .selectedColor(this.controlColor()).blockColor(this.controlColor())
                   .layoutWeight(1)
@@ -340,7 +351,7 @@ export struct ReaderStyleView {
 
               Row() {
                 Column() {
-                  Text('对齐').fontSize(this.fs(15)).fontFamily(this.appFont()).fontColor(this.textColor())
+                  Text(t('reader_style_align')).fontSize(this.fs(15)).fontFamily(this.appFont()).fontColor(this.textColor())
                   Text(readerAlignLabel(this.textAlign)).fontSize(this.fs(13)).fontFamily(this.appFont())
                     .fontColor(this.secondaryColor()).margin({ top: 3 })
                 }
@@ -348,7 +359,7 @@ export struct ReaderStyleView {
                 .alignItems(HorizontalAlign.Start)
                 Row() {
                   ForEach(READ_ALIGN_VALUES, (value: number, idx: number) => {
-                    Text(idx === 3 ? '两端' : (idx === 0 ? '左' : (idx === 1 ? '右' : '中')))
+                    Text(this.alignShortLabel(idx))
                       .fontSize(this.fs(15))
                       .fontFamily(this.appFont())
                       .fontColor(this.chipText(this.textAlign === value))
@@ -373,7 +384,7 @@ export struct ReaderStyleView {
 
               Row() {
                 Column() {
-                  Text('字体').fontSize(this.fs(15)).fontFamily(this.appFont()).fontColor(this.textColor())
+                  Text(t('font_title')).fontSize(this.fs(15)).fontFamily(this.appFont()).fontColor(this.textColor())
                   Text(this.fontLabel()).fontSize(this.fs(13)).fontFamily(this.appFont()).fontColor(this.secondaryColor()).margin({ top: 3 })
                 }
                 .layoutWeight(1)

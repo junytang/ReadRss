@@ -19,6 +19,8 @@ export function accountTypeIcon(type: AccountType): Resource {
       return $r('app.media.ic_account_freshrss');
     case AccountType.GOOGLE_READER:
       return $r('app.media.ic_account_greader');
+    case AccountType.INOREADER:
+      return $r('app.media.ic_account_inoreader');
     default:
       return $r('app.media.ic_account_greader');
   }

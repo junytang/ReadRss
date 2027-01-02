@@ -273,6 +273,49 @@ export class MinifluxApi {
     }
   }
 
+  /** Import subscriptions from an OPML document (POST /v1/import, raw XML). */
+  async importOpml(opmlXml: string): Promise<void> {
+    const url: string = `${this.baseUrl}/v1/import`;
+    let header: MinifluxHeaders;
+    if (this.token.length > 0) {
+      header = {
+        'User-Agent': USER_AGENT, 'Content-Type': 'application/xml', 'X-Auth-Token': this.token,
+      };
+    } else {
+      header = {
+        'User-Agent': USER_AGENT, 'Content-Type': 'application/xml',
+        'Authorization': `Basic ${this.basic}`,
+      };
+    }
+    const request: http.HttpRequest = http.createHttp();
+    try {
+      const response: http.HttpResponse = await request.request(url, {
+        method: http.RequestMethod.POST,
+        header: header,
+        body: opmlXml,
+        expectDataType: http.HttpDataType.STRING,
+        connectTimeout: 15000,
+        readTimeout: 30000,
+      });
+      if (response.responseCode < 200 || response.responseCode >= 300) {
+        let detail: string = '';
+        try {
+          const errorBody: MinifluxErrorBody = JSON.parse(response.result as string) as MinifluxErrorBody;
+          detail = errorBody.error_message ?? '';
+        } catch (error) {
+          // Plain-text body: fall back to the status code.
+        }
+        if (response.responseCode === 404) {
+          throw new Error(NOT_FOUND + (detail.length > 0 ? `: ${detail}` : ''));
+        }
+        throw new Error(`Miniflux HTTP ${response.responseCode}` +
+          (detail.length > 0 ? `: ${detail}` : ''));
+      }
+    } finally {
+      request.destroy();
+    }
+  }
+
   async getCategories(): Promise<MinifluxCategory[]> {
     // An empty/unexpected response must never leak `undefined` into callers
     // that immediately access `.length` (that was the pull-to-refresh crash).

@@ -217,7 +217,8 @@ export default function utilityTest(): void {
       expect(readerAlignCss(READ_ALIGN_END)).assertEqual('end');
       expect(readerAlignCss(READ_ALIGN_CENTER)).assertEqual('center');
       expect(readerAlignCss(READ_ALIGN_JUSTIFY)).assertEqual('justify');
-      expect(readerAlignLabel(READ_ALIGN_JUSTIFY)).assertEqual('两端对齐');
+      // I18n is uninitialised under Hypium, so t() returns the resource key.
+      expect(readerAlignLabel(READ_ALIGN_JUSTIFY)).assertEqual('align_justify');
       // Unknown values fall back to the default rather than emitting bad CSS.
       expect(readerAlignCss(99)).assertEqual('start');
     });
@@ -255,9 +256,11 @@ export default function utilityTest(): void {
       expect(preview.indexOf('--letter-spacing: 1.2px;') >= 0).assertTrue();
       expect(preview.indexOf('--text-align: justify;') >= 0).assertTrue();
       expect(preview.indexOf('article-title') >= 0).assertTrue();
-      expect(preview.indexOf('一级标题示例') >= 0).assertTrue();
-      expect(preview.indexOf('二级标题示例') >= 0).assertTrue();
-      expect(preview.indexOf('三级标题示例') >= 0).assertTrue();
+      // Sample headings come from the localised preview strings (keys here,
+      // since I18n has no resource manager under Hypium).
+      expect(preview.indexOf('reader_preview_h1') >= 0).assertTrue();
+      expect(preview.indexOf('reader_preview_h2') >= 0).assertTrue();
+      expect(preview.indexOf('reader_preview_h3') >= 0).assertTrue();
     });
 
     it('CSS variables are exposed for in-place preview updates', 0, () => {

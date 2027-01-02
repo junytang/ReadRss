@@ -26,7 +26,7 @@
 ## ✨ 项目亮点
 
 - **原生移植**：ArkTS + ArkUI 重写界面与数据层，不是套壳；行为尽量与 Android 版一致。
-- **多后端**：本地 RSS、Fever、Google Reader / FreshRSS、Miniflux（原生 REST）；凭据加密后本地保存，多账号数据隔离。
+- **多后端**：本地 RSS、Fever、Google Reader / FreshRSS、Inoreader（OAuth 2.0）、Miniflux（原生 REST）；凭据与 OAuth 刷新令牌交由系统 Asset Store Kit 加密保存（旧版 DES 数据首次读取时自动迁移），多账号数据隔离。
 - **本地优先**：RDB 持久化订阅、分组、文章与已读状态；同步期间列表逐批刷新、未读徽标/计数实时更新，标记已读/星标即时生效。
 - **为长文阅读打磨**：全文抓取、上下篇连续阅读（手势翻页）、图片全屏、字体与排版细项、深色模式与 16 种主题配色。
 - **可验证**：命令行可编译 HAP，`./run_tests.sh` 覆盖解析、状态机、同步、数据库与列表通知纪律，另有 CI 自动构建与发版。
@@ -38,9 +38,10 @@
 | 账号与同步 | 四种后端多账号管理与切换；ID 流对账、批量正文抓取（大批自适应折半/缩页）、标记状态双向同步；token 持久化（30 天）与 401 自动重登；离线已读状态批处理与重试；同步期列表逐批刷新、未读徽标/计数实时更新。 |
 | 订阅与文章 | 多源与分组浏览、未读/星标筛选、搜索、排序切换、LazyForEach 长列表、keyset 分页、下拉同步、按上/下标记已读、左右滑动作可配、源图标/缩略图/摘要显示开关。 |
 | 订阅/分组管理 | 添加订阅（名称/地址/分组，四协议均支持，Fever 本地回退）、编辑订阅（重命名/移动分组/取消订阅）、新建分组、侧滑抽屉并排展示、二次确认删除。 |
-| 阅读体验 | WebView 全文渲染与内联样式、AVIF 图片代理、上/下篇手势翻页（顶/底拉且需越过阈值）、图片全屏缩放与保存、系统分享、点击标题栏回顶。 |
+| 阅读体验 | WebView 全文渲染与内联样式、AVIF 图片代理（默认关闭，可在设置中开启）、上/下篇手势翻页（顶/底拉且需越过阈值）、图片全屏缩放与保存、系统分享、点击标题栏回顶。 |
 | 个性化 | 系统字体与外部 TTF 导入、字号缩放、深色模式、**16 种预设主题配色**（横向滚动选择、全应用实时生效），列表/阅读器/系统三处样式设置（字号、行距、字间距、对齐、粗体、图片圆角等），设置页实时预览。 |
-| 数据安全 | 凭据 DES 加密（与 Android `DESUtils` 同密钥）、按账号作用域的数据隔离与清除。 |
+| 数据安全 | 凭据/Token 存入系统 Asset Store Kit（设备绑定加密，旧 DES 数据自动迁移）；远端服务器强制 HTTPS（仅本机调试允许 HTTP）；按账号作用域的数据隔离与清除。 |
+| 多语言 | 界面/通知/错误文案全部收拢到 `resources/base/element/string.json`（英文兜底）与 `resources/zh_CN/element/string.json`（中文），经 `common/I18n.ets` 的 `t(key, …)` 解析并支持格式化参数；后台同步进程独立初始化资源管理器。 |
 
 > 仍在推进的 OPML 与通知见 [功能差距与路线图](#功能差距与路线图按优先级)。
 
@@ -51,10 +52,11 @@
 | 本地源（Local） | ✅ | 直接抓取 RSS / Atom，自研轻量 XML 解析器，无需服务端；可添加订阅。 |
 | Fever | ✅ | 分组/订阅/图标、分页文章、未读与收藏状态对账、标记读写；协议无订阅端点，添加订阅走本地抓取回退（不随后续同步更新）。首装只导入未读+星标。 |
 | Google Reader / FreshRSS | ✅ | ClientLogin + Token、订阅与标签、ID 流对账、批量正文抓取（大批自适应折半）、标记读写；已读 ID 只用于对账。 |
+| Inoreader | ✅ | 复用 GReader 协议栈，鉴权改为 OAuth 2.0（用户自备 Inoreader 开发者应用 Client ID/Secret，应用内 WebView 授权或浏览器授权后粘贴回调地址）；Bearer 访问令牌按实际有效期缓存、Refresh Token 存凭据保险库并支持轮换；无需写操作 T 令牌。需 Inoreader Pro/Team 套餐（每 API 分区每天 100 次请求）。 |
 | Miniflux | ✅ | 原生 REST（API Token / Basic Auth）、分类订阅、图标、分页文章（页失败自适应缩页）、状态对账与订阅管理；增量走不过滤游标。 |
-| 其他服务 | ➖ | Feedly / Inoreader 沿用 Android 版禁用策略，不提供入口。 |
+| 其他服务 | ➖ | Feedly 暂不提供入口。 |
 
-四种协议的速度/正确性取舍与首装 vs 增量的差异，见 [`memory.md`](https://github.com/junytang/ReadRss/blob/main/memory.md)；接手手册见 [`handoff.md`](https://github.com/junytang/ReadRss/blob/main/handoff.md)。
+各协议的速度/正确性取舍与首装 vs 增量的差异，见 [`memory.md`](https://github.com/junytang/ReadRss/blob/main/memory.md)；接手手册见 [`handoff.md`](https://github.com/junytang/ReadRss/blob/main/handoff.md)。
 
 ## 🚀 快速开始
 
@@ -95,10 +97,10 @@ harmony/
 ├── AppScope/                       # bundleName、图标、名称、版本
 ├── entry/src/main/
 │   ├── module.json5                # ability、INTERNET 权限
-│   ├── resources/                  # 字符串、颜色、图标
+│   ├── resources/                  # 字符串（base 英文 / zh_CN 中文）、颜色、图标
 │   └── ets/
 │       ├── entryability/           # EntryAbility：DB/偏好/缓存初始化
-│       ├── common/ account/        # 常量路由、账号与 DES、日志/图标/字体
+│       ├── common/ account/        # 常量路由、I18n、账号与凭据保险库（Asset Store Kit）、日志/图标/字体
 │       ├── model/                  # 模型 + 纯函数助手（账号映射、显示规范化等）
 │       ├── data/                   # Database（RDB + SQL）、SettingsStore
 │       ├── rss/                    # 解析器、Repository、四种同步服务与 API
@@ -112,8 +114,8 @@ harmony/
 | Android | HarmonyOS |
 |---|---|
 | `@HiltAndroidApp` + Hilt | 模块级单例（`database` / `settingsStore` / `rssRepository` / `accountRepository`） |
-| `RssService.get(type)` | `SyncServiceFactory.syncServiceFor(account)`（Local / Fever / GReader / Miniflux） |
-| `AccountType` + DESUtils | `AccountType` 枚举 + `CredentialCodec`（DES64\|ECB\|PKCS7 + MD5） |
+| `RssService.get(type)` | `SyncServiceFactory.syncServiceFor(account)`（Local / Fever / GReader / Inoreader / Miniflux） |
+| `AccountType` + DESUtils | `AccountType` 枚举 + `CredentialVault`（Asset Store Kit）+ 旧 `CredentialCodec`（仅迁移解码） |
 | `MainActivity` | `EntryAbility`（Stage 模型） |
 | Compose Navigation 3 | ArkUI `Navigation` + `NavPathStack` |
 | ViewModel + Paging 3 | 页面内 `@State` + Repository；`ArticlePaging` 游标分页（keyset） |
@@ -142,7 +144,7 @@ harmony/
 - [ ] 自适应双栏（列表 + 详情）+ 分栏拖拽手柄 + 三态导航按钮。
 
 **有意裁剪**
-- Feedly / Inoreader 实际协议（Android 同样禁用入口）。
+- Feedly 实际协议（Android 同样禁用入口）；Inoreader 已通过 GReader 兼容层 + OAuth 2.0 接入。
 - GReader / Fever 首装只导入未读+星标，不抓已读正文（性能取舍）；Miniflux 增量仍抓不过滤游标以保跨客户端正文。
 - WebView 图片点击/保存回调与 JS Bridge：改用图片代理与系统分享替代。
 

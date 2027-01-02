@@ -1,5 +1,7 @@
 /** Global constants for the HarmonyOS port. */
 
+import { t } from './I18n';
+
 export const DB_NAME: string = 'readyou.db';
 export const PREFS_NAME: string = 'readyou_settings';
 
@@ -61,10 +63,10 @@ export const READER_LETTER_SPACING_DEFAULT: number = 0.5;
 
 /** UI label for a reader alignment value. */
 export function readerAlignLabel(value: number): string {
-  if (value === READ_ALIGN_END) return '右对齐';
-  if (value === READ_ALIGN_CENTER) return '居中对齐';
-  if (value === READ_ALIGN_JUSTIFY) return '两端对齐';
-  return '左对齐';
+  if (value === READ_ALIGN_END) return t('align_right');
+  if (value === READ_ALIGN_CENTER) return t('align_center');
+  if (value === READ_ALIGN_JUSTIFY) return t('align_justify');
+  return t('align_left');
 }
 
 /** CSS value injected into WebViewStyle's --text-align variable. */
@@ -102,12 +104,12 @@ export interface AccountEditorParam {
 
 /** Default feed suggestions shown on the subscribe page. */
 export interface FeedSuggestion {
-  title: string;
+  titleKey: string;
   url: string;
 }
 
 export const SUGGESTED_FEEDS: FeedSuggestion[] = [
-  { title: 'Solidot', url: 'https://www.solidot.org/index.rss' },
-  { title: '少数派', url: 'https://sspai.com/feed' },
-  { title: 'Android Developers Blog', url: 'https://android-developers.googleblog.com/feeds/posts/default' },
+  { titleKey: 'feed_suggestion_solidot', url: 'https://www.solidot.org/index.rss' },
+  { titleKey: 'feed_suggestion_sspai', url: 'https://sspai.com/feed' },
+  { titleKey: 'feed_suggestion_android_blog', url: 'https://android-developers.googleblog.com/feeds/posts/default' },
 ];

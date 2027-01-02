@@ -112,5 +112,17 @@
     "file": "okjike_3.html",
     "container": "jsx-1330250023 wrap",
     "note": "即刻帖子：正文为 div 内的文字+<br>+链接+图片区块，期望连图片一起抓取"
+  },
+  {
+    "name": "中国新闻网 / 国际新闻",
+    "file": "chinanews_1.html",
+    "container": "left_zw",
+    "note": "中新网文章：正文在 left_zw；侧栏 con_right/sp_tp 是带 <p>/<img> 的推荐视频链接列表，且正文外有 download_wrapper 二维码图，曾被误选为正文"
+  },
+  {
+    "name": "Appinn / QBASIC 1991",
+    "file": "appinn_qbasically.html",
+    "container": "post-single-content",
+    "note": "WordPress 分类 class category-online-tools 曾被 tools 关键词误判为 chrome，整篇正文被删只剩空壳 content_box"
   }
 ]

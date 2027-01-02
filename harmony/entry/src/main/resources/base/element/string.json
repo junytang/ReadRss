@@ -11,6 +11,1638 @@
     {
       "name": "EntryAbility_label",
       "value": "ReadRss"
+    },
+    {
+      "name": "common_cancel",
+      "value": "Cancel"
+    },
+    {
+      "name": "common_confirm",
+      "value": "Confirm"
+    },
+    {
+      "name": "common_save",
+      "value": "Save"
+    },
+    {
+      "name": "common_back",
+      "value": "Back"
+    },
+    {
+      "name": "common_more",
+      "value": "More"
+    },
+    {
+      "name": "common_settings",
+      "value": "Settings"
+    },
+    {
+      "name": "common_search",
+      "value": "Search"
+    },
+    {
+      "name": "common_mark_read",
+      "value": "Mark as read"
+    },
+    {
+      "name": "common_add",
+      "value": "Add"
+    },
+    {
+      "name": "common_close",
+      "value": "Close"
+    },
+    {
+      "name": "common_optional",
+      "value": "Optional"
+    },
+    {
+      "name": "common_preview",
+      "value": "Preview"
+    },
+    {
+      "name": "common_delete",
+      "value": "Delete"
+    },
+    {
+      "name": "common_clear",
+      "value": "Clear"
+    },
+    {
+      "name": "error_no_account",
+      "value": "No account available"
+    },
+    {
+      "name": "error_sync_in_progress",
+      "value": "A background sync is in progress. Please try again later"
+    },
+    {
+      "name": "error_protocol_unsupported",
+      "value": "This protocol is not supported"
+    },
+    {
+      "name": "error_protocol_edit_unsupported",
+      "value": "This account type does not support editing feeds"
+    },
+    {
+      "name": "error_feed_not_found",
+      "value": "Feed not found"
+    },
+    {
+      "name": "error_rename_unsupported",
+      "value": "This account type does not support renaming"
+    },
+    {
+      "name": "error_move_unsupported",
+      "value": "This account type does not support moving between groups"
+    },
+    {
+      "name": "error_add_group_unsupported",
+      "value": "This account type does not support creating groups"
+    },
+    {
+      "name": "error_name_required",
+      "value": "Name is required"
+    },
+    {
+      "name": "error_xml_too_deep",
+      "value": "XML nesting is too deep"
+    },
+    {
+      "name": "error_xml_too_many_nodes",
+      "value": "XML has too many nodes"
+    },
+    {
+      "name": "error_credential_too_long",
+      "value": "Credentials are too long to save"
+    },
+    {
+      "name": "error_credential_read_failed",
+      "value": "Failed to read credentials; please re-enter the account information"
+    },
+    {
+      "name": "error_url_https_required_hint",
+      "value": "Use an https:// address (http://localhost is allowed for local debugging only) to avoid sending your password in clear text"
+    },
+    {
+      "name": "error_url_https_scheme_required",
+      "value": "The server URL must start with https://"
+    },
+    {
+      "name": "align_left",
+      "value": "Align left"
+    },
+    {
+      "name": "align_center",
+      "value": "Align center"
+    },
+    {
+      "name": "align_right",
+      "value": "Align right"
+    },
+    {
+      "name": "align_justify",
+      "value": "Justify"
+    },
+    {
+      "name": "align_short_left",
+      "value": "Left"
+    },
+    {
+      "name": "align_short_center",
+      "value": "Center"
+    },
+    {
+      "name": "align_short_right",
+      "value": "Right"
+    },
+    {
+      "name": "align_short_justify",
+      "value": "Justify"
+    },
+    {
+      "name": "theme_auto",
+      "value": "Auto"
+    },
+    {
+      "name": "theme_dark",
+      "value": "Dark"
+    },
+    {
+      "name": "theme_follow_system",
+      "value": "Follow system"
+    },
+    {
+      "name": "theme_dark_mode",
+      "value": "Dark mode"
+    },
+    {
+      "name": "theme_name_gray",
+      "value": "Warm Gray"
+    },
+    {
+      "name": "theme_name_crimson",
+      "value": "Crimson"
+    },
+    {
+      "name": "theme_name_coffee",
+      "value": "Coffee"
+    },
+    {
+      "name": "theme_name_orange",
+      "value": "Amber"
+    },
+    {
+      "name": "theme_name_sepia",
+      "value": "Sepia"
+    },
+    {
+      "name": "theme_name_olive",
+      "value": "Olive"
+    },
+    {
+      "name": "theme_name_green",
+      "value": "Sage"
+    },
+    {
+      "name": "theme_name_mint",
+      "value": "Mint"
+    },
+    {
+      "name": "theme_name_teal",
+      "value": "Teal"
+    },
+    {
+      "name": "theme_name_ice",
+      "value": "Ice"
+    },
+    {
+      "name": "theme_name_slate",
+      "value": "Slate"
+    },
+    {
+      "name": "theme_name_blue",
+      "value": "Blue"
+    },
+    {
+      "name": "theme_name_indigo",
+      "value": "Indigo"
+    },
+    {
+      "name": "theme_name_lilac",
+      "value": "Lilac"
+    },
+    {
+      "name": "theme_name_magenta",
+      "value": "Magenta"
+    },
+    {
+      "name": "theme_name_sakura",
+      "value": "Sakura"
+    },
+    {
+      "name": "account_type_unknown",
+      "value": "Unknown"
+    },
+    {
+      "name": "account_type_local",
+      "value": "Local"
+    },
+    {
+      "name": "account_editor_title_add",
+      "value": "Add account"
+    },
+    {
+      "name": "account_editor_title_edit",
+      "value": "Edit account"
+    },
+    {
+      "name": "account_section_account",
+      "value": "Account"
+    },
+    {
+      "name": "account_section_server",
+      "value": "Server"
+    },
+    {
+      "name": "account_section_sync",
+      "value": "Sync"
+    },
+    {
+      "name": "account_field_type",
+      "value": "Account type"
+    },
+    {
+      "name": "account_field_name",
+      "value": "Name"
+    },
+    {
+      "name": "account_field_server_url",
+      "value": "Server URL"
+    },
+    {
+      "name": "account_field_username",
+      "value": "Username"
+    },
+    {
+      "name": "account_field_username_api_key",
+      "value": "Username / API key"
+    },
+    {
+      "name": "account_field_password",
+      "value": "Password"
+    },
+    {
+      "name": "account_field_client_cert_alias",
+      "value": "Client certificate alias"
+    },
+    {
+      "name": "account_import_opml",
+      "value": "Import OPML"
+    },
+    {
+      "name": "account_import_opml_desc",
+      "value": "Subscriptions and groups will be added after saving"
+    },
+    {
+      "name": "account_import_reading",
+      "value": "Reading…"
+    },
+    {
+      "name": "account_import_reselect",
+      "value": "Choose another"
+    },
+    {
+      "name": "account_import_select",
+      "value": "Choose"
+    },
+    {
+      "name": "account_import_summary",
+      "value": "%1$s: %2$d feeds, %3$d groups"
+    },
+    {
+      "name": "account_opml_too_large",
+      "value": "OPML file is too large (limit 10 MB)"
+    },
+    {
+      "name": "account_opml_no_feeds",
+      "value": "No feeds found in the selected OPML file"
+    },
+    {
+      "name": "account_opml_read_failed",
+      "value": "Failed to read OPML: %s"
+    },
+    {
+      "name": "account_sync_interval",
+      "value": "Sync interval"
+    },
+    {
+      "name": "account_sync_interval_manual_desc",
+      "value": "Manual: no automatic background refresh"
+    },
+    {
+      "name": "account_sync_interval_hint",
+      "value": "System scheduling runs at least about every 2 hours and may be delayed further"
+    },
+    {
+      "name": "account_interval_manual",
+      "value": "Manual"
+    },
+    {
+      "name": "account_interval_hours",
+      "value": "%d hours"
+    },
+    {
+      "name": "account_interval_minutes",
+      "value": "%d min"
+    },
+    {
+      "name": "account_sync_on_start",
+      "value": "Sync on launch"
+    },
+    {
+      "name": "account_sync_on_start_desc",
+      "value": "Sync this account when the app opens"
+    },
+    {
+      "name": "account_wifi_only",
+      "value": "Sync only on Wi-Fi"
+    },
+    {
+      "name": "account_charging_only",
+      "value": "Sync only while charging"
+    },
+    {
+      "name": "account_keep_archived",
+      "value": "Keep read articles"
+    },
+    {
+      "name": "account_keep_archived_desc",
+      "value": "Read articles older than this will be removed"
+    },
+    {
+      "name": "account_retention_forever",
+      "value": "Forever"
+    },
+    {
+      "name": "account_retention_1d",
+      "value": "1 day"
+    },
+    {
+      "name": "account_retention_2d",
+      "value": "2 days"
+    },
+    {
+      "name": "account_retention_3d",
+      "value": "3 days"
+    },
+    {
+      "name": "account_retention_1w",
+      "value": "1 week"
+    },
+    {
+      "name": "account_retention_2w",
+      "value": "2 weeks"
+    },
+    {
+      "name": "account_retention_1m",
+      "value": "1 month"
+    },
+    {
+      "name": "account_retention_days",
+      "value": "%d days"
+    },
+    {
+      "name": "account_saving",
+      "value": "Verifying…"
+    },
+    {
+      "name": "account_privacy_note",
+      "value": "Your credentials are stored encrypted on this device only and are never uploaded to any third-party server"
+    },
+    {
+      "name": "account_not_found",
+      "value": "Account not found"
+    },
+    {
+      "name": "account_required_token",
+      "value": "Enter the server URL and API token (or username and password)"
+    },
+    {
+      "name": "account_required_fields",
+      "value": "Server URL, username and password are required"
+    },
+    {
+      "name": "account_verify_freshrss_failed",
+      "value": "Verification failed: enter the FreshRSS API password (reset in Settings > API management), not the login password"
+    },
+    {
+      "name": "account_verify_miniflux_failed",
+      "value": "Miniflux verification failed; check the server URL and credentials"
+    },
+    {
+      "name": "account_verify_miniflux_failed_detail",
+      "value": "Miniflux verification failed: %s"
+    },
+    {
+      "name": "account_verify_failed",
+      "value": "Verification failed; check the server URL, username and password"
+    },
+    {
+      "name": "account_saved",
+      "value": "Account saved"
+    },
+    {
+      "name": "account_saved_imported",
+      "value": "Account saved, %d feeds imported"
+    },
+    {
+      "name": "account_saved_imported_failed",
+      "value": "Account saved, %1$d feeds imported (%2$d failed)"
+    },
+    {
+      "name": "accounts_manage_title",
+      "value": "Accounts"
+    },
+    {
+      "name": "accounts_empty",
+      "value": "No accounts"
+    },
+    {
+      "name": "accounts_current",
+      "value": "Current"
+    },
+    {
+      "name": "accounts_edit",
+      "value": "Edit account"
+    },
+    {
+      "name": "accounts_delete",
+      "value": "Delete account"
+    },
+    {
+      "name": "accounts_export_opml",
+      "value": "Export OPML"
+    },
+    {
+      "name": "accounts_no_feeds",
+      "value": "This account has no feeds yet"
+    },
+    {
+      "name": "accounts_export_write_interrupted",
+      "value": "File write was interrupted"
+    },
+    {
+      "name": "accounts_exported",
+      "value": "OPML exported"
+    },
+    {
+      "name": "accounts_export_failed",
+      "value": "Export failed: %s"
+    },
+    {
+      "name": "accounts_delete_confirm",
+      "value": "Delete \"%s\"?"
+    },
+    {
+      "name": "accounts_switched",
+      "value": "Switched to %s"
+    },
+    {
+      "name": "settings_title",
+      "value": "Settings"
+    },
+    {
+      "name": "settings_section_account",
+      "value": "Account"
+    },
+    {
+      "name": "settings_accounts",
+      "value": "Accounts"
+    },
+    {
+      "name": "settings_accounts_desc",
+      "value": "Google Reader / FreshRSS / Miniflux / Fever / Local"
+    },
+    {
+      "name": "settings_section_notifications",
+      "value": "Notifications"
+    },
+    {
+      "name": "settings_notifications",
+      "value": "Notification settings"
+    },
+    {
+      "name": "settings_notifications_desc",
+      "value": "Open system settings to manage notifications for this app"
+    },
+    {
+      "name": "settings_section_appearance",
+      "value": "Appearance"
+    },
+    {
+      "name": "settings_system",
+      "value": "System"
+    },
+    {
+      "name": "settings_system_desc",
+      "value": "System text size, font and dark mode"
+    },
+    {
+      "name": "settings_article_list_desc",
+      "value": "Font sizes and fonts for title, summary and meta"
+    },
+    {
+      "name": "settings_reader_desc",
+      "value": "Body text size, page margin, line spacing and font"
+    },
+    {
+      "name": "settings_section_reading",
+      "value": "Reading"
+    },
+    {
+      "name": "settings_sync_on_launch",
+      "value": "Sync on launch"
+    },
+    {
+      "name": "settings_sync_on_launch_desc",
+      "value": "Refresh feeds automatically when opening the app"
+    },
+    {
+      "name": "settings_mark_read_on_open",
+      "value": "Mark as read on open"
+    },
+    {
+      "name": "settings_mark_read_on_open_desc",
+      "value": "Mark an article as read when opening it"
+    },
+    {
+      "name": "settings_mark_read_on_scroll",
+      "value": "Mark as read on scroll"
+    },
+    {
+      "name": "settings_mark_read_on_scroll_desc",
+      "value": "Mark articles as read once they scroll off screen"
+    },
+    {
+      "name": "settings_fetch_batch",
+      "value": "Articles per fetch"
+    },
+    {
+      "name": "settings_fetch_batch_desc",
+      "value": "Number of articles fetched and stored per batch during sync"
+    },
+    {
+      "name": "settings_batch_count",
+      "value": "%d items"
+    },
+    {
+      "name": "settings_avif_title",
+      "value": "AVIF image proxy"
+    },
+    {
+      "name": "settings_avif_desc",
+      "value": "Convert AVIF images to JPEG through a third-party service (weserv.nl). On by default because the system cannot decode AVIF; turn it off to keep image URLs private, at the cost of AVIF article images and thumbnails not showing."
+    },
+    {
+      "name": "settings_section_cache",
+      "value": "Cache"
+    },
+    {
+      "name": "settings_clear_cache",
+      "value": "Clear cache"
+    },
+    {
+      "name": "settings_clear_cache_desc",
+      "value": "Clear full-text cache or all articles"
+    },
+    {
+      "name": "settings_clear_full_cache",
+      "value": "Clear this account's full-text cache"
+    },
+    {
+      "name": "settings_full_cache_cleared",
+      "value": "Full-text cache cleared for this account"
+    },
+    {
+      "name": "settings_clear_all_articles",
+      "value": "Clear all articles for this account"
+    },
+    {
+      "name": "settings_cleared_articles",
+      "value": "Cleared %d articles for this account"
+    },
+    {
+      "name": "settings_clear_confirm_title",
+      "value": "Clear all articles"
+    },
+    {
+      "name": "settings_clear_confirm_desc",
+      "value": "Clear local articles for the current account and reset its sync cursor? The next pull-to-refresh will download this account's content again."
+    },
+    {
+      "name": "settings_about",
+      "value": "About"
+    },
+    {
+      "name": "list_title_all",
+      "value": "All articles"
+    },
+    {
+      "name": "list_title_unread",
+      "value": "Unread articles"
+    },
+    {
+      "name": "list_title_starred",
+      "value": "Starred articles"
+    },
+    {
+      "name": "list_empty_no_feeds",
+      "value": "No subscriptions yet"
+    },
+    {
+      "name": "list_empty_starred",
+      "value": "No starred articles"
+    },
+    {
+      "name": "list_empty_unread",
+      "value": "No unread articles"
+    },
+    {
+      "name": "list_empty_articles",
+      "value": "No articles"
+    },
+    {
+      "name": "list_empty_add_hint",
+      "value": "Open the subscriptions drawer to add feeds"
+    },
+    {
+      "name": "list_no_matching_articles",
+      "value": "No matching articles"
+    },
+    {
+      "name": "list_search_placeholder",
+      "value": "Search articles…"
+    },
+    {
+      "name": "list_refreshing",
+      "value": "Refreshing…"
+    },
+    {
+      "name": "list_style_title",
+      "value": "Article list"
+    },
+    {
+      "name": "list_style_fonts_section",
+      "value": "Text size and font"
+    },
+    {
+      "name": "list_style_title_size",
+      "value": "Title size"
+    },
+    {
+      "name": "list_style_summary_size",
+      "value": "Summary size"
+    },
+    {
+      "name": "list_style_meta_size",
+      "value": "Feed and time"
+    },
+    {
+      "name": "list_style_sort_section",
+      "value": "Sorting and display"
+    },
+    {
+      "name": "list_style_show_feed_icon",
+      "value": "Show feed icon"
+    },
+    {
+      "name": "list_style_show_feed_name",
+      "value": "Show feed name"
+    },
+    {
+      "name": "list_style_show_image",
+      "value": "Show article image"
+    },
+    {
+      "name": "list_style_summary_length",
+      "value": "Summary length"
+    },
+    {
+      "name": "list_style_unread_sort",
+      "value": "Unread sort order"
+    },
+    {
+      "name": "list_style_swipe_section",
+      "value": "Swipe actions"
+    },
+    {
+      "name": "list_style_swipe_right",
+      "value": "Swipe right"
+    },
+    {
+      "name": "list_style_swipe_left",
+      "value": "Swipe left"
+    },
+    {
+      "name": "list_preview_feed",
+      "value": "Sample feed"
+    },
+    {
+      "name": "list_preview_title",
+      "value": "This is an article title, shown to preview the title font size"
+    },
+    {
+      "name": "list_preview_summary",
+      "value": "This is summary text, shown to preview the summary font size. RSS articles usually include a short introduction; this placeholder shows how it looks."
+    },
+    {
+      "name": "list_swipe_toggle_read_label",
+      "value": "Read/unread"
+    },
+    {
+      "name": "list_swipe_toggle_star_label",
+      "value": "Star/unstar"
+    },
+    {
+      "name": "list_swipe_none_label",
+      "value": "None"
+    },
+    {
+      "name": "list_desc_hidden",
+      "value": "Hidden"
+    },
+    {
+      "name": "list_desc_long",
+      "value": "Long (3 lines)"
+    },
+    {
+      "name": "list_desc_short",
+      "value": "Short (2 lines)"
+    },
+    {
+      "name": "list_desc_none",
+      "value": "None"
+    },
+    {
+      "name": "list_desc_short_chip",
+      "value": "Short"
+    },
+    {
+      "name": "list_desc_long_chip",
+      "value": "Long"
+    },
+    {
+      "name": "list_sort_earliest_first",
+      "value": "Oldest first"
+    },
+    {
+      "name": "list_sort_newest_first",
+      "value": "Newest first"
+    },
+    {
+      "name": "list_sort_earliest_chip",
+      "value": "Oldest"
+    },
+    {
+      "name": "list_sort_newest_chip",
+      "value": "Newest"
+    },
+    {
+      "name": "article_mark_unread",
+      "value": "Mark as unread"
+    },
+    {
+      "name": "article_mark_read",
+      "value": "Mark as read"
+    },
+    {
+      "name": "article_unstar",
+      "value": "Unstar"
+    },
+    {
+      "name": "article_star",
+      "value": "Star"
+    },
+    {
+      "name": "article_star_short",
+      "value": "Star"
+    },
+    {
+      "name": "article_starred",
+      "value": "Starred"
+    },
+    {
+      "name": "article_unstarred",
+      "value": "Unstarred"
+    },
+    {
+      "name": "article_share",
+      "value": "Share this article"
+    },
+    {
+      "name": "article_mark_above_read",
+      "value": "Mark above as read"
+    },
+    {
+      "name": "article_mark_below_read",
+      "value": "Mark below as read"
+    },
+    {
+      "name": "article_swipe_quick",
+      "value": "Quick action"
+    },
+    {
+      "name": "article_no_link",
+      "value": "This article has no original link"
+    },
+    {
+      "name": "article_share_failed",
+      "value": "Share failed: %s"
+    },
+    {
+      "name": "article_read",
+      "value": "Read"
+    },
+    {
+      "name": "article_unread",
+      "value": "Unread"
+    },
+    {
+      "name": "article_read_starred",
+      "value": "Read, starred"
+    },
+    {
+      "name": "article_unread_starred",
+      "value": "Unread, starred"
+    },
+    {
+      "name": "article_row_a11y",
+      "value": "%1$s: %2$s, %3$s, %4$s"
+    },
+    {
+      "name": "mark_read_within_days",
+      "value": "Within %d days"
+    },
+    {
+      "name": "filter_unread",
+      "value": "Unread"
+    },
+    {
+      "name": "filter_starred",
+      "value": "Starred"
+    },
+    {
+      "name": "filter_all",
+      "value": "All"
+    },
+    {
+      "name": "sync_done",
+      "value": "Sync complete"
+    },
+    {
+      "name": "sync_done_failed",
+      "value": "Sync complete, %d feeds failed"
+    },
+    {
+      "name": "sync_failed",
+      "value": "Sync failed"
+    },
+    {
+      "name": "sync_failed_detail",
+      "value": "Sync failed: %s"
+    },
+    {
+      "name": "sync_in_progress",
+      "value": "Sync in progress, please wait"
+    },
+    {
+      "name": "reader_first_article",
+      "value": "Already the first article"
+    },
+    {
+      "name": "reader_release_prev",
+      "value": "Release to view previous"
+    },
+    {
+      "name": "reader_pull_prev",
+      "value": "Pull down to view previous"
+    },
+    {
+      "name": "reader_last_article",
+      "value": "Already the last article"
+    },
+    {
+      "name": "reader_release_next",
+      "value": "Release to view next"
+    },
+    {
+      "name": "reader_pull_next",
+      "value": "Pull up to view next"
+    },
+    {
+      "name": "reader_open_link_failed",
+      "value": "Cannot open link: %s"
+    },
+    {
+      "name": "reader_link_copied",
+      "value": "Link copied"
+    },
+    {
+      "name": "reader_copy_failed",
+      "value": "Copy failed: %s"
+    },
+    {
+      "name": "reader_open_in_browser",
+      "value": "Open in browser"
+    },
+    {
+      "name": "reader_copy_link",
+      "value": "Copy link"
+    },
+    {
+      "name": "reader_share_article",
+      "value": "Share article"
+    },
+    {
+      "name": "reader_missing_article",
+      "value": "Article not found or deleted"
+    },
+    {
+      "name": "reader_loading_article",
+      "value": "Loading article…"
+    },
+    {
+      "name": "reader_style_title",
+      "value": "Full-text reading"
+    },
+    {
+      "name": "reader_style_typography",
+      "value": "Typography"
+    },
+    {
+      "name": "reader_style_body_size",
+      "value": "Body text size"
+    },
+    {
+      "name": "reader_style_page_margin",
+      "value": "Page margin"
+    },
+    {
+      "name": "reader_style_line_spacing",
+      "value": "Line spacing"
+    },
+    {
+      "name": "reader_style_letter_spacing",
+      "value": "Letter spacing"
+    },
+    {
+      "name": "reader_style_align",
+      "value": "Alignment"
+    },
+    {
+      "name": "reader_preview_title",
+      "value": "Preview title"
+    },
+    {
+      "name": "reader_preview_h1",
+      "value": "Heading 1 sample"
+    },
+    {
+      "name": "reader_preview_p1",
+      "value": "First paragraph of placeholder text, previewing body size, line spacing, font, letter spacing and alignment live. Adjust the settings below and this preview updates immediately to match full-text reading."
+    },
+    {
+      "name": "reader_preview_h2",
+      "value": "Heading 2 sample"
+    },
+    {
+      "name": "reader_preview_p2",
+      "value": "Second paragraph of placeholder text. Full-text reading shows body text with the configured size, page margin, line spacing and letter spacing, keeping one font-size gap between paragraphs."
+    },
+    {
+      "name": "reader_preview_h3",
+      "value": "Heading 3 sample"
+    },
+    {
+      "name": "reader_preview_p3",
+      "value": "Third paragraph of placeholder text, showing justified alignment and letter spacing across a full paragraph."
+    },
+    {
+      "name": "font_title",
+      "value": "Font"
+    },
+    {
+      "name": "font_system_default",
+      "value": "System default"
+    },
+    {
+      "name": "font_system_default_sans",
+      "value": "System default (sans-serif)"
+    },
+    {
+      "name": "font_system_section",
+      "value": "System fonts"
+    },
+    {
+      "name": "font_serif",
+      "value": "Serif"
+    },
+    {
+      "name": "font_monospace",
+      "value": "Monospace"
+    },
+    {
+      "name": "font_custom",
+      "value": "Custom font"
+    },
+    {
+      "name": "font_remove_custom",
+      "value": "Remove custom font"
+    },
+    {
+      "name": "font_add_custom",
+      "value": "Add custom font from file (.ttf / .otf)"
+    },
+    {
+      "name": "feed_ungrouped",
+      "value": "Ungrouped"
+    },
+    {
+      "name": "feed_default_group",
+      "value": "Default"
+    },
+    {
+      "name": "feed_name_required",
+      "value": "Name is required"
+    },
+    {
+      "name": "feed_subscribe_success",
+      "value": "Subscribed"
+    },
+    {
+      "name": "feed_subscribe_failed_prefix",
+      "value": "Subscribe failed: "
+    },
+    {
+      "name": "feed_subscribe_url_required",
+      "value": "Address is required"
+    },
+    {
+      "name": "feed_subscribe_title",
+      "value": "Add subscription"
+    },
+    {
+      "name": "feed_subscribe_name",
+      "value": "Name"
+    },
+    {
+      "name": "feed_subscribe_name_placeholder",
+      "value": "Feed name (optional)"
+    },
+    {
+      "name": "feed_subscribe_url",
+      "value": "Feed URL"
+    },
+    {
+      "name": "feed_group",
+      "value": "Group"
+    },
+    {
+      "name": "feed_subscribe_action",
+      "value": "Subscribe"
+    },
+    {
+      "name": "feed_subscribe_loading",
+      "value": "Fetching…"
+    },
+    {
+      "name": "feed_subscribe_recommended",
+      "value": "Recommended"
+    },
+    {
+      "name": "feed_subscribe_page_url_label",
+      "value": "RSS / Atom URL"
+    },
+    {
+      "name": "feed_edit_rename",
+      "value": "Rename"
+    },
+    {
+      "name": "feed_edit_name_placeholder",
+      "value": "Feed name"
+    },
+    {
+      "name": "feed_edit_saved",
+      "value": "Saved"
+    },
+    {
+      "name": "feed_edit_save_failed_prefix",
+      "value": "Save failed: "
+    },
+    {
+      "name": "feed_edit_unsubscribed",
+      "value": "Unsubscribed"
+    },
+    {
+      "name": "feed_edit_unsubscribe_failed_prefix",
+      "value": "Unsubscribe failed: "
+    },
+    {
+      "name": "feed_edit_unsubscribe",
+      "value": "Unsubscribe"
+    },
+    {
+      "name": "feed_edit_unsubscribe_confirm",
+      "value": "Unsubscribe from \"%s\"?"
+    },
+    {
+      "name": "feed_list_fallback_title",
+      "value": "Feeds"
+    },
+    {
+      "name": "feed_list_close_a11y",
+      "value": "Close subscriptions"
+    },
+    {
+      "name": "feed_list_edit_a11y",
+      "value": "Edit feed %s"
+    },
+    {
+      "name": "feed_list_empty_filter",
+      "value": "No subscriptions in this filter"
+    },
+    {
+      "name": "group_new",
+      "value": "New group"
+    },
+    {
+      "name": "group_name_placeholder",
+      "value": "Group name"
+    },
+    {
+      "name": "group_create_failed_prefix",
+      "value": "Failed to create group: "
+    },
+    {
+      "name": "group_confirm",
+      "value": "OK"
+    },
+    {
+      "name": "feed_url_unsupported",
+      "value": "Only http/https feed URLs are supported"
+    },
+    {
+      "name": "feed_too_large",
+      "value": "Feed is too large (%1$d bytes, limit %2$d bytes)"
+    },
+    {
+      "name": "feed_unable_to_subscribe",
+      "value": "Cannot subscribe to this address"
+    },
+    {
+      "name": "feed_suggestion_solidot",
+      "value": "Solidot"
+    },
+    {
+      "name": "feed_suggestion_sspai",
+      "value": "SSPAI"
+    },
+    {
+      "name": "feed_suggestion_android_blog",
+      "value": "Android Developers Blog"
+    },
+    {
+      "name": "image_not_loaded",
+      "value": "Image is still loading"
+    },
+    {
+      "name": "image_saved",
+      "value": "Saved to Gallery"
+    },
+    {
+      "name": "image_save_failed",
+      "value": "Failed to save"
+    },
+    {
+      "name": "image_viewer_hint",
+      "value": "Tap to close · Pinch to zoom · Long press to save"
+    },
+    {
+      "name": "image_viewer_a11y",
+      "value": "Image viewer: tap to close, pinch to zoom, long press to save"
+    },
+    {
+      "name": "notif_background_sync_title",
+      "value": "Background sync complete"
+    },
+    {
+      "name": "notif_background_sync_title_account",
+      "value": "Background sync complete · %s"
+    },
+    {
+      "name": "notif_new_unread",
+      "value": "%d new unread articles"
+    },
+    {
+      "name": "notif_new_unread_failed",
+      "value": "%1$d new unread articles, %2$d feeds failed"
+    },
+    {
+      "name": "notif_failed_feeds",
+      "value": "%d feeds failed to sync"
+    },
+    {
+      "name": "date_month_day",
+      "value": "%1$d/%2$d"
+    },
+    {
+      "name": "nav_feeds",
+      "value": "Feeds"
+    },
+    {
+      "name": "system_style_title",
+      "value": "System"
+    },
+    {
+      "name": "system_display_section",
+      "value": "Display"
+    },
+    {
+      "name": "system_dark_mode_desc",
+      "value": "Follow the system automatically or always use dark mode"
+    },
+    {
+      "name": "system_theme_palette",
+      "value": "Color theme"
+    },
+    {
+      "name": "system_theme_palette_desc",
+      "value": "Choose the app color theme"
+    },
+    {
+      "name": "system_font_scale",
+      "value": "Text size"
+    },
+    {
+      "name": "account_verify_freshrss_failed_detail",
+      "value": "FreshRSS verification failed: %s"
+    },
+    {
+      "name": "account_verify_freshrss_bad_request",
+      "value": "FreshRSS returned 400: make sure the server URL ends with /api/greader.php and the web server forwards PATH_INFO (Nginx needs fastcgi_split_path_info), and that API access is enabled"
+    },
+    {
+      "name": "account_verify_freshrss_not_found",
+      "value": "FreshRSS returned 404/405: confirm the URL is FreshRSS's Google Reader API endpoint (/api/greader.php), not the Fever endpoint (/api/fever.php)"
+    },
+    {
+      "name": "account_verify_freshrss_api_disabled",
+      "value": "FreshRSS returned 503: enable \"Allow API access\" in FreshRSS system settings and confirm the user is enabled"
+    },
+    {
+      "name": "account_section_inoreader",
+      "value": "Inoreader authorization"
+    },
+    {
+      "name": "inoreader_client_id",
+      "value": "Client ID (App ID)"
+    },
+    {
+      "name": "inoreader_client_secret",
+      "value": "Client Secret (App Key)"
+    },
+    {
+      "name": "inoreader_redirect_uri",
+      "value": "Redirect URI"
+    },
+    {
+      "name": "inoreader_setup_hint",
+      "value": "Create an app in Inoreader (Preferences > Developer API, Pro/Team plan) and register exactly the redirect URI above; a Pro app gets 100 requests per day per API zone"
+    },
+    {
+      "name": "inoreader_status_authorized",
+      "value": "Authorized as %s"
+    },
+    {
+      "name": "inoreader_status_not_authorized",
+      "value": "Not authorized yet — use the button to sign in"
+    },
+    {
+      "name": "inoreader_authorize",
+      "value": "Authorize"
+    },
+    {
+      "name": "inoreader_reauth",
+      "value": "Re-authorize"
+    },
+    {
+      "name": "inoreader_required_fields",
+      "value": "Enter the Client ID, Client Secret and Redirect URI"
+    },
+    {
+      "name": "inoreader_redirect_uri_invalid",
+      "value": "Redirect URI must be https:// or a local http://localhost address"
+    },
+    {
+      "name": "inoreader_need_authorize",
+      "value": "Authorize your Inoreader account before saving"
+    },
+    {
+      "name": "inoreader_verify_reauthorize",
+      "value": "Inoreader authorization is missing or revoked; authorize again"
+    },
+    {
+      "name": "inoreader_verify_invalid_client",
+      "value": "Client ID or Client Secret is incorrect"
+    },
+    {
+      "name": "inoreader_verify_redirect_mismatch",
+      "value": "Redirect URI does not match the one registered with Inoreader"
+    },
+    {
+      "name": "inoreader_verify_failed_detail",
+      "value": "Inoreader verification failed: %s"
+    },
+    {
+      "name": "inoreader_auth_title",
+      "value": "Inoreader sign-in"
+    },
+    {
+      "name": "inoreader_auth_exchanging",
+      "value": "Exchanging authorization code…"
+    },
+    {
+      "name": "inoreader_auth_manual_hint",
+      "value": "If sign-in does not work in this view, authorize in a browser and paste the final redirect URL here"
+    },
+    {
+      "name": "inoreader_auth_callback_placeholder",
+      "value": "Paste the redirect URL (…?code=…)"
+    },
+    {
+      "name": "inoreader_auth_complete",
+      "value": "Complete"
+    },
+    {
+      "name": "inoreader_auth_open_browser",
+      "value": "Open authorization page in browser"
+    },
+    {
+      "name": "inoreader_auth_no_code",
+      "value": "No authorization code in the redirect URL; paste the complete redirect URL"
+    },
+    {
+      "name": "inoreader_auth_error",
+      "value": "Authorization rejected: %s"
+    },
+    {
+      "name": "inoreader_auth_state_mismatch",
+      "value": "Authorization check failed (state mismatch); close and try again"
+    },
+    {
+      "name": "inoreader_auth_failed",
+      "value": "Authorization failed: %s"
+    },
+    {
+      "name": "inoreader_auth_success",
+      "value": "Inoreader authorized"
+    },
+    {
+      "name": "feed_url_private_blocked",
+      "value": "This address points to a private or local network. Enable \"Allow private feed hosts\" in Settings to use it."
+    },
+    {
+      "name": "feed_discover_not_found",
+      "value": "No RSS, Atom or JSON feed was found at this address."
+    },
+    {
+      "name": "feed_edit_advanced",
+      "value": "Advanced"
+    },
+    {
+      "name": "feed_edit_local_advanced_note",
+      "value": "HTTP authentication and pause apply to local subscriptions only."
+    },
+    {
+      "name": "feed_paused",
+      "value": "Pause updates"
+    },
+    {
+      "name": "feed_paused_desc",
+      "value": "Skip this source during sync"
+    },
+    {
+      "name": "feed_quiet",
+      "value": "Mute notifications"
+    },
+    {
+      "name": "feed_quiet_desc",
+      "value": "Do not notify about new articles from this source"
+    },
+    {
+      "name": "feed_keep_limit",
+      "value": "Retention limit"
+    },
+    {
+      "name": "feed_keep_limit_desc",
+      "value": "Only read, unstarred articles beyond this many newest ones are removed. 0 = no limit."
+    },
+    {
+      "name": "feed_keep_limit_placeholder",
+      "value": "0 = unlimited"
+    },
+    {
+      "name": "feed_auth_section",
+      "value": "HTTP authentication"
+    },
+    {
+      "name": "feed_http_user",
+      "value": "Username"
+    },
+    {
+      "name": "feed_http_password",
+      "value": "Password"
+    },
+    {
+      "name": "feed_headers",
+      "value": "Custom request headers"
+    },
+    {
+      "name": "feed_headers_placeholder",
+      "value": "One per line, e.g. Authorization: Bearer xxx"
+    },
+    {
+      "name": "feed_sync_info",
+      "value": "Last synced: %s"
+    },
+    {
+      "name": "feed_sync_never",
+      "value": "Never synced"
+    },
+    {
+      "name": "feed_last_error",
+      "value": "Last error: %s"
+    },
+    {
+      "name": "feed_paused_badge",
+      "value": "Paused"
+    },
+    {
+      "name": "filter_rules_title",
+      "value": "Filter rules"
+    },
+    {
+      "name": "filter_rules_desc",
+      "value": "Mark read, star or hide new articles matching a keyword or regular expression"
+    },
+    {
+      "name": "filter_rules_empty",
+      "value": "No rules yet"
+    },
+    {
+      "name": "filter_rule_add",
+      "value": "New rule"
+    },
+    {
+      "name": "filter_rule_field",
+      "value": "Match in"
+    },
+    {
+      "name": "filter_field_title",
+      "value": "Title"
+    },
+    {
+      "name": "filter_field_content",
+      "value": "Content"
+    },
+    {
+      "name": "filter_field_author",
+      "value": "Author"
+    },
+    {
+      "name": "filter_field_link",
+      "value": "Link"
+    },
+    {
+      "name": "filter_field_any",
+      "value": "Any field"
+    },
+    {
+      "name": "filter_rule_match",
+      "value": "Match type"
+    },
+    {
+      "name": "filter_match_contains",
+      "value": "Contains"
+    },
+    {
+      "name": "filter_match_regex",
+      "value": "Regular expression"
+    },
+    {
+      "name": "filter_rule_action",
+      "value": "Action"
+    },
+    {
+      "name": "filter_action_read",
+      "value": "Mark read"
+    },
+    {
+      "name": "filter_action_star",
+      "value": "Star"
+    },
+    {
+      "name": "filter_action_hide",
+      "value": "Hide"
+    },
+    {
+      "name": "filter_rule_pattern",
+      "value": "Keyword / pattern"
+    },
+    {
+      "name": "filter_rule_pattern_placeholder",
+      "value": "e.g. advertisement|sponsored"
+    },
+    {
+      "name": "filter_rule_enabled",
+      "value": "Enabled"
+    },
+    {
+      "name": "filter_rule_save",
+      "value": "Save rule"
+    },
+    {
+      "name": "filter_rule_saved",
+      "value": "Rule saved and applied to existing articles"
+    },
+    {
+      "name": "filter_rule_deleted",
+      "value": "Rule deleted"
+    },
+    {
+      "name": "filter_rule_invalid_pattern",
+      "value": "Invalid regular expression"
+    },
+    {
+      "name": "filter_rule_pattern_required",
+      "value": "Enter a keyword or pattern"
+    },
+    {
+      "name": "filter_rule_delete",
+      "value": "Delete"
+    },
+    {
+      "name": "settings_notify_new_title",
+      "value": "New article notifications"
+    },
+    {
+      "name": "settings_notify_new_desc",
+      "value": "Send a notification per source when a background sync finds new articles (mute individually per feed)"
+    },
+    {
+      "name": "settings_allow_private_title",
+      "value": "Allow private feed hosts"
+    },
+    {
+      "name": "settings_allow_private_desc",
+      "value": "Allow subscribing to localhost / LAN addresses. Off by default so hostile OPML files cannot probe your network."
+    },
+    {
+      "name": "settings_filter_rules_title",
+      "value": "Filter rules"
+    },
+    {
+      "name": "settings_filter_rules_desc",
+      "value": "Auto mark read, star or hide new articles by keyword or regex"
+    },
+    {
+      "name": "notif_feed_new_articles",
+      "value": "%d new articles"
+    },
+    {
+      "name": "account_import_opml_desc_remote",
+      "value": "Import subscriptions from an OPML file into this server account"
+    },
+    {
+      "name": "account_opml_remote_failed",
+      "value": "OPML import failed: %s"
+    },
+    {
+      "name": "account_opml_inoreader_unsupported",
+      "value": "Inoreader does not support importing OPML through its API. Import it on the Inoreader website instead."
+    },
+    {
+      "name": "account_opml_feed_skipped_private",
+      "value": "Skipped private/local URLs in the OPML file (enable private feed hosts in Settings to allow them)"
+    },
+    {
+      "name": "account_opml_remote_unsupported",
+      "value": "This protocol does not support OPML import via API"
+    },
+    {
+      "name": "network_unavailable",
+      "value": "No network connection. Check your connection and try again."
     }
   ]
 }

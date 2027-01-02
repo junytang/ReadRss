@@ -1,3 +1,4 @@
+import { t } from '../common/I18n';
 /**
  * Minimal pull-style XML parser for ArkTS.
  *
@@ -32,6 +33,12 @@ ENTITIES.set('ldquo', '“');
 ENTITIES.set('rdquo', '”');
 ENTITIES.set('amp', '&');
 
+/** Structural ceilings: a hostile feed with thousands of nested tags would
+ *  otherwise recurse through descendants() until the JS stack overflows, and
+ *  per-node objects on the shared heap have no GC backpressure. */
+export const XML_MAX_DEPTH: number = 64;
+export const XML_MAX_NODES: number = 100000;
+
 export class XmlParser {
   private static readonly ENTITIES: Map<string, string> = ENTITIES;
   private src: string = '';
@@ -53,6 +60,7 @@ export class XmlParser {
     this.pos = 0;
     this.root = XmlParser.node('#document');
     this.stack = [this.root];
+    let nodeCount: number = 1;
 
     while (this.pos < this.src.length) {
       const lt: number = this.src.indexOf('<', this.pos);
@@ -103,6 +111,13 @@ export class XmlParser {
         continue;
       }
 
+      if (!raw.startsWith('/') && this.stack.length > XML_MAX_DEPTH) {
+        throw new Error(t('error_xml_too_deep'));
+      }
+      nodeCount++;
+      if (nodeCount > XML_MAX_NODES) {
+        throw new Error(t('error_xml_too_many_nodes'));
+      }
       const selfClosing: boolean = raw.endsWith('/');
       const body: string = selfClosing ? raw.substring(0, raw.length - 1).trim() : raw;
       const spaceIdx: number = this.firstSpace(body);
@@ -276,24 +291,42 @@ export class XmlParser {
     return found;
   }
 
-  /** Accumulator form avoids one temporary array and spread per tree level. */
+  /** Iterative pre-order walk (explicit stack): parsing already caps depth,
+   *  but traversal must not depend on the JS call stack either. */
   private static collectDescendants(node: XmlNode, name: string, out: XmlNode[]): void {
-    for (const item of node.children) {
+    const stack: XmlNode[] = [];
+    for (let i: number = node.children.length - 1; i >= 0; i--) {
+      stack.push(node.children[i]);
+    }
+    while (stack.length > 0) {
+      const item: XmlNode | undefined = stack.pop();
+      if (item === undefined) {
+        break;
+      }
       if (XmlParser.localName(item.name) === name) {
         out.push(item);
       }
-      XmlParser.collectDescendants(item, name, out);
+      for (let i: number = item.children.length - 1; i >= 0; i--) {
+        stack.push(item.children[i]);
+      }
     }
   }
 
   static firstDescendant(node: XmlNode, name: string): XmlNode | undefined {
-    for (const item of node.children) {
+    const stack: XmlNode[] = [];
+    for (let i: number = node.children.length - 1; i >= 0; i--) {
+      stack.push(node.children[i]);
+    }
+    while (stack.length > 0) {
+      const item: XmlNode | undefined = stack.pop();
+      if (item === undefined) {
+        break;
+      }
       if (XmlParser.localName(item.name) === name) {
         return item;
       }
-      const nested: XmlNode | undefined = XmlParser.firstDescendant(item, name);
-      if (nested) {
-        return nested;
+      for (let i: number = item.children.length - 1; i >= 0; i--) {
+        stack.push(item.children[i]);
       }
     }
     return undefined;

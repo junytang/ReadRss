@@ -2,6 +2,7 @@ import { FeedGroup } from '../model/Models';
 import { rssRepository } from '../rss/RssRepository';
 
 import { ToastUtil } from '../common/ToastUtil';
+import { t } from '../common/I18n';
 import { GroupPickerView } from './GroupPickerView';
 import {
   SCRIM_COLOR,
@@ -57,7 +58,7 @@ export struct FeedSubscribeDialog {
     }
     const url: string = this.url.trim();
     if (url.length === 0) {
-      ToastUtil.show(this.getUIContext(), '地址不能为空');
+      ToastUtil.show(this.getUIContext(), t('feed_subscribe_url_required'));
       return;
     }
     const name: string = this.name.trim();
@@ -68,10 +69,10 @@ export struct FeedSubscribeDialog {
         name.length > 0 ? name : undefined,
         this.selectedGroupId.length > 0 ? this.selectedGroupId : undefined
       );
-      ToastUtil.show(this.getUIContext(), '订阅成功');
+      ToastUtil.show(this.getUIContext(), t('feed_subscribe_success'));
       this.onSubscribed();
     } catch (error) {
-      ToastUtil.show(this.getUIContext(), dialogFailMessage('订阅失败：', error as Error));
+      ToastUtil.show(this.getUIContext(), dialogFailMessage(t('feed_subscribe_failed_prefix'), error as Error));
     } finally {
       this.subscribing = false;
     }
@@ -81,7 +82,7 @@ export struct FeedSubscribeDialog {
   dialogCard(): void {
     Column() {
       Row() {
-        Text('添加订阅').fontFamily(this.appFont())
+        Text(t('feed_subscribe_title')).fontFamily(this.appFont())
           .fontSize(this.fs(17))
           .fontWeight(FontWeight.Medium)
           .fontColor(this.textColor())
@@ -96,13 +97,13 @@ export struct FeedSubscribeDialog {
       }
       .width('100%')
 
-      Text('名称').fontFamily(this.appFont())
+      Text(t('feed_subscribe_name')).fontFamily(this.appFont())
         .fontSize(this.fs(14))
         .fontColor(this.secondaryColor())
         .margin({ top: 16, bottom: 4 })
         .alignSelf(ItemAlign.Start)
 
-      TextInput({ text: this.name, placeholder: '订阅源名称（选填）' })
+      TextInput({ text: this.name, placeholder: t('feed_subscribe_name_placeholder') })
         .width('100%')
         .height(46)
         .fontSize(this.fs(15))
@@ -116,7 +117,7 @@ export struct FeedSubscribeDialog {
           this.name = value;
         })
 
-      Text('订阅地址').fontFamily(this.appFont())
+      Text(t('feed_subscribe_url')).fontFamily(this.appFont())
         .fontSize(this.fs(14))
         .fontColor(this.secondaryColor())
         .margin({ top: 14, bottom: 4 })
@@ -140,7 +141,7 @@ export struct FeedSubscribeDialog {
           this.subscribe();
         })
 
-      Text('分组').fontFamily(this.appFont())
+      Text(t('feed_group')).fontFamily(this.appFont())
         .fontSize(this.fs(14))
         .fontColor(this.secondaryColor())
         .margin({ top: 14, bottom: 4 })
@@ -151,7 +152,7 @@ export struct FeedSubscribeDialog {
         selectedGroupId: this.selectedGroupId,
       })
 
-      Button('订阅', { type: ButtonType.Normal })
+      Button(t('feed_subscribe_action'), { type: ButtonType.Normal })
         .fontFamily(this.appFont())
         .fontSize(this.fs(15))
         .fontColor(Color.White)

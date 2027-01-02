@@ -1,17 +1,21 @@
 import { Article } from '../model/Models';
 import { WebViewStyle } from './WebViewStyle';
 import { WebViewHtml } from './WebViewHtml';
+import { sanitizeArticleHtml } from './HtmlSanitizer';
 import { FULL_CONTENT_VERSION_MARKER } from './FullContentFetcher';
+import { t } from '../common/I18n';
 
 /** Body used by the reader-style live preview. It is rendered through the very
- *  same build() pipeline as a real article, so the preview cannot drift. */
-const PREVIEW_BODY: string =
-  '<h1>一级标题示例</h1>' +
-  '<p>第一段占位文字，用来实时预览正文字号、行距、字体、字符间距和对齐方式。调整下方设置，这里会按照实际全文阅读的样式立即变化。</p>' +
-  '<h2>二级标题示例</h2>' +
-  '<p>第二段占位文字。全文阅读的正文会以设置的字号、页边距、行距和字符间距显示，段落之间保留一个字号的间距。</p>' +
-  '<h3>三级标题示例</h3>' +
-  '<p>第三段占位文字，用来观察两端对齐与字符间距在整段文字中的效果。</p>';
+ *  same build() pipeline as a real article, so the preview cannot drift.
+ *  Built lazily so the strings follow the active app language. */
+function previewBody(): string {
+  return `<h1>${t('reader_preview_h1')}</h1>` +
+    `<p>${t('reader_preview_p1')}</p>` +
+    `<h2>${t('reader_preview_h2')}</h2>` +
+    `<p>${t('reader_preview_p2')}</p>` +
+    `<h3>${t('reader_preview_h3')}</h3>` +
+    `<p>${t('reader_preview_p3')}</p>`;
+}
 
 /** Builds the reader HTML using the same template/CSS system as Android's WebViewHtml. */
 export class HtmlBuilder {
@@ -22,8 +26,8 @@ export class HtmlBuilder {
     extraCss: string = '', themeIndex: number = 0
   ): string {
     const sample: Article = {
-      id: 'preview', feedId: '', feedTitle: '', title: '预览标题', author: '',
-      link: '', summary: '', content: PREVIEW_BODY, fullContent: '', imageUrl: '',
+      id: 'preview', feedId: '', feedTitle: '', title: t('reader_preview_title'), author: '',
+      link: '', summary: '', content: previewBody(), fullContent: '', imageUrl: '',
       publishedAt: 0, isRead: true, isStarred: false,
     };
     return HtmlBuilder.build(
@@ -43,6 +47,12 @@ export class HtmlBuilder {
     // (e.g. a JS-rendered site); fall back to the RSS content, which often has
     // the images and text the feed provided.
     let body: string = article.fullContent.replace(FULL_CONTENT_VERSION_MARKER, '');
+    // An extraction that came back as an empty wrapper (older cache entries,
+    // or a page whose body was stripped) must not blank the reader while the
+    // feed itself carries a body.
+    if (body.length > 0 && !HtmlBuilder.hasSubstance(body) && article.content.length > 0) {
+      body = article.content;
+    }
     if (body.length === 0) {
       body = article.content;
     }
@@ -70,6 +80,10 @@ export class HtmlBuilder {
     if (/["']\/\//.test(body)) {
       body = body.replace(/(["'])(\/\/[^"']+)\1/g, '$1https:$2$1');
     }
+    // Untrusted RSS/full-text HTML is rendered in a WebView with JavaScript
+    // enabled; strip scripts, event handlers and script-capable URLs first.
+    // Runs last so no later transform can re-introduce an unsafe attribute.
+    body = sanitizeArticleHtml(body);
 
     const style: string = WebViewStyle.get(
       dark, fontSize, fontFamily, pageMargin, lineSpacing,
@@ -79,6 +93,15 @@ export class HtmlBuilder {
       ? HtmlBuilder.escape(article.link)
       : '';
     return WebViewHtml.fill(style, baseHref, body);
+  }
+
+  /** True when the body has visible text or media, not just empty wrappers. */
+  private static hasSubstance(html: string): boolean {
+    if (/<(?:img|video|iframe|picture|audio)\b/i.test(html)) {
+      return true;
+    }
+    const text: string = html.replace(/<[^>]*>/g, ' ').replace(/&[a-z#0-9]+;/gi, ' ').trim();
+    return text.length >= 1;
   }
 
   private static attribute(tag: string, name: string): string {

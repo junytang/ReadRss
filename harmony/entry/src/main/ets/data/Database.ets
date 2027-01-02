@@ -2,7 +2,8 @@ import { relationalStore } from '@kit.ArkData';
 import { common } from '@kit.AbilityKit';
 import { DB_NAME } from '../common/Constants';
 import { Account, AccountType, EMPTY_SECURITY_KEY, isValidAccountType } from '../account/AccountModels';
-import { Article, ArticleNeighbors, Feed, FeedGroup } from '../model/Models';
+import { Article, ArticleNeighbors, Feed, FeedGroup, FilterRule } from '../model/Models';
+import { evaluateFilterRules, FilterOutcome } from '../rss/FilterRules';
 import { Logger } from '../common/Logger';
 import { PendingFilterIds } from '../rss/StatusDiffs';
 import { isAccountDeleted, markAccountDeleted, unmarkAccountDeleted } from '../account/AccountTombstones';
@@ -18,6 +19,18 @@ export interface ArticleCounts {
 export interface ArticleContentUpdate {
   id: string;
   content: string;
+}
+
+interface FeedLimitTarget {
+  id: string;
+  limit: number;
+}
+
+/** Result counts of applying filter rules to already stored articles. */
+export interface FilterApplyCounts {
+  read: number;
+  starred: number;
+  hidden: number;
 }
 
 /** Minimal read/star state of an article, used for remote reconciliation. */
@@ -62,7 +75,7 @@ export interface ArticleCursor {
 class ReadYouDatabase {
   /** Bump whenever the CREATE/ALTER block below changes: the fast path then
    *  re-runs the (idempotent) DDL once and records the new version. */
-  private static readonly SCHEMA_VERSION: number = 3;
+  private static readonly SCHEMA_VERSION: number = 5;
   private static readonly SCHEMA_META_TABLE: string =
     'CREATE TABLE IF NOT EXISTS schema_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)';
 
@@ -184,7 +197,31 @@ class ReadYouDatabase {
         url TEXT NOT NULL,
         group_id TEXT NOT NULL DEFAULT '',
         icon_url TEXT NOT NULL DEFAULT '',
-        sort_order INTEGER NOT NULL DEFAULT 0
+        sort_order INTEGER NOT NULL DEFAULT 0,
+        source_title TEXT NOT NULL DEFAULT '',
+        paused INTEGER NOT NULL DEFAULT 0,
+        quiet INTEGER NOT NULL DEFAULT 0,
+        keep_limit INTEGER NOT NULL DEFAULT 0,
+        http_user TEXT NOT NULL DEFAULT '',
+        http_pass TEXT NOT NULL DEFAULT '',
+        custom_headers TEXT NOT NULL DEFAULT '',
+        last_error TEXT NOT NULL DEFAULT '',
+        last_synced_at INTEGER NOT NULL DEFAULT 0,
+        etag TEXT NOT NULL DEFAULT '',
+        last_modified TEXT NOT NULL DEFAULT '',
+        content_hash TEXT NOT NULL DEFAULT ''
+      )`
+    );
+    await this.exec(
+      `CREATE TABLE IF NOT EXISTS filter_rule (
+        id TEXT PRIMARY KEY,
+        account_id TEXT NOT NULL DEFAULT '1',
+        feed_id TEXT NOT NULL DEFAULT '',
+        field INTEGER NOT NULL DEFAULT 0,
+        match_mode INTEGER NOT NULL DEFAULT 0,
+        pattern TEXT NOT NULL DEFAULT '',
+        action INTEGER NOT NULL DEFAULT 0,
+        enabled INTEGER NOT NULL DEFAULT 1
       )`
     );
     await this.exec(
@@ -211,6 +248,18 @@ class ReadYouDatabase {
 
     // Forward-compatible upgrades from earlier MVP schemas.
     await this.tryExecute('ALTER TABLE feed ADD COLUMN account_id TEXT NOT NULL DEFAULT \'1\'');
+    await this.tryExecute('ALTER TABLE feed ADD COLUMN source_title TEXT NOT NULL DEFAULT \'\'');
+    await this.tryExecute('ALTER TABLE feed ADD COLUMN paused INTEGER NOT NULL DEFAULT 0');
+    await this.tryExecute('ALTER TABLE feed ADD COLUMN quiet INTEGER NOT NULL DEFAULT 0');
+    await this.tryExecute('ALTER TABLE feed ADD COLUMN keep_limit INTEGER NOT NULL DEFAULT 0');
+    await this.tryExecute('ALTER TABLE feed ADD COLUMN http_user TEXT NOT NULL DEFAULT \'\'');
+    await this.tryExecute('ALTER TABLE feed ADD COLUMN http_pass TEXT NOT NULL DEFAULT \'\'');
+    await this.tryExecute('ALTER TABLE feed ADD COLUMN custom_headers TEXT NOT NULL DEFAULT \'\'');
+    await this.tryExecute('ALTER TABLE feed ADD COLUMN last_error TEXT NOT NULL DEFAULT \'\'');
+    await this.tryExecute('ALTER TABLE feed ADD COLUMN last_synced_at INTEGER NOT NULL DEFAULT 0');
+    await this.tryExecute('ALTER TABLE feed ADD COLUMN etag TEXT NOT NULL DEFAULT \'\'');
+    await this.tryExecute('ALTER TABLE feed ADD COLUMN last_modified TEXT NOT NULL DEFAULT \'\'');
+    await this.tryExecute('ALTER TABLE feed ADD COLUMN content_hash TEXT NOT NULL DEFAULT \'\'');
     await this.tryExecute('ALTER TABLE article ADD COLUMN account_id TEXT NOT NULL DEFAULT \'1\'');
     await this.tryExecute('ALTER TABLE article ADD COLUMN full_content TEXT NOT NULL DEFAULT \'\'');
     await this.tryExecute('ALTER TABLE account ADD COLUMN sync_interval INTEGER NOT NULL DEFAULT 30');
@@ -220,6 +269,7 @@ class ReadYouDatabase {
     await this.tryExecute('ALTER TABLE account ADD COLUMN keep_archived INTEGER NOT NULL DEFAULT 2592000000');
     await this.tryExecute('ALTER TABLE account ADD COLUMN sync_block_list TEXT NOT NULL DEFAULT \'\'');
     await this.exec('CREATE INDEX IF NOT EXISTS idx_feed_account ON feed(account_id)');
+    await this.exec('CREATE INDEX IF NOT EXISTS idx_filter_rule_account ON filter_rule(account_id)');
     await this.exec('CREATE INDEX IF NOT EXISTS idx_article_account ON article(account_id)');
     await this.exec('CREATE INDEX IF NOT EXISTS idx_group_account ON feed_group(account_id)');
     // Composite indexes covering the list queries: account scope + the
@@ -438,6 +488,12 @@ class ReadYouDatabase {
     await this.insertAccount(account);
   }
 
+  /** Update only the credential marker column (legacy-DES → vault migration),
+   *  so a migration cannot overwrite sync settings changed concurrently. */
+  async updateAccountSecurityKey(id: string, securityKey: string): Promise<void> {
+    await this.exec('UPDATE account SET security_key = ? WHERE id = ?', [securityKey, id]);
+  }
+
   async updateAccountSyncState(id: string, updateAt: number, lastArticleId: string | null): Promise<void> {
     await this.exec(
       'UPDATE account SET update_at = ?, last_article_id = ? WHERE id = ?',
@@ -506,6 +562,7 @@ class ReadYouDatabase {
       await this.exec('DELETE FROM article WHERE account_id = ?', [id]);
       await this.exec('DELETE FROM feed WHERE account_id = ?', [id]);
       await this.exec('DELETE FROM feed_group WHERE account_id = ?', [id]);
+      await this.exec('DELETE FROM filter_rule WHERE account_id = ?', [id]);
       await this.exec('DELETE FROM account WHERE id = ?', [id]);
     });
   }
@@ -611,7 +668,9 @@ class ReadYouDatabase {
     // feed: this runs on every sync batch tick, so the per-feed subqueries made
     // badge refreshes cost O(feeds × articles).
     const sql: string =
-      `SELECT f.id, f.title, f.url, f.group_id, f.icon_url, f.sort_order,
+      `SELECT f.id, f.title, f.url, f.group_id, f.icon_url, f.sort_order, f.source_title,
+              f.paused, f.quiet, f.keep_limit, f.http_user, f.http_pass, f.custom_headers,
+              f.last_error, f.last_synced_at, f.etag, f.last_modified, f.content_hash,
               COALESCE(a.unread_count, 0) AS unread_count,
               COALESCE(a.starred_count, 0) AS starred_count
        FROM feed f
@@ -633,6 +692,18 @@ class ReadYouDatabase {
       const groupCol: number = this.colIndex(rs, 'group_id');
       const iconCol: number = this.colIndex(rs, 'icon_url');
       const sortCol: number = this.colIndex(rs, 'sort_order');
+      const sourceTitleCol: number = this.colIndex(rs, 'source_title');
+      const pausedCol: number = this.colIndex(rs, 'paused');
+      const quietCol: number = this.colIndex(rs, 'quiet');
+      const keepLimitCol: number = this.colIndex(rs, 'keep_limit');
+      const httpUserCol: number = this.colIndex(rs, 'http_user');
+      const httpPassCol: number = this.colIndex(rs, 'http_pass');
+      const headersCol: number = this.colIndex(rs, 'custom_headers');
+      const lastErrorCol: number = this.colIndex(rs, 'last_error');
+      const lastSyncedCol: number = this.colIndex(rs, 'last_synced_at');
+      const etagCol: number = this.colIndex(rs, 'etag');
+      const lastModifiedCol: number = this.colIndex(rs, 'last_modified');
+      const contentHashCol: number = this.colIndex(rs, 'content_hash');
       const unreadCol: number = this.colIndex(rs, 'unread_count');
       const starredCol: number = this.colIndex(rs, 'starred_count');
       while (this.nextRow(rs)) {
@@ -645,6 +716,18 @@ class ReadYouDatabase {
           sortOrder: this.lng(rs, sortCol),
           unreadCount: this.lng(rs, unreadCol),
           starredCount: this.lng(rs, starredCol),
+          sourceTitle: this.str(rs, sourceTitleCol),
+          paused: this.lng(rs, pausedCol) === 1,
+          quiet: this.lng(rs, quietCol) === 1,
+          keepLimit: this.lng(rs, keepLimitCol),
+          httpUser: this.str(rs, httpUserCol),
+          httpPass: this.str(rs, httpPassCol),
+          customHeaders: this.str(rs, headersCol),
+          lastError: this.str(rs, lastErrorCol),
+          lastSyncedAt: this.lng(rs, lastSyncedCol),
+          etag: this.str(rs, etagCol),
+          lastModified: this.str(rs, lastModifiedCol),
+          contentHash: this.str(rs, contentHashCol),
         });
       }
     } finally {
@@ -653,25 +736,46 @@ class ReadYouDatabase {
     return result;
   }
 
+  /** Single feed row WITH its advanced settings and persisted sync state. */
+  private readonly feedRowColumns: string =
+    `id, title, url, group_id, icon_url, sort_order, source_title, paused, quiet, keep_limit,
+     http_user, http_pass, custom_headers, last_error, last_synced_at, etag, last_modified,
+     content_hash`;
+
+  private readFeedRow(rs: relationalStore.ResultSet, unreadCount: number, starredCount: number): Feed {
+    return {
+      id: this.str(rs, this.colIndex(rs, 'id')),
+      title: this.str(rs, this.colIndex(rs, 'title')),
+      url: this.str(rs, this.colIndex(rs, 'url')),
+      groupId: this.str(rs, this.colIndex(rs, 'group_id')),
+      iconUrl: this.str(rs, this.colIndex(rs, 'icon_url')),
+      sortOrder: this.lng(rs, this.colIndex(rs, 'sort_order')),
+      unreadCount: unreadCount,
+      starredCount: starredCount,
+      sourceTitle: this.str(rs, this.colIndex(rs, 'source_title')),
+      paused: this.lng(rs, this.colIndex(rs, 'paused')) === 1,
+      quiet: this.lng(rs, this.colIndex(rs, 'quiet')) === 1,
+      keepLimit: this.lng(rs, this.colIndex(rs, 'keep_limit')),
+      httpUser: this.str(rs, this.colIndex(rs, 'http_user')),
+      httpPass: this.str(rs, this.colIndex(rs, 'http_pass')),
+      customHeaders: this.str(rs, this.colIndex(rs, 'custom_headers')),
+      lastError: this.str(rs, this.colIndex(rs, 'last_error')),
+      lastSyncedAt: this.lng(rs, this.colIndex(rs, 'last_synced_at')),
+      etag: this.str(rs, this.colIndex(rs, 'etag')),
+      lastModified: this.str(rs, this.colIndex(rs, 'last_modified')),
+      contentHash: this.str(rs, this.colIndex(rs, 'content_hash')),
+    };
+  }
+
   /** Single feed row; used by the reader to resolve its source icon. */
   async getFeedById(id: string): Promise<Feed | undefined> {
     const rs = await this.query(
-      `SELECT id, title, url, group_id, icon_url, sort_order
-       FROM feed WHERE id = ? LIMIT 1`,
+      `SELECT ${this.feedRowColumns} FROM feed WHERE id = ? LIMIT 1`,
       [id]
     );
     try {
       if (this.nextRow(rs)) {
-        return {
-          id: this.str(rs, this.colIndex(rs, 'id')),
-          title: this.str(rs, this.colIndex(rs, 'title')),
-          url: this.str(rs, this.colIndex(rs, 'url')),
-          groupId: this.str(rs, this.colIndex(rs, 'group_id')),
-          iconUrl: this.str(rs, this.colIndex(rs, 'icon_url')),
-          sortOrder: this.lng(rs, this.colIndex(rs, 'sort_order')),
-          unreadCount: 0,
-          starredCount: 0,
-        };
+        return this.readFeedRow(rs, 0, 0);
       }
     } finally {
       this.closeRs(rs);
@@ -681,22 +785,12 @@ class ReadYouDatabase {
 
   async getFeedByUrl(accountId: string, url: string): Promise<Feed | undefined> {
     const rs = await this.query(
-      `SELECT id, title, url, group_id, icon_url, sort_order, 0 AS unread_count
-       FROM feed WHERE account_id = ? AND url = ? LIMIT 1`,
+      `SELECT ${this.feedRowColumns} FROM feed WHERE account_id = ? AND url = ? LIMIT 1`,
       [accountId, url]
     );
     try {
       if (this.nextRow(rs)) {
-        return {
-          id: this.str(rs, this.colIndex(rs, 'id')),
-          title: this.str(rs, this.colIndex(rs, 'title')),
-          url: this.str(rs, this.colIndex(rs, 'url')),
-          groupId: this.str(rs, this.colIndex(rs, 'group_id')),
-          iconUrl: this.str(rs, this.colIndex(rs, 'icon_url')),
-          sortOrder: this.lng(rs, this.colIndex(rs, 'sort_order')),
-          unreadCount: 0,
-          starredCount: 0,
-        };
+        return this.readFeedRow(rs, 0, 0);
       }
     } finally {
       this.closeRs(rs);
@@ -708,10 +802,18 @@ class ReadYouDatabase {
     if (isAccountDeleted(accountId)) {
       return;
     }
+    // Upsert only the identity/display columns: an INSERT OR REPLACE would
+    // delete + re-insert the row and reset the per-feed settings/checkpoint
+    // columns (paused, keep_limit, etag, last_synced_at, …) on every sync.
     await this.exec(
-      `INSERT OR REPLACE INTO feed (id, account_id, title, url, group_id, icon_url, sort_order)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [feed.id, accountId, feed.title, feed.url, feed.groupId, feed.iconUrl, feed.sortOrder]
+      `INSERT INTO feed (id, account_id, title, url, group_id, icon_url, sort_order, source_title)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET
+         account_id = excluded.account_id, title = excluded.title, url = excluded.url,
+         group_id = excluded.group_id, icon_url = excluded.icon_url,
+         sort_order = excluded.sort_order, source_title = excluded.source_title`,
+      [feed.id, accountId, feed.title, feed.url, feed.groupId, feed.iconUrl, feed.sortOrder,
+        feed.sourceTitle ?? '']
     );
   }
 
@@ -721,22 +823,28 @@ class ReadYouDatabase {
     if (feeds.length === 0 || isAccountDeleted(accountId)) {
       return;
     }
-    const chunkSize: number = this.chunkSizeFor(7);
+    const chunkSize: number = this.chunkSizeFor(8);
     await this.withTransaction(async () => {
       if (isAccountDeleted(accountId)) {
         return;
       }
       for (let i: number = 0; i < feeds.length; i += chunkSize) {
         const chunk: Feed[] = feeds.slice(i, i + chunkSize);
-        const values: string = chunk.map((): string => '(?, ?, ?, ?, ?, ?, ?)').join(', ');
+        const values: string = chunk.map((): string => '(?, ?, ?, ?, ?, ?, ?, ?)').join(', ');
         const args: Array<string | number> = [];
         for (const feed of chunk) {
           args.push(
-            feed.id, accountId, feed.title, feed.url, feed.groupId, feed.iconUrl, feed.sortOrder
+            feed.id, accountId, feed.title, feed.url, feed.groupId, feed.iconUrl, feed.sortOrder,
+            feed.sourceTitle ?? ''
           );
         }
         await this.exec(
-          `INSERT OR REPLACE INTO feed (id, account_id, title, url, group_id, icon_url, sort_order) VALUES ${values}`,
+          `INSERT INTO feed (id, account_id, title, url, group_id, icon_url, sort_order, source_title)
+           VALUES ${values}
+           ON CONFLICT(id) DO UPDATE SET
+             account_id = excluded.account_id, title = excluded.title, url = excluded.url,
+             group_id = excluded.group_id, icon_url = excluded.icon_url,
+             sort_order = excluded.sort_order, source_title = excluded.source_title`,
           args
         );
       }
@@ -792,10 +900,37 @@ class ReadYouDatabase {
     return added;
   }
 
+  /** Feed ids of one account (account deletion cleanup). */
+  async listFeedIds(accountId: string): Promise<string[]> {
+    const ids: string[] = [];
+    const rs = await this.query('SELECT id FROM feed WHERE account_id = ?', [accountId]);
+    try {
+      const idCol: number = this.colIndex(rs, 'id');
+      while (this.nextRow(rs)) {
+        ids.push(this.str(rs, idCol));
+      }
+    } finally {
+      this.closeRs(rs);
+    }
+    return ids;
+  }
+
   async deleteFeedById(id: string): Promise<void> {
     await this.withTransaction(async () => {
       await this.exec('DELETE FROM article WHERE feed_id = ?', [id]);
       await this.exec('DELETE FROM feed WHERE id = ?', [id]);
+    });
+  }
+
+  /** Unsubscribe a local feed while keeping the user's starred articles.
+   *  Unstarred articles and the feed row are removed; starred rows stay in the
+   *  database (their feed_id becomes a dangling reference, harmless because
+   *  feed-scoped queries resolve through the feed table) so the Starred tab
+   *  keeps showing them. */
+  async deleteFeedKeepingStarred(feedId: string): Promise<void> {
+    await this.withTransaction(async (): Promise<void> => {
+      await this.exec('DELETE FROM article WHERE feed_id = ? AND is_starred = 0', [feedId]);
+      await this.exec('DELETE FROM feed WHERE id = ?', [feedId]);
     });
   }
 
@@ -822,6 +957,203 @@ class ReadYouDatabase {
         await this.exec('DELETE FROM feed WHERE id = ?', [id]);
       }
     });
+  }
+
+  // ---------------------- feed settings & sync state -----------------------
+
+  /** Persist the per-feed advanced settings edited in FeedEditDialog. The
+   *  password / headers arguments are vault markers, never plaintext. */
+  async updateFeedSettings(
+    feedId: string, paused: boolean, quiet: boolean, keepLimit: number,
+    httpUser: string, httpPassMarker: string, headersMarker: string
+  ): Promise<void> {
+    await this.exec(
+      `UPDATE feed SET paused = ?, quiet = ?, keep_limit = ?, http_user = ?, http_pass = ?,
+         custom_headers = ? WHERE id = ?`,
+      [paused ? 1 : 0, quiet ? 1 : 0, keepLimit, httpUser, httpPassMarker, headersMarker, feedId]
+    );
+  }
+
+  /** Record a successful fetch / 304 / unchanged-hash sync: store the new
+   *  validators and timestamp, clear the previous error. */
+  async updateFeedFetchSuccess(
+    feedId: string, etag: string, lastModified: string, contentHash: string, syncedAt: number
+  ): Promise<void> {
+    await this.exec(
+      `UPDATE feed SET etag = ?, last_modified = ?, content_hash = ?, last_synced_at = ?,
+         last_error = '' WHERE id = ?`,
+      [etag, lastModified, contentHash, syncedAt, feedId]
+    );
+  }
+
+  /** Record a failed fetch for one feed (the previous last_synced_at stays so
+   *  the UI can still say when it last succeeded). */
+  async updateFeedSyncError(feedId: string, error: string): Promise<void> {
+    await this.exec('UPDATE feed SET last_error = ? WHERE id = ?', [error.substring(0, 300), feedId]);
+  }
+
+  /** Remote protocols sync the whole account in one request: stamp every feed
+   *  of the account and clear any previous error on success. */
+  async markFeedsSynced(accountId: string, syncedAt: number): Promise<void> {
+    await this.exec(
+      "UPDATE feed SET last_synced_at = ?, last_error = '' WHERE account_id = ?",
+      [syncedAt, accountId]
+    );
+  }
+
+  async markFeedsSyncError(accountId: string, error: string): Promise<void> {
+    await this.exec(
+      'UPDATE feed SET last_error = ? WHERE account_id = ?',
+      [error.substring(0, 300), accountId]
+    );
+  }
+
+  /** Per-feed retention: delete read + unstarred articles beyond the newest
+   *  `keepLimit` rows of that feed. Unread and starred articles are kept. */
+  async trimFeedArticles(feedId: string, keepLimit: number): Promise<void> {
+    if (keepLimit <= 0) {
+      return;
+    }
+    await this.withTransaction(async (): Promise<void> => {
+      await this.exec(
+        `DELETE FROM article WHERE feed_id = ? AND is_read = 1 AND is_starred = 0
+           AND id NOT IN (
+             SELECT id FROM article WHERE feed_id = ?
+             ORDER BY published_at DESC, id DESC LIMIT ?
+           )`,
+        [feedId, feedId, keepLimit]
+      );
+    });
+  }
+
+  /** Apply every feed's keep_limit after a sync (all protocols). */
+  async trimAccountFeedArticles(accountId: string): Promise<void> {
+    const rs = await this.query(
+      'SELECT id, keep_limit FROM feed WHERE account_id = ? AND keep_limit > 0', [accountId]);
+    const targets: FeedLimitTarget[] = [];
+    try {
+      const idCol: number = this.colIndex(rs, 'id');
+      const limitCol: number = this.colIndex(rs, 'keep_limit');
+      while (this.nextRow(rs)) {
+        targets.push({ id: this.str(rs, idCol), limit: this.lng(rs, limitCol) });
+      }
+    } finally {
+      this.closeRs(rs);
+    }
+    for (const target of targets) {
+      await this.trimFeedArticles(target.id, target.limit);
+    }
+  }
+
+  // ------------------------------ filter rules -----------------------------
+
+  async listFilterRules(accountId: string): Promise<FilterRule[]> {
+    const result: FilterRule[] = [];
+    const rs = await this.query(
+      `SELECT id, feed_id, field, match_mode, pattern, action, enabled
+       FROM filter_rule WHERE account_id = ? ORDER BY rowid ASC`,
+      [accountId]
+    );
+    try {
+      const idCol: number = this.colIndex(rs, 'id');
+      const feedCol: number = this.colIndex(rs, 'feed_id');
+      const fieldCol: number = this.colIndex(rs, 'field');
+      const matchCol: number = this.colIndex(rs, 'match_mode');
+      const patternCol: number = this.colIndex(rs, 'pattern');
+      const actionCol: number = this.colIndex(rs, 'action');
+      const enabledCol: number = this.colIndex(rs, 'enabled');
+      while (this.nextRow(rs)) {
+        result.push({
+          id: this.str(rs, idCol),
+          feedId: this.str(rs, feedCol),
+          field: this.lng(rs, fieldCol),
+          matchMode: this.lng(rs, matchCol),
+          pattern: this.str(rs, patternCol),
+          action: this.lng(rs, actionCol),
+          enabled: this.lng(rs, enabledCol) === 1,
+        });
+      }
+    } finally {
+      this.closeRs(rs);
+    }
+    return result;
+  }
+
+  async upsertFilterRule(rule: FilterRule, accountId: string): Promise<void> {
+    if (isAccountDeleted(accountId)) {
+      return;
+    }
+    await this.exec(
+      `INSERT INTO filter_rule (id, account_id, feed_id, field, match_mode, pattern, action, enabled)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET
+         feed_id = excluded.feed_id, field = excluded.field, match_mode = excluded.match_mode,
+         pattern = excluded.pattern, action = excluded.action, enabled = excluded.enabled`,
+      [rule.id, accountId, rule.feedId, rule.field, rule.matchMode, rule.pattern, rule.action,
+        rule.enabled ? 1 : 0]
+    );
+  }
+
+  async deleteFilterRule(id: string): Promise<void> {
+    await this.exec('DELETE FROM filter_rule WHERE id = ?', [id]);
+  }
+
+  /** Re-apply the account's rules to articles already stored (used right
+   *  after a rule is saved/toggled/deleted so the change is visible at once).
+   *  Read-only rows are never touched; a hidden match deletes only unstarred
+   *  rows (starred articles stay reachable in the Starred tab). */
+  async applyFilterRulesToExisting(accountId: string): Promise<FilterApplyCounts> {
+    const counts: FilterApplyCounts = { read: 0, starred: 0, hidden: 0 };
+    if (isAccountDeleted(accountId)) {
+      return counts;
+    }
+    const rules: FilterRule[] = await this.listFilterRules(accountId);
+    if (rules.length === 0) {
+      return counts;
+    }
+    const rows: Article[] = [];
+    const rs = await this.query(
+      `SELECT a.id, a.feed_id, a.feed_title, a.title, a.author, a.link,
+              a.summary, a.content, a.full_content, a.image_url, a.published_at,
+              a.is_read, a.is_starred
+       FROM article a WHERE a.account_id = ? AND (a.is_read = 0 OR a.is_starred = 0)`,
+      [accountId]
+    );
+    try {
+      const cols: ArticleColumns = this.articleColumns(rs);
+      while (this.nextRow(rs)) {
+        rows.push(this.readArticle(rs, cols));
+      }
+    } finally {
+      this.closeRs(rs);
+    }
+    if (rows.length === 0) {
+      return counts;
+    }
+    await this.withTransaction(async (): Promise<void> => {
+      if (isAccountDeleted(accountId)) {
+        return;
+      }
+      for (const article of rows) {
+        const outcome: FilterOutcome = evaluateFilterRules(article, rules);
+        if (outcome.hidden) {
+          if (!article.isStarred) {
+            await this.exec('DELETE FROM article WHERE id = ?', [article.id]);
+            counts.hidden += 1;
+          }
+        } else {
+          if (outcome.markRead && !article.isRead) {
+            await this.exec('UPDATE article SET is_read = 1 WHERE id = ?', [article.id]);
+            counts.read += 1;
+          }
+          if (outcome.star && !article.isStarred) {
+            await this.exec('UPDATE article SET is_starred = 1 WHERE id = ?', [article.id]);
+            counts.starred += 1;
+          }
+        }
+      }
+    });
+    return counts;
   }
 
   // ------------------------------ articles --------------------------------
@@ -1043,6 +1375,31 @@ class ReadYouDatabase {
     if (isAccountDeleted(accountId)) {
       return 0;
     }
+    // Lightweight filter rules run on the way into the DB, so every protocol
+    // (local, GReader/FreshRSS, Miniflux, Fever) obeys them. A hidden match is
+    // simply never inserted; mark-read / star become the initial row state.
+    let effective: Article[] = articles;
+    const rules: FilterRule[] = await this.listFilterRules(accountId);
+    if (rules.length > 0) {
+      const kept: Article[] = [];
+      for (const candidate of articles) {
+        const outcome: FilterOutcome = evaluateFilterRules(candidate, rules);
+        if (outcome.hidden) {
+          continue;
+        }
+        if (outcome.markRead) {
+          candidate.isRead = true;
+        }
+        if (outcome.star) {
+          candidate.isStarred = true;
+        }
+        kept.push(candidate);
+      }
+      effective = kept;
+      if (effective.length === 0) {
+        return 0;
+      }
+    }
     // Local subscriptions must not overwrite existing rows: Android's
     // insertListIfNotExist filters out links already in the DB, otherwise a
     // re-sync would reset is_read/is_starred and clear full_content (forcing a
@@ -1063,8 +1420,8 @@ class ReadYouDatabase {
       if (isAccountDeleted(accountId)) {
         return;
       }
-      for (let i: number = 0; i < articles.length; i += chunkSize) {
-        let chunk: Article[] = articles.slice(i, i + chunkSize);
+      for (let i: number = 0; i < effective.length; i += chunkSize) {
+        let chunk: Article[] = effective.slice(i, i + chunkSize);
         if (ignoreExisting) {
           // INSERT OR IGNORE would still report these as inserted. Filter them
           // out so the returned count reflects genuinely new rows.
@@ -1099,6 +1456,37 @@ class ReadYouDatabase {
       }
     });
     return inserted;
+  }
+
+  /** Refresh parsed fields of existing local-feed articles in place. Title,
+   *  body and metadata follow the feed when it corrects them, while read and
+   *  starred state plus any cached full content are preserved. Rows whose
+   *  fields are unchanged are skipped by the WHERE predicate (no write). */
+  async updateLocalArticlesInPlace(articles: Article[], accountId: string): Promise<void> {
+    if (articles.length === 0 || isAccountDeleted(accountId)) {
+      return;
+    }
+    await this.withTransaction(async () => {
+      if (isAccountDeleted(accountId)) {
+        return;
+      }
+      for (const article of articles) {
+        await this.exec(
+          `UPDATE article SET feed_title = ?, title = ?, author = ?, link = ?, summary = ?,
+             content = ?, image_url = ?, published_at = ?
+           WHERE id = ? AND account_id = ?
+             AND (feed_title <> ? OR title <> ? OR author <> ? OR link <> ? OR summary <> ?
+               OR content <> ? OR image_url <> ? OR published_at <> ?)`,
+          [
+            article.feedTitle, article.title, article.author, article.link, article.summary,
+            article.content, article.imageUrl, article.publishedAt,
+            article.id, accountId,
+            article.feedTitle, article.title, article.author, article.link, article.summary,
+            article.content, article.imageUrl, article.publishedAt,
+          ]
+        );
+      }
+    });
   }
 
   /** Ids among `ids` whose server body is missing. One filtered IN query, so
@@ -1332,10 +1720,15 @@ class ReadYouDatabase {
 
   /** AbstractRssRepository.deleteFeed(feed, onlyDeleteNoStarred = true). */
   async deleteFeedPreservingStarred(feedId: string): Promise<void> {
-    if (await this.countStarredInFeed(feedId) > 0) {
-      return;
-    }
-    await this.deleteFeedById(feedId);
+    // Check + delete in ONE transaction: a concurrent star between the count
+    // and the delete used to lose the starred article.
+    await this.withTransaction(async (): Promise<void> => {
+      if (await this.countStarredInFeed(feedId) > 0) {
+        return;
+      }
+      await this.exec('DELETE FROM article WHERE feed_id = ?', [feedId]);
+      await this.exec('DELETE FROM feed WHERE id = ?', [feedId]);
+    });
   }
 
   async countArticles(

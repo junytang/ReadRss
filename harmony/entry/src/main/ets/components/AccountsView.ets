@@ -21,6 +21,9 @@ import { CenterMenuView, CenterMenuItem } from './CenterMenuView';
 import { database } from '../data/Database';
 import { Feed, FeedGroup } from '../model/Models';
 import { buildOpml } from '../rss/OpmlExport';
+import { readStatusStore } from '../rss/ReadStatusStore';
+import { Logger } from '../common/Logger';
+import { t } from '../common/I18n';
 import { DANGER_COLOR } from '../common/ThemePalette';
 
 /** Account list: switch, edit, add and remove accounts. */
@@ -71,10 +74,18 @@ export struct AccountsView {
   }
 
   private async switchTo(account: Account): Promise<void> {
+    // Push the leaving account's pending marks before the active id changes.
+    // flush() now routes per account, so this is UX (marks land promptly)
+    // rather than a correctness requirement.
+    try {
+      await readStatusStore.flush();
+    } catch (error) {
+      Logger.warn(`Flush before account switch failed: ${(error as Error).message}`);
+    }
     await accountRepository.switchTo(account.id);
     this.activeAccountId = account.id;
     bumpTick('accountSwitchTick');
-    ToastUtil.show(this.getUIContext(), `已切换到 ${account.name}`);
+    ToastUtil.show(this.getUIContext(), t('accounts_switched', account.name));
     goBack();
   }
 
@@ -129,13 +140,13 @@ export struct AccountsView {
     if (account === undefined) {
       return items;
     }
-    items.push(new CenterMenuItem('编辑账户', $r('app.media.ic_edit'), this.primaryColor(), () => {
+    items.push(new CenterMenuItem(t('accounts_edit'), $r('app.media.ic_edit'), this.primaryColor(), () => {
       openAccountEditor(account.id);
     }));
-    items.push(new CenterMenuItem('删除账户', $r('app.media.ic_delete'), DANGER_COLOR, () => {
+    items.push(new CenterMenuItem(t('accounts_delete'), $r('app.media.ic_delete'), DANGER_COLOR, () => {
       this.confirmDelete(account);
     }));
-    items.push(new CenterMenuItem('导出 OPML', $r('app.media.ic_share'), this.primaryColor(), () => {
+    items.push(new CenterMenuItem(t('accounts_export_opml'), $r('app.media.ic_share'), this.primaryColor(), () => {
       this.exportAccount(account);
     }));
     return items;
@@ -147,7 +158,7 @@ export struct AccountsView {
     try {
       const feeds: Feed[] = await database.listFeeds(account.id);
       if (feeds.length === 0) {
-        ToastUtil.show(this.getUIContext(), '该账号还没有订阅源');
+        ToastUtil.show(this.getUIContext(), t('accounts_no_feeds'));
         return;
       }
       const groups: FeedGroup[] = await database.listGroups(account.id);
@@ -172,16 +183,16 @@ export struct AccountsView {
             bytes.byteOffset + offset, bytes.byteOffset + bytes.length);
           const written: number = fs.writeSync(file.fd, rest);
           if (written <= 0) {
-            throw new Error('文件写入中断');
+            throw new Error(t('accounts_export_write_interrupted'));
           }
           offset += written;
         }
       } finally {
         fs.closeSync(file);
       }
-      ToastUtil.show(this.getUIContext(), 'OPML 已导出');
+      ToastUtil.show(this.getUIContext(), t('accounts_exported'));
     } catch (error) {
-      ToastUtil.show(this.getUIContext(), `导出失败：${(error as Error).message}`);
+      ToastUtil.show(this.getUIContext(), t('accounts_export_failed', (error as Error).message));
     }
   }
 
@@ -200,7 +211,7 @@ export struct AccountsView {
   navTitleContent(): void {
     HeaderTitleRow({
       leadingIcon: $r('app.media.ic_back'),
-      headerTitle: '账号管理',
+      headerTitle: t('accounts_manage_title'),
       padTop: 14,
       padBottom: 4,
       showActions: false,
@@ -239,9 +250,9 @@ export struct AccountsView {
         .height('100%')
     } else if (this.pendingDelete !== undefined) {
       ConfirmDialogView({
-        title: '删除账号',
-        description: `确定删除「${this.pendingDelete.name}」吗？`,
-        confirmLabel: '删除',
+        title: t('accounts_delete'),
+        description: t('accounts_delete_confirm', this.pendingDelete.name),
+        confirmLabel: t('common_delete'),
         onCancel: () => { this.dismissDelete(); },
         onConfirm: () => { this.doDelete(); },
         onScrimClick: () => { this.dismissDelete(); },
@@ -256,7 +267,7 @@ export struct AccountsView {
       Column() {
 
         if (this.accounts.length === 0 && !this.isLoading) {
-          Text('暂无账号').fontFamily(this.appFont()).fontSize(this.fs(15)).fontColor(this.secondaryColor())
+          Text(t('accounts_empty')).fontFamily(this.appFont()).fontSize(this.fs(15)).fontColor(this.secondaryColor())
             .padding(16)
         } else {
           List() {
@@ -274,7 +285,7 @@ export struct AccountsView {
                         .fontWeight(FontWeight.Medium)
                         .fontColor(this.textColor())
                       if (this.activeAccountId === account.id) {
-                        Text('当前').fontFamily(this.appFont())
+                        Text(t('accounts_current')).fontFamily(this.appFont())
                           .fontSize(this.fs(11))
                           .fontColor(themeOnPrimaryColor(this.darkMode))
                           .backgroundColor(this.primaryColor())

@@ -43,6 +43,13 @@ import backgroundScheduleTest from './BackgroundSchedule.test';
 import notificationSummaryTest from './NotificationSummary.test';
 import backgroundSyncSessionTest from './BackgroundSyncSession.test';
 import themeModeTest from './ThemeMode.test';
+import securityHardeningTest from './SecurityHardening.test';
+import accountIsolationTest from './AccountIsolation.test';
+import credentialVaultTest from './CredentialVault.test';
+import statusRaceTest from './StatusRace.test';
+import inoreaderTest from './Inoreader.test';
+import feedFeaturesTest from './FeedFeatures.test';
+import officialReuseTest from './OfficialReuse.test';
 
 export default function testsuite(): void {
   parserTest();
@@ -90,4 +97,11 @@ export default function testsuite(): void {
   notificationSummaryTest();
   backgroundSyncSessionTest();
   themeModeTest();
+  securityHardeningTest();
+  accountIsolationTest();
+  credentialVaultTest();
+  statusRaceTest();
+  inoreaderTest();
+  feedFeaturesTest();
+  officialReuseTest();
 }

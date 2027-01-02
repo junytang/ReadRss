@@ -1,4 +1,5 @@
 import { Feed, FeedGroup } from './Models';
+import { t } from '../common/I18n';
 
 /**
  * Row projection for the subscription drawer list (review fix 1.6).
@@ -58,7 +59,7 @@ export function buildFeedListRows(feeds: Feed[], groups: FeedGroup[]): FeedListR
     }
   }
   if (ungrouped.length > 0) {
-    rows.push({ key: `g:ungrouped:${ungrouped.length}`, groupName: '未分组' });
+    rows.push({ key: `g:ungrouped:${ungrouped.length}`, groupName: t('feed_ungrouped') });
     for (const feed of ungrouped) {
       rows.push({ key: `f:${feed.id}:${feed.title}:${feed.groupId}`, feed: feed });
     }

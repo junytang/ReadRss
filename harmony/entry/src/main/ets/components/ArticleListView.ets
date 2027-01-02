@@ -1,4 +1,5 @@
 import { HdsNavDestination } from '@kit.UIDesignKit';
+import { BreakpointType } from '../common/BreakpointSystem';
 import { vibrator } from '@kit.SensorServiceKit';
 import { navDestinationTitleBar } from '../common/NavTitleBar';
 import { common } from '@kit.AbilityKit';
@@ -41,6 +42,8 @@ import { CenterMenuView, CenterMenuItem } from './CenterMenuView';
 import { FeedEditDialog } from './FeedEditDialog';
 import { FeedSubscribeDialog } from './FeedSubscribeDialog';
 import { ToastUtil } from '../common/ToastUtil';
+import { t } from '../common/I18n';
+import { hasErrorCode, ERROR_CODE_NO_ACCOUNT } from '../common/AppError';
 import { bumpTick } from '../common/AppTicks';
 
 /** Drawer panel width. The article page is pushed right by the same amount,
@@ -73,7 +76,7 @@ const MAX_LOADED_ARTICLES: number = 1000;
 @Component
 export struct ArticleListView {
   @Prop feedId: string = '';
-  @Prop feedTitle: string = '全部文章';
+  @Prop feedTitle: string = '';
   @Prop isRoot: boolean = false;
   onOpenFeeds: () => void = () => {};
   @StorageLink('darkMode') darkMode: boolean = false;
@@ -82,6 +85,12 @@ export struct ArticleListView {
   @StorageProp('systemFontFamily') systemFontFamily: string = 'sans-serif';
   @StorageProp('topInset') topInset: number = 0;
   @StorageProp('windowWidthVp') @Watch('onWindowWidthChanged') windowWidthVp: number = 0;
+  // System width breakpoint published by EntryAbility (xs/sm/md/lg/xl). Drives
+  // the drawer width through the official BreakpointType helper.
+  @StorageProp('widthBreakpoint') widthBreakpoint: string = 'sm';
+  private drawerWidthByBreakpoint: BreakpointType<string> = new BreakpointType<string>({
+    sm: DRAWER_WIDTH, md: '300vp', lg: '320vp', xl: '360vp',
+  });
   // Reactive mirror of the window height so the wide/split decision re-evaluates
   // on rotation (width and height swap together).
   @StorageProp('windowHeightVp') winHeightVp: number = 0;
@@ -295,6 +304,29 @@ export struct ArticleListView {
     return h > 0 && this.windowWidthVp > h;
   }
 
+  /** Stored breakpoint string back to the WidthBreakpoint enum. */
+  private currentBreakpoint(): WidthBreakpoint {
+    if (this.widthBreakpoint === 'xs') {
+      return WidthBreakpoint.WIDTH_XS;
+    }
+    if (this.widthBreakpoint === 'md') {
+      return WidthBreakpoint.WIDTH_MD;
+    }
+    if (this.widthBreakpoint === 'lg') {
+      return WidthBreakpoint.WIDTH_LG;
+    }
+    if (this.widthBreakpoint === 'xl') {
+      return WidthBreakpoint.WIDTH_XL;
+    }
+    return WidthBreakpoint.WIDTH_SM;
+  }
+
+  /** Subscription drawer width: a 66% overlay on phones, a comfortable fixed
+   *  pane on tablets / 2in1 (official BreakpointType lookup). */
+  private drawerWidth(): string {
+    return this.drawerWidthByBreakpoint.getValue(this.currentBreakpoint());
+  }
+
   private splitVisible(): boolean {
     return this.isWideLayout() && !this.splitHidden;
   }
@@ -393,7 +425,7 @@ export struct ArticleListView {
     if (this.splitVisible()) {
       return this.splitWidth;
     }
-    return this.showFeedDrawer ? DRAWER_WIDTH : '0%';
+    return this.showFeedDrawer ? this.drawerWidth() : '0%';
   }
 
   private onWindowWidthChanged(): void {
@@ -600,12 +632,19 @@ export struct ArticleListView {
     if (scoped === undefined || global === undefined) {
       return; // baseline not loaded yet; the DB path will populate it
     }
-    const scopedUnreadDelta: number =
-      readStatusStore.unreadDelta(this.currentFeedId, this.currentGroupId, false);
+    // Without a feed/group scope the scoped aggregate equals the active
+    // account's global aggregate: derive its delta per account too, otherwise
+    // pending marks from another account leak into this header count.
+    const unscoped: boolean = this.currentFeedId.length === 0 && this.currentGroupId.length === 0;
+    const scopedUnreadDelta: number = unscoped
+      ? readStatusStore.unreadDeltaForAccount(this.activeAccountId)
+      : readStatusStore.unreadDelta(this.currentFeedId, this.currentGroupId, false);
     this.unreadCount = Math.max(0, scoped.unread + scopedUnreadDelta);
     // Scope the delta to the feed, like the DB aggregate above; using ''
     // inflated every other feed's starred count after one local star.
-    this.starredCount = scoped.starred + readStatusStore.starredDelta(this.currentFeedId);
+    this.starredCount = scoped.starred + (unscoped
+      ? readStatusStore.starredDeltaForAccount(this.activeAccountId)
+      : readStatusStore.starredDelta(this.currentFeedId));
     this.allCount = scoped.total;
     // Global totals for the drawer top row, never scoped by feed/group.
     this.globalUnread = Math.max(
@@ -898,10 +937,10 @@ export struct ArticleListView {
       const ok: boolean = AppStorage.get<boolean>('syncFinishedOk') ?? true;
       const failed: number = AppStorage.get<number>('syncFailedCount') ?? 0;
       if (ok) {
-        ToastUtil.show(this.getUIContext(), '同步完成');
+        ToastUtil.show(this.getUIContext(), t('sync_done'));
       } else {
         ToastUtil.show(this.getUIContext(),
-          failed > 0 ? `同步完成，${failed} 个源失败` : '同步失败');
+          failed > 0 ? t('sync_done_failed', failed) : t('sync_failed'));
       }
     }
   }
@@ -1414,7 +1453,7 @@ export struct ArticleListView {
       : (prefetchedLists !== undefined
         ? Promise.resolve(prefetchedLists[0])
         : rssRepository.listFeeds().catch((error: Error): Feed[] => {
-          if (error.message === '没有可用账号') {
+          if (hasErrorCode(error, ERROR_CODE_NO_ACCOUNT)) {
             return [];
           }
           throw error;
@@ -1424,7 +1463,7 @@ export struct ArticleListView {
       : (prefetchedLists !== undefined
         ? Promise.resolve(prefetchedLists[1])
         : rssRepository.listGroups().catch((error: Error): FeedGroup[] => {
-          if (error.message === '没有可用账号') {
+          if (hasErrorCode(error, ERROR_CODE_NO_ACCOUNT)) {
             return [];
           }
           throw error;
@@ -1766,31 +1805,31 @@ export struct ArticleListView {
 
   private emptyStateTitle(): string {
     if (this.iconFeeds.length === 0) {
-      return '还没有订阅源';
+      return t('list_empty_no_feeds');
     }
     if (this.currentFilter === FILTER_STARRED) {
-      return '暂无星标文章';
+      return t('list_empty_starred');
     }
     if (this.currentFilter === FILTER_UNREAD) {
-      return '暂无未读文章';
+      return t('list_empty_unread');
     }
-    return '暂无文章';
+    return t('list_empty_articles');
   }
 
   private emptyStateHint(): string {
-    return this.iconFeeds.length === 0 ? '打开订阅抽屉添加订阅' : '';
+    return this.iconFeeds.length === 0 ? t('list_empty_add_hint') : '';
   }
 
   private titleText(): string {
-    let base: string = this.feedTitle;
+    let base: string = this.feedTitle.length > 0 ? this.feedTitle : t('list_title_all');
     // On the global page the base title follows the selected filter.
     if (this.feedId.length === 0) {
       if (this.currentFilter === FILTER_STARRED) {
-        base = '星标文章';
+        base = t('list_title_starred');
       } else if (this.currentFilter === FILTER_ALL) {
-        base = '全部文章';
+        base = t('list_title_all');
       } else {
-        base = '未读文章';
+        base = t('list_title_unread');
       }
     }
     if (this.currentFilter === FILTER_STARRED) {
@@ -1811,7 +1850,7 @@ export struct ArticleListView {
     // spinner and notify instead of silently returning.
     if (this.isSyncing) {
       this.isRefreshing = false;
-      ToastUtil.show(this.getUIContext(), '正在同步中，请稍候');
+      ToastUtil.show(this.getUIContext(), t('sync_in_progress'));
       return;
     }
     this.isSyncing = true;
@@ -1825,15 +1864,15 @@ export struct ArticleListView {
       // field here could claim the previous tick and double-toast.
       this.lastSyncToastTick = AppStorage.get<number>('syncFinishedTick') ?? 0;
       if (result.failed === 0) {
-        ToastUtil.show(this.getUIContext(), '同步完成');
+        ToastUtil.show(this.getUIContext(), t('sync_done'));
       } else {
-        ToastUtil.show(this.getUIContext(), `同步完成，${result.failed} 个源失败`);
+        ToastUtil.show(this.getUIContext(), t('sync_done_failed', result.failed));
       }
     } catch (error) {
       // Claim the final tick here too, otherwise the watcher can show a second
       // failure toast after this one when its deferred callback runs.
       this.lastSyncToastTick = AppStorage.get<number>('syncFinishedTick') ?? 0;
-      ToastUtil.show(this.getUIContext(), `同步失败：${(error as Error).message}`);
+      ToastUtil.show(this.getUIContext(), t('sync_failed_detail', (error as Error).message));
     } finally {
       this.isSyncing = false;
       this.isRefreshing = false;
@@ -1906,7 +1945,7 @@ export struct ArticleListView {
       }
     }
     if (ids.length === 0) {
-      ToastUtil.show(this.getUIContext(), '没有符合条件的文章');
+      ToastUtil.show(this.getUIContext(), t('list_no_matching_articles'));
       return;
     }
     // Local diff drives rows and counts; the bulk service call persists to DB
@@ -1932,7 +1971,7 @@ export struct ArticleListView {
       // Commit succeeded: clear the local diffs that are now persisted, then
       // re-derive counts. The store's publish tick drives the rest.
       for (const id of ids) {
-        readStatusStore.clearConfirmed(id);
+        readStatusStore.clearReadConfirmed(id);
       }
       // markAllRead wrote the DB directly. Reload rows from the DB too: the
       // optimistic diff above only covered loaded rows, so without this the
@@ -1941,7 +1980,7 @@ export struct ArticleListView {
       this.refreshFeeds();
     }).catch((error: Error) => {
       for (const id of ids) {
-        readStatusStore.clearConfirmed(id);
+        readStatusStore.clearReadConfirmed(id);
       }
       this.setLocalRead(ids, false);
       this.refreshFeeds();
@@ -1979,7 +2018,7 @@ export struct ArticleListView {
     const items: CenterMenuItem[] = [];
     for (const days of [1, 3, 7, 0]) {
       items.push(new CenterMenuItem(
-        days === 0 ? '全部' : `${days} 天内`,
+        days === 0 ? t('filter_all') : t('mark_read_within_days', days),
         undefined, undefined, () => this.doMarkRead(days),
       ));
     }
@@ -1991,24 +2030,24 @@ export struct ArticleListView {
   private articleMenuItems(): CenterMenuItem[] {
     const items: CenterMenuItem[] = [];
     items.push(new CenterMenuItem(
-      this.menuArticleRead ? '标记为未读' : '标记为已读',
+      this.menuArticleRead ? t('article_mark_unread') : t('article_mark_read'),
       this.menuArticleRead ? $r('app.media.ic_filter_unread') : $r('app.media.ic_mark_read'),
       this.primaryColor(), () => this.menuToggleRead(),
     ));
     items.push(new CenterMenuItem(
-      this.menuArticleStarred ? '取消收藏' : '标记为收藏',
+      this.menuArticleStarred ? t('article_unstar') : t('article_star'),
       this.menuArticleStarred ? $r('app.media.ic_star_outline') : $r('app.media.ic_filter_star'),
       this.primaryColor(),
       () => this.menuToggleStarred(),
     ));
     items.push(new CenterMenuItem(
-      '分享此篇文章', $r('app.media.ic_share'), this.primaryColor(), () => this.menuShare(),
+      t('article_share'), $r('app.media.ic_share'), this.primaryColor(), () => this.menuShare(),
     ));
     items.push(new CenterMenuItem(
-      '标记以上为已读', $r('app.media.ic_arrow_up'), this.primaryColor(), () => this.menuMarkByDate(true),
+      t('article_mark_above_read'), $r('app.media.ic_arrow_up'), this.primaryColor(), () => this.menuMarkByDate(true),
     ));
     items.push(new CenterMenuItem(
-      '标记以下为已读', $r('app.media.ic_arrow_down'), this.primaryColor(), () => this.menuMarkByDate(false),
+      t('article_mark_below_read'), $r('app.media.ic_arrow_down'), this.primaryColor(), () => this.menuMarkByDate(false),
     ));
     return items;
   }
@@ -2093,8 +2132,22 @@ export struct ArticleListView {
       .margin({ left: 8, right: 8 })
       .backgroundColor(themeSelectedBgColor(this.themeIndex, this.darkMode))
       .borderRadius(26)
+      .accessibilityText(this.swipeActionLabel(articleId, isStart))
       .onClick(() => this.performSwipeAction(articleId, isStart))
     }
+  }
+
+  /** Spoken label for a swipe action button (the icon alone has no text). */
+  private swipeActionLabel(articleId: string, isStart: boolean): string {
+    const action: number = this.configuredSwipeAction(isStart);
+    const live: Article | undefined = this.articleById(articleId);
+    if (action === SWIPE_TOGGLE_STARRED) {
+      return live !== undefined && live.isStarred ? t('article_unstar') : t('article_star_short');
+    }
+    if (action === SWIPE_TOGGLE_READ) {
+      return live !== undefined && live.isRead ? t('article_mark_unread') : t('article_mark_read');
+    }
+    return t('article_swipe_quick');
   }
 
   /** Icon for a swipe action button, resolved from the live list state. */
@@ -2187,7 +2240,7 @@ export struct ArticleListView {
     const article: Article | undefined = await rssRepository.getArticleMeta(this.menuArticleId);
     const link: string = article?.link ?? '';
     if (link.length === 0) {
-      ToastUtil.show(this.getUIContext(), '这篇文章没有原文链接');
+      ToastUtil.show(this.getUIContext(), t('article_no_link'));
       return;
     }
     try {
@@ -2206,7 +2259,7 @@ export struct ArticleListView {
         previewMode: systemShare.SharePreviewMode.DETAIL,
       });
     } catch (error) {
-      ToastUtil.show(this.getUIContext(), `分享失败：${(error as Error).message}`);
+      ToastUtil.show(this.getUIContext(), t('article_share_failed', (error as Error).message));
     }
   }
 
@@ -2242,7 +2295,7 @@ export struct ArticleListView {
         .height('100%')
     } else if (this.showMarkReadMenu) {
       CenterMenuView({
-        title: '标记为已读',
+        title: t('article_mark_read'),
         items: this.markReadMenuItems(),
         onDismiss: () => { this.setMarkReadMenuVisible(false); },
       })
@@ -2253,7 +2306,7 @@ export struct ArticleListView {
 
   @Builder
   searchBar(): void {
-    TextInput({ placeholder: '搜索文章…', text: this.searchText })
+    TextInput({ placeholder: t('list_search_placeholder'), text: this.searchText })
       .id('searchInput')
       .onAppear(() => {
         this.getUIContext().getFocusController().requestFocus('searchInput');
@@ -2880,7 +2933,7 @@ export struct ArticleListView {
           // that top band.
           if (this.articles.length === 0 && this.prevArticles.length === 0
             && this.isBusyRefreshing()) {
-            Text('刷新中…')
+            Text(t('list_refreshing'))
               .fontFamily(this.appFont())
               .fontSize(this.fs(15))
               .fontColor(this.secondaryColor())
@@ -2959,8 +3012,8 @@ export struct ArticleListView {
           accountName: this.accountName,
           accountTypeLabel: this.accountTypeLabel,
           accountType: this.accountType,
-          bannerLabel: this.currentFilter === FILTER_STARRED ? '星标'
-            : (this.currentFilter === FILTER_ALL ? '全部' : '未读'),
+          bannerLabel: this.currentFilter === FILTER_STARRED ? t('filter_starred')
+            : (this.currentFilter === FILTER_ALL ? t('filter_all') : t('filter_unread')),
           selectedFeedId: this.currentFeedId,
           selectedGroupId: this.currentGroupId,
           onSelectFeed: (feedId: string) => this.onDrawerSelectFeed(feedId),
@@ -3056,7 +3109,7 @@ export struct ArticleListView {
         .height('100%')
         .backgroundColor('#000000')
         .opacity(this.showFeedDrawer ? 0.32 : 0)
-        .translate({ x: this.showFeedDrawer ? DRAWER_WIDTH : '0%' })
+        .translate({ x: this.showFeedDrawer ? this.drawerWidth() : '0%' })
         .hitTestBehavior(HitTestMode.None)
 
       if (this.showFeedDrawer) {
@@ -3080,8 +3133,8 @@ export struct ArticleListView {
             accountName: this.accountName,
             accountTypeLabel: this.accountTypeLabel,
             accountType: this.accountType,
-            bannerLabel: this.currentFilter === FILTER_STARRED ? '星标'
-              : (this.currentFilter === FILTER_ALL ? '全部' : '未读'),
+            bannerLabel: this.currentFilter === FILTER_STARRED ? t('filter_starred')
+              : (this.currentFilter === FILTER_ALL ? t('filter_all') : t('filter_unread')),
             selectedFeedId: this.currentFeedId,
             selectedGroupId: this.currentGroupId,
             onSelectFeed: (feedId: string) => this.onDrawerSelectFeed(feedId),
@@ -3091,7 +3144,7 @@ export struct ArticleListView {
             onEditFeed: (feed: Feed) => this.openEditFeed(feed),
             onAddFeed: () => this.openSubscribeDialog(),
           })
-          .width(DRAWER_WIDTH)
+          .width(this.drawerWidth())
           .height('100%')
           // '-100%' (the panel's own width, i.e. the same distance the page
           // travels) keeps the panel's right edge flush with the page's left

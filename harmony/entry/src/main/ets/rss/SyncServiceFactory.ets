@@ -23,11 +23,11 @@ export function syncServiceFor(account: Account): FeedSyncService {
       return fever;
     case AccountType.GOOGLE_READER:
     case AccountType.FRESH_RSS:
+    case AccountType.INOREADER:
       return googleReader;
     case AccountType.MINIFLUX:
       return miniflux;
     case AccountType.FEEDLY:
-    case AccountType.INOREADER:
     case AccountType.LOCAL:
     default:
       return local;

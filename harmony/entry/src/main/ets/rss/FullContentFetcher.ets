@@ -1,14 +1,21 @@
 import { http } from '@kit.NetworkKit';
-import { util } from '@kit.ArkTS';
+import { util, taskpool } from '@kit.ArkTS';
 import { Logger } from '../common/Logger';
-import { HtmlDom, HtmlNode } from './HtmlDom';
+import { isSafeFetchUrl } from '../common/NetworkPolicy';
+import {
+  cleanArticleHtml,
+  classAndId as classAndIdImpl,
+  maskScripts as maskScriptsImpl,
+  FULL_CONTENT_VERSION_MARKER,
+} from './ArticleExtractor';
 
-/** Bumped whenever the extraction algorithm changes so stale cached bodies are re-fetched. */
-export const FULL_CONTENT_VERSION_MARKER: string = '<!--ry-extract-v17-->';
+export { FULL_CONTENT_VERSION_MARKER };
 
 /**
  * Lightweight stand-in for Android's Readability4J-based article extraction.
- * Removes page chrome before returning the article body HTML.
+ * Removes page chrome before returning the article body HTML. The pure
+ * extraction pipeline lives in ArticleExtractor so it can run in a TaskPool
+ * worker (a @Concurrent function may only call imported functions).
  */
 export class FullContentFetcher {
   /** Cap a single article page at 2 MB before decode/parse. Decode + comment
@@ -18,7 +25,9 @@ export class FullContentFetcher {
    *  case that caused the shared-heap OOM during scroll prefetch. */
   private static readonly MAX_HTML_BYTES: number = 2 * 1024 * 1024;
   static async fetch(url: string, title: string): Promise<string> {
-    if (!url.startsWith('http://') && !url.startsWith('https://')) {
+    // Article links come from untrusted feed content: never fetch loopback,
+    // private-network or link-local targets (SSRF).
+    if (!isSafeFetchUrl(url)) {
       return '';
     }
     const request: http.HttpRequest = http.createHttp();
@@ -44,7 +53,15 @@ export class FullContentFetcher {
       }
       const charset: string = FullContentFetcher.detectCharset(response, bytes);
       const html: string = FullContentFetcher.decode(bytes, charset);
-      return FullContentFetcher.clean(html, title);
+      // DOM scoring/serialisation is CPU-heavy on the shared JS thread; run it
+      // in a TaskPool worker when available and fall back inline otherwise.
+      try {
+        const extracted: string = String(await taskpool.execute(cleanArticleInTaskPool, html, title));
+        return extracted;
+      } catch (poolError) {
+        Logger.warn(`TaskPool extraction unavailable, running inline: ${(poolError as Error).message}`);
+        return cleanArticleHtml(html, title);
+      }
     } catch (error) {
       // A slow/unreachable origin page is an expected, non-fatal case: the
       // caller keeps the server-provided summary. Don't log it as an error —
@@ -101,87 +118,21 @@ export class FullContentFetcher {
     }
   }
 
-  private static findBody(node: HtmlNode): HtmlNode | undefined {
-    if (node.tag === 'body') return node;
-    for (const child of node.children) {
-      const found: HtmlNode | undefined = FullContentFetcher.findBody(child);
-      if (found) return found;
-    }
-    return undefined;
-  }
-
-  /** Only the values of class/id matter for junk detection, not URLs/titles in other attributes. */
+  /** Exposed for tests (implementation lives in ArticleExtractor). */
   static classAndId(attrs: string): string {
-    let result: string = '';
-    const matcher: RegExp = /\b(?:class|id)\s*=\s*(["'])([^"']*)\1/gi;
-    let match: Array<string> | null = matcher.exec(attrs);
-    while (match) {
-      result += ` ${match[2]}`;
-      match = matcher.exec(attrs);
-    }
-    return result.toLowerCase();
+    return classAndIdImpl(attrs);
   }
 
-  private static stripChrome(node: HtmlNode): void {
-    // NOTE: `iframe` is intentionally NOT stripped. Android's article grabber
-    // treats a node holding an image/video/iframe as content, and video posts
-    // (YouTube/Bilibili/Vimeo embeds) are iframes. Removing them here was why
-    // full-text reading only ever showed images. Junk iframes are still caught
-    // by the class/id filter below.
-    const chrome: string[] = [
-      'script', 'style', 'noscript', 'nav', 'header', 'footer', 'aside',
-      'form', 'svg', 'button',
-    ];
-    // Filter children by rebuilding the array (ArkTS-safe mutation).
-    const kept: HtmlNode[] = [];
-    for (const child of node.children) {
-      if (chrome.indexOf(child.tag) >= 0) continue;
-      const classId: string = FullContentFetcher.classAndId(child.attrs);
-      if (classId.length > 0 &&
-        /header|footer|nav|sidebar|rightbar|leftbar|menu|breadcrumb|related|recommend|comment|share|advert|ads|promo|toolbar|pagination|guide|notice|tools|actions|meta|copyright|pro-campaign|pro-unit|campaign|adsbygoogle/.test(classId)) {
-        continue;
-      }
-      FullContentFetcher.stripChrome(child);
-      kept.push(child);
-    }
-    node.children = kept;
-    // Android removes an h1 whose text equals the article title (handled by caller via regex).
-  }
-
-  /** Replace script/style/noscript bodies with spaces, keeping indices stable.
-   *  Single regex pass: the previous implementation lowercased and rebuilt the
-   *  whole document once per script tag, i.e. O(n²) on script-heavy pages. */
+  /** Exposed for tests (implementation lives in ArticleExtractor). */
   static maskScripts(html: string): string {
-    return html.replace(/<(script|style|noscript)\b[\s\S]*?<\/\1\s*>/gi, (match: string) => {
-      return ' '.repeat(match.length);
-    });
+    return maskScriptsImpl(html);
   }
+}
 
-  private static clean(html: string, title: string): string {
-    let cleaned: string = html.replace(/<!--[\s\S]*?-->/g, '');
-    // Blank out script/style/noscript blocks while preserving string length:
-    // their JS/CSS often contains '<div>' style text that breaks both div
-    // counting and the lenient DOM parser.
-    cleaned = FullContentFetcher.maskScripts(cleaned);
-    const root: HtmlNode = HtmlDom.parse(cleaned);
-    const body: HtmlNode | undefined = FullContentFetcher.findBody(root);
-    if (!body) return '';
-    FullContentFetcher.stripChrome(body);
-    // Site-agnostic: score every block by text/paragraph density minus link
-    // noise and chrome keywords, then descend to the innermost strong container.
-    const found: HtmlNode | undefined = HtmlDom.bestContentNode(body);
-    const article: HtmlNode = HtmlDom.drillToContent(found ?? body);
-    let result: string = HtmlDom.toHtml(article);
-    if (title.length > 0) {
-      const escaped: string = title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      result = result.replace(new RegExp(`<h1[^>]*>[\\s\\S]*?${escaped}[\\s\\S]*?<\\/h1>`, 'i'), '');
-    }
-    const finalHtml: string = result.trim();
-    // Never cache an empty body, otherwise the version marker alone would
-    // suppress future re-fetches forever.
-    if (finalHtml.length === 0) {
-      return '';
-    }
-    return FULL_CONTENT_VERSION_MARKER + finalHtml;
-  }
+/** TaskPool entry: arguments/return are plain strings (structured-clone safe).
+ *  Calls the IMPORTED extractor — a @Concurrent function cannot call other
+ *  functions declared in the same file. */
+@Concurrent
+function cleanArticleInTaskPool(html: string, title: string): string {
+  return cleanArticleHtml(html, title);
 }

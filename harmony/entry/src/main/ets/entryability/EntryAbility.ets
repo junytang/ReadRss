@@ -14,6 +14,7 @@ import { setAppIconBadge } from '../common/AppBadge';
 import { publishAppForeground } from '../common/ForegroundBus';
 import { FILTER_UNREAD } from '../common/Constants';
 import { Logger } from '../common/Logger';
+import { initI18n, refreshI18n } from '../common/I18n';
 import { WindowInsets } from '../common/WindowInsets';
 import { bumpTick } from '../common/AppTicks';
 import { systemBarTheme } from '../common/SystemBarTheme';
@@ -129,13 +130,46 @@ export default class EntryAbility extends UIAbility {
       AppStorage.setOrCreate<number>('windowHeightVp', 800);
       AppStorage.setOrCreate<number>('windowWidthVp', 400);
     }
+    // Publish the system width breakpoint (xs/sm/md/lg/xl) so components can
+    // size panes with the official BreakpointType helper (reused from
+    // HarmonyOS_Samples/sample_in_harmonyos) instead of raw pixel thresholds.
+    let breakpoint: string = '';
+    try {
+      breakpoint = `${win.getUIContext().getWindowWidthBreakpoint()}`;
+    } catch (error) {
+      breakpoint = '';
+    }
+    if (breakpoint.length === 0) {
+      breakpoint = EntryAbility.widthBreakpointOf(WindowInsets.width > 0 ? WindowInsets.width : 400);
+    }
+    AppStorage.setOrCreate<string>('widthBreakpoint', breakpoint);
     // Form factor is re-evaluated on every size/rotation change so a fold can
     // enable/disable the split layout live.
     this.publishWideFormFactor();
     this.publishRotationLock();
   }
 
+  /** Fallback mapping when the UIContext breakpoint API is unavailable. */
+  private static widthBreakpointOf(widthVp: number): string {
+    if (widthVp < 320) {
+      return 'xs';
+    }
+    if (widthVp < 600) {
+      return 'sm';
+    }
+    if (widthVp < 840) {
+      return 'md';
+    }
+    if (widthVp < 1200) {
+      return 'lg';
+    }
+    return 'xl';
+  }
+
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
+    // Bind the resource manager before any repository/model code can resolve
+    // localised strings.
+    initI18n(this.context);
     Logger.info('EntryAbility onCreate');
     try {
       const callback: systemConfiguration.UpdatedCallback = {
@@ -203,6 +237,8 @@ export default class EntryAbility extends UIAbility {
    *  configuration callback above is primary; this covers a missed background
    *  change when the ability comes back to the foreground. */
   onConfigurationUpdate(newConfig: Configuration): void {
+    // Language may have changed: drop cached resource strings.
+    refreshI18n();
     if (settingsStore.get().themeMode === THEME_MODE_AUTO
       && (newConfig.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK
         || newConfig.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT)) {
