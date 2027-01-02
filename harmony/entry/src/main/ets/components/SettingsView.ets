@@ -18,6 +18,7 @@ import { ToastUtil } from '../common/ToastUtil';
 import { CenterMenuView, CenterMenuItem } from './CenterMenuView';
 import { ConfirmDialogView } from './ConfirmDialogView';
 import { FilterRulesDialog } from './FilterRulesDialog';
+import { NotificationHelper } from '../common/NotificationHelper';
 import { t } from '../common/I18n';
 
 /** Which centered popup menu is open on the settings page ('' = none). */
@@ -169,6 +170,26 @@ export struct SettingsView {
     }
   }
 
+  /** Turning new-article notifications ON with notifications disabled: ask
+   *  the system right away (in-app permission dialog) instead of silently
+   *  saving a setting that never fires. */
+  private async requestNotificationPermission(): Promise<void> {
+    try {
+      const hostContext = this.getUIContext().getHostContext();
+      if (!hostContext) {
+        return;
+      }
+      const granted: boolean = await NotificationHelper.requestPermission(
+        hostContext as common.UIAbilityContext
+      );
+      if (!granted) {
+        ToastUtil.show(this.getUIContext(), t('notif_permission_denied'));
+      }
+    } catch (error) {
+      Logger.warn(`Notification permission request failed: ${(error as Error).message}`);
+    }
+  }
+
   private appFont(): string {
     return uiFont(this.fontDataTick, this.systemFontFamily);
   }
@@ -316,6 +337,9 @@ export struct SettingsView {
                   .onChange((value: boolean) => {
                     this.notifyNewArticles = value;
                     settingsStore.setNotifyNewArticles(value);
+                    if (value) {
+                      this.requestNotificationPermission();
+                    }
                   })
               }
               .width('100%')

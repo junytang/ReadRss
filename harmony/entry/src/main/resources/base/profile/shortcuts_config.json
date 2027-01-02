@@ -1,0 +1,66 @@
+{
+  "shortcuts": [
+    {
+      "shortcutId": "ry_unread",
+      "label": "$string:shortcut_unread",
+      "icon": "$media:ic_filter_unread",
+      "wants": [
+        {
+          "bundleName": "me.ash.reader.harmony",
+          "moduleName": "entry",
+          "abilityName": "EntryAbility",
+          "parameters": {
+            "ry_route": "filter",
+            "ry_id": "unread"
+          }
+        }
+      ]
+    },
+    {
+      "shortcutId": "ry_starred",
+      "label": "$string:shortcut_starred",
+      "icon": "$media:ic_filter_star",
+      "wants": [
+        {
+          "bundleName": "me.ash.reader.harmony",
+          "moduleName": "entry",
+          "abilityName": "EntryAbility",
+          "parameters": {
+            "ry_route": "filter",
+            "ry_id": "starred"
+          }
+        }
+      ]
+    },
+    {
+      "shortcutId": "ry_sync",
+      "label": "$string:shortcut_sync",
+      "icon": "$media:ic_refresh",
+      "wants": [
+        {
+          "bundleName": "me.ash.reader.harmony",
+          "moduleName": "entry",
+          "abilityName": "EntryAbility",
+          "parameters": {
+            "ry_route": "sync"
+          }
+        }
+      ]
+    },
+    {
+      "shortcutId": "ry_search",
+      "label": "$string:shortcut_search",
+      "icon": "$media:ic_search",
+      "wants": [
+        {
+          "bundleName": "me.ash.reader.harmony",
+          "moduleName": "entry",
+          "abilityName": "EntryAbility",
+          "parameters": {
+            "ry_route": "search"
+          }
+        }
+      ]
+    }
+  ]
+}

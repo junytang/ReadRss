@@ -5,7 +5,7 @@ import { t } from '../common/I18n';
 import { DESC_LONG, DESC_NONE, DESC_SHORT } from '../common/Constants';
 import {
   uiFontSize, uiFont, themeReadTextColor, themeSecondaryColor, themeStarColor,
-  themeSurfaceColor, themeTextColor,
+  themeSurfaceColor, themeTextColor, themeSelectedBgColor,
 } from '../common/UiKit';
 
 /**
@@ -33,6 +33,8 @@ export struct ArticleRowView {
   @Prop preview: boolean = false;
   // Optional; when set, the row reacts to long press (real list only).
   onLongPress: () => void = () => {};
+  // 2in1 mouse right-click: opens the same article menu as a long press.
+  onSecondaryClick: () => void = () => {};
 
   // In-place re-render ticks: read/star changes (readStatusTick, bumped by
   // ReadStatusStore.publish), row reloads (rowsTick, bumped by setArticles)
@@ -57,6 +59,9 @@ export struct ArticleRowView {
   @StorageProp('showFeedIcon') showFeedIcon: boolean = true;
   @StorageProp('showFeedName') showFeedName: boolean = true;
   @StorageProp('showArticleImage') showArticleImage: boolean = true;
+  // Pointer hover highlight (2in1 / tablet with trackpad or mouse). Stays
+  // false on touch-only devices, where onHover never fires.
+  @State hovered: boolean = false;
 
   private fs(size: number): number { return uiFontSize(size, this.fontScale); }
 
@@ -289,9 +294,20 @@ export struct ArticleRowView {
       left: 16, right: 16,
       top: 14 * this.fontScale, bottom: 14 * this.fontScale,
     })
-    .backgroundColor(this.surfaceColor())
+    .backgroundColor(this.hovered ? themeSelectedBgColor(this.themeIndex, this.darkMode)
+      : this.surfaceColor())
     .accessibilityGroup(true)
     .accessibilityText(this.accessibilityLabel())
+    .onHover((isHover: boolean) => {
+      if (this.hovered !== isHover) {
+        this.hovered = isHover;
+      }
+    })
+    .onMouse((event: MouseEvent) => {
+      if (event.action === MouseAction.Press && event.button === MouseButton.Right) {
+        this.onSecondaryClick();
+      }
+    })
     .gesture(LongPressGesture().onAction(() => this.onLongPress()))
   }
 }

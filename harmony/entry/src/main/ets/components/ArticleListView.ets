@@ -43,6 +43,11 @@ import { FeedEditDialog } from './FeedEditDialog';
 import { FeedSubscribeDialog } from './FeedSubscribeDialog';
 import { ToastUtil } from '../common/ToastUtil';
 import { t } from '../common/I18n';
+import { KeyCode } from '@kit.InputKit';
+import {
+  AppRouter, RouteTarget, ROUTE_KIND_FEED, ROUTE_KIND_FILTER, ROUTE_KIND_SEARCH,
+} from '../common/AppRouter';
+import { postReaderCommand, readerCommandForKey } from '../common/ReaderCommands';
 import { hasErrorCode, ERROR_CODE_NO_ACCOUNT } from '../common/AppError';
 import { bumpTick } from '../common/AppTicks';
 
@@ -117,6 +122,9 @@ export struct ArticleListView {
   @StorageProp('hdsSearchTick') @Watch('onHdsSearchTick') hdsSearchTick: number = 0;
   @StorageProp('hdsMarkReadTick') @Watch('onHdsMarkReadTick') hdsMarkReadTick: number = 0;
   @StorageProp('hdsScrollTopTick') @Watch('onHdsScrollTopTick') hdsScrollTopTick: number = 0;
+  // External list route (deep link / shortcut / notification): feed, filter or
+  // search. Consumed once per tick; also drained at mount for cold starts.
+  @StorageProp('listRouteTick') @Watch('onListRouteTick') listRouteTick: number = 0;
   @StorageProp('bottomInset') bottomInset: number = 0;
   // Measured height of the live list viewport; the empty-state item fills it
   // so the hint is vertically centred instead of sitting at a fixed 320vp.
@@ -489,6 +497,9 @@ export struct ArticleListView {
   // reload in that window would resurrect the old account's rows mid-switch.
   private accountSwitchInFlight: boolean = false;
   @State showSearch: boolean = false;
+  // Cold-start "search" route: opens the search bar shortly after the list
+  // layout exists (cleared on dispose).
+  private routeSearchTimer: number = 0;
   // Android FlowPage scrolls to the top before revealing the search bar. This
   // flag defers showing it until onScrollIndex reports index 0, so the list
   // reflow caused by inserting the bar cannot immediately auto-hide it again.
@@ -1237,6 +1248,9 @@ export struct ArticleListView {
     subscribeAppForeground(this.foregroundListener);
     this.disposed = false;
     this.currentFeedId = this.feedId;
+    // Cold start from a shortcut/notification: apply the requested feed/filter
+    // before the first query so the list opens directly on it.
+    this.consumeListRoute(true);
     // Publish the split pane width so the outer title bar can place the
     // reader's back button at the article column's leading edge.
     AppStorage.setOrCreate<number>('splitPaneWidth', this.splitWidth);
@@ -1281,6 +1295,10 @@ export struct ArticleListView {
     if (this.searchInputTimer !== 0) {
       clearTimeout(this.searchInputTimer);
       this.searchInputTimer = 0;
+    }
+    if (this.routeSearchTimer !== 0) {
+      clearTimeout(this.routeSearchTimer);
+      this.routeSearchTimer = 0;
     }
     if (this.syncRowsReloadTimer !== -1) {
       clearTimeout(this.syncRowsReloadTimer);
@@ -1722,6 +1740,161 @@ export struct ArticleListView {
     } finally {
       this.paging.endLoadMore();
     }
+  }
+
+  /** Root page: external list route delivered by AppRouter (after the root
+   *  page drained a deep link / shortcut / notification). */
+  private onListRouteTick(): void {
+    if (!this.isRoot) {
+      return;
+    }
+    this.consumeListRoute(false);
+  }
+
+  /** Apply a pending list-scoped route. `initial` comes from aboutToAppear
+   *  (before the first load, so no reload is needed); otherwise the list is
+   *  already showing and is reloaded for the new scope/filter. */
+  private consumeListRoute(initial: boolean): void {
+    if (!this.isRoot) {
+      return;
+    }
+    const target: RouteTarget | undefined = AppRouter.takeListRoute();
+    if (target === undefined) {
+      return;
+    }
+    if (target.kind === ROUTE_KIND_SEARCH) {
+      if (initial) {
+        this.scheduleRouteSearch();
+      } else if (!this.showSearch) {
+        this.toggleSearch();
+      }
+      return;
+    }
+    if (target.kind === ROUTE_KIND_FEED && target.id.length > 0) {
+      this.dismissInnerReader();
+      if (this.searchInputTimer !== 0) {
+        clearTimeout(this.searchInputTimer);
+        this.searchInputTimer = 0;
+      }
+      const key: string = `f:${target.id}`;
+      const changed: boolean = key !== this.currentSelectionKey() || this.currentFeedId !== target.id;
+      this.currentFeedId = target.id;
+      this.currentGroupId = '';
+      this.closeDrawer();
+      if (!initial) {
+        if (changed) {
+          this.prepareSlide(this.drawerSlideDirection(key));
+        }
+        this.load(true, this.isSyncing);
+      }
+      return;
+    }
+    if (target.kind === ROUTE_KIND_FILTER && target.id.length > 0) {
+      this.dismissInnerReader();
+      this.currentFeedId = '';
+      this.currentGroupId = '';
+      this.closeDrawer();
+      const order: string[] = [FILTER_UNREAD, FILTER_STARRED, FILTER_ALL];
+      const newIndex: number = order.indexOf(target.id);
+      if (newIndex >= 0) {
+        this.selectedFilterIndex = newIndex;
+      }
+      const changed: boolean = this.currentFilter !== target.id;
+      this.currentFilter = target.id;
+      if (!initial && changed) {
+        this.reloadForFilterSwitch();
+      }
+    }
+  }
+
+  /** Cold-start search route: open the search bar once the first list layout
+   *  settled (showing it before the list exists would auto-hide it again). */
+  private scheduleRouteSearch(): void {
+    if (this.routeSearchTimer !== 0) {
+      clearTimeout(this.routeSearchTimer);
+    }
+    this.routeSearchTimer = setTimeout(() => {
+      this.routeSearchTimer = 0;
+      if (!this.disposed && !this.showSearch) {
+        this.toggleSearch();
+      }
+    }, 450);
+  }
+
+  /** 2in1 / external keyboard shortcuts on the article list (capture phase so
+   *  they work regardless of which child has focus). Returns true when the
+   *  key was consumed. */
+  private onListKeyEvent(event: KeyEvent): boolean {
+    if (event.type !== KeyType.Down) {
+      return false;
+    }
+    const shift: boolean = event.getModifierKeyState !== undefined
+      && event.getModifierKeyState(['Shift']);
+    // Split view with the embedded reader open: forward every reader shortcut
+    // to the reader; the list itself ignores keys while reading.
+    if (this.innerReadingOpen) {
+      const command: string = readerCommandForKey(event.keyCode, shift);
+      if (command.length > 0) {
+        postReaderCommand(command);
+        return true;
+      }
+      return false;
+    }
+    // Do not hijack typing in the search field.
+    if (this.showSearch && event.keyCode !== KeyCode.KEYCODE_ESCAPE) {
+      return false;
+    }
+    if (event.keyCode === KeyCode.KEYCODE_R) {
+      this.sync();
+      return true;
+    }
+    if (event.keyCode === KeyCode.KEYCODE_SLASH) {
+      this.toggleSearch();
+      return true;
+    }
+    if (event.keyCode === KeyCode.KEYCODE_SPACE || event.keyCode === KeyCode.KEYCODE_PAGE_DOWN
+      || event.keyCode === KeyCode.KEYCODE_PAGE_UP) {
+      const step: number = Math.max(240, Math.round(this.fullWindowHeight() * 0.8));
+      let down: boolean = true;
+      if (event.keyCode === KeyCode.KEYCODE_SPACE) {
+        down = !shift;
+      } else if (event.keyCode === KeyCode.KEYCODE_PAGE_UP) {
+        down = false;
+      }
+      try {
+        this.scroller().scrollBy(0, down ? step : -step);
+      } catch (error) {
+        Logger.warn(`List keyboard scroll failed: ${(error as Error).message}`);
+      }
+      return true;
+    }
+    if (event.keyCode === KeyCode.KEYCODE_ESCAPE) {
+      if (this.showArticleMenu) {
+        this.setArticleMenuVisible(false);
+        return true;
+      }
+      if (this.showMarkReadMenu) {
+        this.setMarkReadMenuVisible(false);
+        return true;
+      }
+      if (this.showFeedDrawer) {
+        this.closeDrawer();
+        return true;
+      }
+      if (this.showSearch) {
+        this.toggleSearch();
+        return true;
+      }
+      if (this.showSubscribe) {
+        this.closeSubscribeDialog();
+        return true;
+      }
+      if (this.editFeed !== undefined) {
+        this.closeEditFeed();
+        return true;
+      }
+    }
+    return false;
   }
 
   /** Root page: the HDS system title bar (configured in Index) hosts the
@@ -2176,16 +2349,25 @@ export struct ArticleListView {
       liveArticleFor: (id: string): Article | undefined => this.articleById(id),
       iconSrcFor: (feedId: string): string => this.iconForFeed(feedId),
       onLongPress: () => {
-        // Resolve the live element: the captured `article` is the live array
-        // element while the row is fresh, but a reused node can still hold an
-        // element object from before a reload (same id, new object).
-        const live: Article | undefined = this.articleById(article.id);
-        this.menuArticleId = article.id;
-        this.menuArticleRead = live !== undefined ? live.isRead : article.isRead;
-        this.menuArticleStarred = live !== undefined ? live.isStarred : article.isStarred;
-        this.setArticleMenuVisible(true);
+        this.openArticleMenu(article);
+      },
+      onSecondaryClick: () => {
+        // 2in1 right-click opens the same article menu as long-press.
+        this.openArticleMenu(article);
       },
     })
+  }
+
+  /** Open the long-press / right-click article menu for a row. */
+  private openArticleMenu(article: Article): void {
+    // Resolve the live element: the captured `article` is the live array
+    // element while the row is fresh, but a reused node can still hold an
+    // element object from before a reload (same id, new object).
+    const live: Article | undefined = this.articleById(article.id);
+    this.menuArticleId = article.id;
+    this.menuArticleRead = live !== undefined ? live.isRead : article.isRead;
+    this.menuArticleStarred = live !== undefined ? live.isStarred : article.isStarred;
+    this.setArticleMenuVisible(true);
   }
 
   /** Android ArticleListReaderViewModel.markAsReadFromListByDate. The actual
@@ -3204,6 +3386,11 @@ export struct ArticleListView {
       // bar's own topInset padding keeps its buttons below the icons.
       .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
       .clip(false)
+      // Keyboard shortcuts (2in1 / external keyboard): capture phase on the
+      // page root so they work wherever focus currently sits in the list.
+      .focusable(true)
+      .defaultFocus(this.isRoot)
+      .onKeyEventDispatch((event: KeyEvent): boolean => this.onListKeyEvent(event))
       // The two centered menus live in the app-top modal layer, NOT in this
       // Stack: in-page overlays render BELOW the HDS title bar / floating
       // filter bar, whose frosted material + gradient mask painted whitish

@@ -778,6 +778,30 @@ class FeedRepository implements StatusCommitter {
     await service.markRead(account, ids, true);
   }
 
+  /** Mark every unread article of one feed as read for a SPECIFIC account.
+   *  Used by notification actions: the background sync that produced the
+   *  notification may belong to an account other than the active one, so the
+   *  active-account-only markAllRead would hit the wrong server. */
+  async markAllReadForAccount(accountId: string, feedId: string): Promise<void> {
+    if (accountId.length === 0 || feedId.length === 0) {
+      return;
+    }
+    const account: Account | undefined = await database.getAccount(accountId);
+    if (account === undefined || isAccountDeleted(accountId)) {
+      return;
+    }
+    const service: FeedSyncService = syncServiceFor(account);
+    if (service.markAllRead !== undefined) {
+      await service.markAllRead(account, feedId, '', true);
+      return;
+    }
+    const ids: string[] = await database.listArticleIds(accountId, 'unread', feedId, '');
+    if (ids.length === 0) {
+      return;
+    }
+    await service.markRead(account, ids, true);
+  }
+
   /** Mark unread articles in scope that were published before `before` (ms).
    *  Mirrors Android's markAsReadFromListByDate for the 1/3/7-day bar options. */
   async markAllReadBefore(feedId: string, groupId: string | undefined, before: number): Promise<void> {

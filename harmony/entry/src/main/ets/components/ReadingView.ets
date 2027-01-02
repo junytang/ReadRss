@@ -29,6 +29,11 @@ import { readStatusStore } from '../rss/ReadStatusStore';
 import { ToastUtil } from '../common/ToastUtil';
 import { ImageRect } from '../common/ImageFit';
 import { ReaderImageViewer } from './ReaderImageViewer';
+import {
+  readerCommandForKey, takeReaderCommand, READER_CMD_BACK, READER_CMD_NEXT,
+  READER_CMD_OPEN_ORIGINAL, READER_CMD_PAGE_DOWN, READER_CMD_PAGE_UP, READER_CMD_PREV,
+  READER_CMD_STAR, READER_CMD_TOGGLE_READ,
+} from '../common/ReaderCommands';
 import { CenterMenuView, CenterMenuItem } from './CenterMenuView';
 
 /** Minimum vertical pull (vp) at a scroll edge that switches articles. Applies
@@ -129,6 +134,10 @@ export struct ReadingView {
   // a prune/clear): show an explicit message instead of a permanent spinner.
   @State loadMissing: boolean = false;
   @State isStarred: boolean = false;
+  // Mirrors article.isRead so keyboard / menu "mark read" can toggle it and
+  // show the right label without awaiting a reload.
+  @State isRead: boolean = false;
+  @StorageProp('readerCommandTick') @Watch('onReaderCommandTick') readerCommandTick: number = 0;
   @State previousId: string = '';
   @State nextId: string = '';
   @State feedIconUrl: string = '';
@@ -299,12 +308,14 @@ export struct ReadingView {
       this.htmlSignatureCached = '';
       this.lastPushedSignature = '';
       this.loadMissing = true;
+      this.isRead = false;
       return;
     }
     this.loadMissing = false;
     // Render immediately from whatever body is cached; full content arrives in background.
     this.article = article;
     this.isStarred = article.isStarred;
+    this.isRead = article.isRead;
     if (seq !== this.loadSeq) {
       return;
     }
@@ -352,6 +363,7 @@ export struct ReadingView {
     const currentArticle: Article = article;
     if (settingsStore.get().markReadOnOpen && !currentArticle.isRead) {
       currentArticle.isRead = true;
+      this.isRead = true;
       readStatusStore.markRead(
         currentArticle.id, false, true, currentArticle.feedId, this.scope.groupId
       );
@@ -405,6 +417,7 @@ export struct ReadingView {
     this.previousId = '';
     this.nextId = '';
     this.isStarred = false;
+    this.isRead = false;
     this.loadMissing = false;
     this.pageMaxScroll = 0;
     this.atTopNow = true;
@@ -814,6 +827,98 @@ export struct ReadingView {
     readStatusStore.markStarred(id, next, !next, this.article?.feedId ?? '');
   }
 
+  /** Toggle read/unread for the open article (M key / more-menu item). The
+   *  store updates the DB optimistically and commits to the server later. */
+  private toggleRead(): void {
+    const id: string = this.currentArticleId;
+    if (id.length === 0) {
+      return;
+    }
+    const wasRead: boolean = this.isRead;
+    const nextRead: boolean = !wasRead;
+    this.isRead = nextRead;
+    if (this.article !== undefined) {
+      this.article.isRead = nextRead;
+    }
+    readStatusStore.markRead(id, !nextRead, !wasRead, this.article?.feedId ?? '', this.scope.groupId);
+    ToastUtil.show(this.getUIContext(),
+      nextRead ? t('article_mark_read') : t('article_mark_unread'));
+  }
+
+  /** Scroll the article WebView by roughly one viewport (Space / PageUp /
+   *  PageDown). Uses the page's own scrolling so the boundary bridge and the
+   *  scroll-linked header keep tracking. */
+  private scrollReaderPage(direction: number): void {
+    if (!this.controllerAttached || this.html.length === 0) {
+      return;
+    }
+    const height: number = this.webHeight > 0 ? this.webHeight : 600;
+    const step: number = Math.max(200, Math.round(height * 0.85)) * direction;
+    const script: string = `window.scrollBy(0, ${step});`;
+    try {
+      this.controller?.runJavaScript(script).catch((error: Error) => {
+        Logger.warn(`Reader keyboard scroll failed: ${error.message}`);
+      });
+    } catch (error) {
+      Logger.warn(`Reader keyboard scroll skipped: ${(error as Error).message}`);
+    }
+  }
+
+  /** Execute one reader command (keyboard or split-host forwarded). */
+  private execReaderCommand(command: string): void {
+    if (command === READER_CMD_PAGE_DOWN) {
+      this.scrollReaderPage(1);
+    } else if (command === READER_CMD_PAGE_UP) {
+      this.scrollReaderPage(-1);
+    } else if (command === READER_CMD_NEXT) {
+      if (this.nextId.length > 0) {
+        this.openNeighbor(this.nextId, false);
+      }
+    } else if (command === READER_CMD_PREV) {
+      if (this.previousId.length > 0) {
+        this.openNeighbor(this.previousId, true);
+      }
+    } else if (command === READER_CMD_STAR) {
+      this.toggleStar();
+    } else if (command === READER_CMD_TOGGLE_READ) {
+      this.toggleRead();
+    } else if (command === READER_CMD_OPEN_ORIGINAL) {
+      this.openOriginal();
+    } else if (command === READER_CMD_BACK) {
+      if (this.showMoreMenu) {
+        this.setMoreMenuVisible(false);
+      } else if (this.zoomImageUrl.length > 0) {
+        this.zoomImageUrl = '';
+      } else {
+        this.handleBack();
+      }
+    }
+  }
+
+  /** Split view: the host list forwards reader keys as commands. */
+  private onReaderCommandTick(): void {
+    const command: string = takeReaderCommand();
+    if (command.length > 0) {
+      this.execReaderCommand(command);
+    }
+  }
+
+  /** 2in1 / external keyboard shortcuts while reading. Capture phase so the
+   *  WebView does not swallow Space/PageUp before the reader sees them. */
+  private onReaderKeyEvent(event: KeyEvent): boolean {
+    if (event.type !== KeyType.Down) {
+      return false;
+    }
+    const shift: boolean = event.getModifierKeyState !== undefined
+      && event.getModifierKeyState(['Shift']);
+    const command: string = readerCommandForKey(event.keyCode, shift);
+    if (command.length === 0) {
+      return false;
+    }
+    this.execReaderCommand(command);
+    return true;
+  }
+
   private openOriginal(): void {
     const link: string = this.article?.link ?? '';
     if (link.length === 0) {
@@ -886,6 +991,12 @@ export struct ReadingView {
       this.isStarred ? $r('app.media.ic_star_outline') : $r('app.media.ic_filter_star'),
       this.primaryColor(),
       () => this.toggleStar(),
+    ));
+    items.push(new CenterMenuItem(
+      this.isRead ? t('article_mark_unread') : t('article_mark_read'),
+      this.isRead ? $r('app.media.ic_filter_unread') : $r('app.media.ic_mark_read'),
+      this.primaryColor(),
+      () => this.toggleRead(),
     ));
     items.push(new CenterMenuItem(
       t('reader_open_in_browser'), $r('app.media.ic_open_browser'), this.primaryColor(), () => this.openOriginal(),
@@ -1285,6 +1396,9 @@ export struct ReadingView {
           },
         },
       )
+      .focusable(true)
+      .defaultFocus(!this.embedded)
+      .onKeyEventDispatch((event: KeyEvent): boolean => this.onReaderKeyEvent(event))
   }
 
 

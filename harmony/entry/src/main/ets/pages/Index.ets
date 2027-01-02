@@ -23,7 +23,7 @@ import {
   ROUTE_SUBSCRIBE,
 } from '../common/Constants';
 import {
-  navStack, openSettings, openAccounts, openAccountEditor, rootListScroller,
+  navStack, openArticle, openSettings, openAccounts, openAccountEditor, rootListScroller,
 } from '../common/NavigationService';
 import { FontManager } from '../common/FontManager';
 import { WindowInsets } from '../common/WindowInsets';
@@ -45,6 +45,13 @@ import {
 } from '../common/UiKit';
 import { bumpTick } from '../common/AppTicks';
 import { t } from '../common/I18n';
+import { Logger } from '../common/Logger';
+import { ToastUtil } from '../common/ToastUtil';
+import { rssRepository } from '../rss/RssRepository';
+import {
+  AppRouter, RouteTarget, ROUTE_KIND_ARTICLE, ROUTE_KIND_MARK_FEED_READ, ROUTE_KIND_SETTINGS,
+  ROUTE_KIND_SYNC,
+} from '../common/AppRouter';
 
 /** Root page: owns the Navigation container and the route table. */
 @Entry
@@ -57,8 +64,15 @@ struct Index {
   @StorageProp('splitReaderActive') splitReaderActive: boolean = false;
   @StorageProp('splitPaneWidth') splitPaneWidth: number = 220;
   @StorageProp('firstRunTick') @Watch('onFirstRunTick') firstRunTick: number = 0;
+  @StorageProp('routeTick') @Watch('onRouteTick') routeTick: number = 0;
   private firstRunGuided: boolean = false;
   private guideTimer: number = 0;
+  // Inbound routes (deep link / shortcut / notification) are drained only once
+  // the Navigation container is attached and the page is on screen; the timer
+  // is the cold-start path before the first page show.
+  private routeTimer: number = 0;
+  private pageShown: boolean = false;
+  private drainingRoutes: boolean = false;
   // 沉浸光感 system material for the root title bar (the system-app look where
   // content under the frosted bar appears blurred and slightly receded).
   // Fully 跟随系统: both the material type and level are ADAPTIVE, so the
@@ -143,6 +157,7 @@ struct Index {
 
   aboutToAppear(): void {
     this.guideFirstRun();
+    this.scheduleRouteDrain(160);
     // The title bar material stays ADAPTIVE/ADAPTIVE (see barMaterial): both
     // the material type and level follow the system's 沉浸光感 policy, so the
     // device's own setting (and its capability/thermal degradation) governs.
@@ -159,13 +174,89 @@ struct Index {
     // the window's context before loadContent has no bound page and is discarded.
     FontManager.register(this.getUIContext(), settings.customFontPath);
     FontManager.setSystemFamily(settings.systemFontFamily);
-    AppStorage.set<number>('fontScale', settings.systemFontScale);
+    // App slider × system accessibility font size (published by EntryAbility).
+    AppStorage.set<number>('fontScale', settingsStore.effectiveFontScale());
+  }
+
+  /** Page is on screen (and the Navigation container is attached): drain any
+   *  route that was queued while the UI was still starting. */
+  onPageShow(): void {
+    this.pageShown = true;
+    this.drainRoutes();
+  }
+
+  private onRouteTick(): void {
+    if (this.pageShown) {
+      this.drainRoutes();
+    } else {
+      this.scheduleRouteDrain(120);
+    }
+  }
+
+  private scheduleRouteDrain(delay: number): void {
+    if (this.routeTimer !== 0) {
+      clearTimeout(this.routeTimer);
+    }
+    this.routeTimer = setTimeout(() => {
+      this.routeTimer = 0;
+      this.drainRoutes();
+    }, delay);
+  }
+
+  /** Drain queued external routes one by one (FIFO). Serialised so two fast
+   *  notification taps cannot interleave navigation pushes. */
+  private async drainRoutes(): Promise<void> {
+    if (this.drainingRoutes) {
+      return;
+    }
+    this.drainingRoutes = true;
+    try {
+      let target: RouteTarget | undefined = AppRouter.take();
+      while (target !== undefined) {
+        await this.applyRoute(target);
+        target = AppRouter.take();
+      }
+    } finally {
+      this.drainingRoutes = false;
+    }
+  }
+
+  private async applyRoute(target: RouteTarget): Promise<void> {
+    const kind: string = target.kind;
+    if (kind === ROUTE_KIND_ARTICLE) {
+      openArticle(target.id);
+      return;
+    }
+    if (kind === ROUTE_KIND_SETTINGS) {
+      openSettings();
+      return;
+    }
+    if (kind === ROUTE_KIND_SYNC) {
+      rssRepository.syncAll().catch((error: Error) => {
+        Logger.warn(`Shortcut sync failed: ${error.message}`);
+      });
+      return;
+    }
+    if (kind === ROUTE_KIND_MARK_FEED_READ) {
+      try {
+        await rssRepository.markAllReadForAccount(target.accountId, target.id);
+        bumpTick('syncRowsTick');
+        bumpTick('feedDataTick');
+        ToastUtil.show(this.getUIContext(), t('notif_feed_marked_read'));
+      } catch (error) {
+        Logger.warn(`Notification mark-read failed: ${(error as Error).message}`);
+      }
+    }
   }
 
   aboutToDisappear(): void {
     if (this.guideTimer !== 0) {
       clearTimeout(this.guideTimer);
       this.guideTimer = 0;
+    }
+    if (this.routeTimer !== 0) {
+      clearTimeout(this.routeTimer);
+      this.routeTimer = 0;
     }
   }
 

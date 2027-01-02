@@ -1643,6 +1643,66 @@
     {
       "name": "network_unavailable",
       "value": "当前没有网络连接，请连接网络后重试。"
+    },
+    {
+      "name": "shortcut_unread",
+      "value": "未读文章"
+    },
+    {
+      "name": "shortcut_starred",
+      "value": "收藏"
+    },
+    {
+      "name": "shortcut_sync",
+      "value": "立即同步"
+    },
+    {
+      "name": "shortcut_search",
+      "value": "搜索"
+    },
+    {
+      "name": "notif_action_mark_read",
+      "value": "全部已读"
+    },
+    {
+      "name": "notif_feed_marked_read",
+      "value": "已将该订阅标为已读"
+    },
+    {
+      "name": "notif_permission_denied",
+      "value": "通知权限未开启，请在系统设置中允许通知"
+    },
+    {
+      "name": "widget_display_name",
+      "value": "ReadRss 未读"
+    },
+    {
+      "name": "widget_desc",
+      "value": "显示未读数量和最新未读文章"
+    },
+    {
+      "name": "widget_ability_label",
+      "value": "ReadRss 服务卡片"
+    },
+    {
+      "name": "widget_ability_desc",
+      "value": "未读文章桌面卡片"
+    },
+    {
+      "name": "widget_unread_count",
+      "value": "%d 篇未读"
+    },
+    {
+      "name": "widget_all_read",
+      "value": "没有未读文章"
+    },
+    {
+      "name": "widget_sync",
+      "value": "同步"
+    },
+    {
+      "name": "widget_untitled",
+      "value": "（无标题）"
     }
   ]
 }

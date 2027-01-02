@@ -12,6 +12,7 @@ import { isAccountDeleted } from '../account/AccountTombstones';
 import { setAppIconBadge } from '../common/AppBadge';
 import { ensureScheduled } from '../rss/BackgroundSyncScheduler';
 import { NotificationHelper } from '../common/NotificationHelper';
+import { refreshWidgets } from '../common/WidgetData';
 import { SyncResult } from '../rss/SyncService';
 import {
   backgroundSyncAborted, beginBackgroundSync, endBackgroundSync,
@@ -102,8 +103,10 @@ export default class WorkSchedulerAbility extends WorkSchedulerExtensionAbility 
       await setAppIconBadge(activeUnread);
       await NotificationHelper.notifyBackgroundSummary(
         account !== undefined ? account.name : '', result.unreadArticles, result.failed,
-        result.newByFeed
+        result.newByFeed, accountId
       );
+      // Keep home-screen cards fresh after a background sync.
+      await refreshWidgets(context);
     } catch (error) {
       Logger.warn(`[BgSync] Background sync aborted/failed: ${(error as Error).message}`);
     } finally {

@@ -50,6 +50,7 @@ import statusRaceTest from './StatusRace.test';
 import inoreaderTest from './Inoreader.test';
 import feedFeaturesTest from './FeedFeatures.test';
 import officialReuseTest from './OfficialReuse.test';
+import appRouterTest from './AppRouter.test';
 
 export default function testsuite(): void {
   parserTest();
@@ -104,4 +105,5 @@ export default function testsuite(): void {
   inoreaderTest();
   feedFeaturesTest();
   officialReuseTest();
+  appRouterTest();
 }

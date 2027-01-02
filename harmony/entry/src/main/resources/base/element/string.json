@@ -1643,6 +1643,66 @@
     {
       "name": "network_unavailable",
       "value": "No network connection. Check your connection and try again."
+    },
+    {
+      "name": "shortcut_unread",
+      "value": "Unread articles"
+    },
+    {
+      "name": "shortcut_starred",
+      "value": "Starred"
+    },
+    {
+      "name": "shortcut_sync",
+      "value": "Sync now"
+    },
+    {
+      "name": "shortcut_search",
+      "value": "Search"
+    },
+    {
+      "name": "notif_action_mark_read",
+      "value": "Mark all read"
+    },
+    {
+      "name": "notif_feed_marked_read",
+      "value": "Feed marked as read"
+    },
+    {
+      "name": "notif_permission_denied",
+      "value": "Notifications are disabled. Allow them in system settings."
+    },
+    {
+      "name": "widget_display_name",
+      "value": "ReadRss Unread"
+    },
+    {
+      "name": "widget_desc",
+      "value": "Unread count and latest unread articles"
+    },
+    {
+      "name": "widget_ability_label",
+      "value": "ReadRss Widget"
+    },
+    {
+      "name": "widget_ability_desc",
+      "value": "Unread articles widget"
+    },
+    {
+      "name": "widget_unread_count",
+      "value": "%d unread"
+    },
+    {
+      "name": "widget_all_read",
+      "value": "All caught up"
+    },
+    {
+      "name": "widget_sync",
+      "value": "Sync"
+    },
+    {
+      "name": "widget_untitled",
+      "value": "(No title)"
     }
   ]
 }

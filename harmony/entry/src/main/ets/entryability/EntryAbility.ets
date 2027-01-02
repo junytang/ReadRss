@@ -19,6 +19,8 @@ import { WindowInsets } from '../common/WindowInsets';
 import { bumpTick } from '../common/AppTicks';
 import { systemBarTheme } from '../common/SystemBarTheme';
 import { startupInit } from '../common/StartupInit';
+import { AppRouter } from '../common/AppRouter';
+import { refreshWidgets } from '../common/WidgetData';
 import { resolveDarkMode, THEME_MODE_AUTO, THEME_MODE_DARK } from '../model/ThemeMode';
 
 export default class EntryAbility extends UIAbility {
@@ -171,6 +173,10 @@ export default class EntryAbility extends UIAbility {
     // localised strings.
     initI18n(this.context);
     Logger.info('EntryAbility onCreate');
+    // Cold start from a deep link, home-screen shortcut or notification
+    // (action): queue the target; the root page drains it once navigation is
+    // attached and the data layer is initialised.
+    this.routeIncomingWant(want);
     try {
       const callback: systemConfiguration.UpdatedCallback = {
         onColorModeUpdated: (colorMode: ConfigurationConstant.ColorMode): void => {
@@ -181,6 +187,41 @@ export default class EntryAbility extends UIAbility {
       this.context.getApplicationContext().onSystemConfigurationUpdated(callback);
     } catch (error) {
       Logger.warn(`System color mode listener skipped: ${(error as Error).message}`);
+    }
+  }
+
+  /** The ability was already running (background/foreground) and a new want
+   *  arrived: same routing as cold start. */
+  onNewWant(want: Want, launchParam: AbilityConstant.LaunchParam): void {
+    Logger.info('EntryAbility onNewWant');
+    this.routeIncomingWant(want);
+  }
+
+  private routeIncomingWant(want: Want): void {
+    try {
+      AppRouter.postWant(want);
+    } catch (error) {
+      Logger.warn(`Incoming want routing failed: ${(error as Error).message}`);
+    }
+  }
+
+  /** Read the system font size scale (Accessibility > Font size) and hand it
+   *  to SettingsStore, which multiplies it with the app's own font scale
+   *  before publishing `fontScale` to the UI. */
+  private applySystemFontScale(explicitScale?: number): void {
+    let scale: number = explicitScale !== undefined ? explicitScale : 0;
+    if (!(scale > 0)) {
+      try {
+        const configScale: number | undefined = this.context.config.fontSizeScale;
+        scale = configScale !== undefined && configScale > 0 ? configScale : 1;
+      } catch (error) {
+        scale = 1;
+      }
+    }
+    try {
+      settingsStore.setSystemFontSizeScale(scale);
+    } catch (error) {
+      Logger.warn(`Apply system font scale failed: ${(error as Error).message}`);
     }
   }
 
@@ -239,6 +280,11 @@ export default class EntryAbility extends UIAbility {
   onConfigurationUpdate(newConfig: Configuration): void {
     // Language may have changed: drop cached resource strings.
     refreshI18n();
+    // Accessibility font size may have changed: re-publish the effective UI
+    // scale (app scale × system scale).
+    if (newConfig.fontSizeScale !== undefined && newConfig.fontSizeScale > 0) {
+      this.applySystemFontScale(newConfig.fontSizeScale);
+    }
     if (settingsStore.get().themeMode === THEME_MODE_AUTO
       && (newConfig.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK
         || newConfig.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT)) {
@@ -312,6 +358,7 @@ export default class EntryAbility extends UIAbility {
         readStatusStore.init(context);
       }
     ).then(async () => {
+        this.applySystemFontScale();
         this.systemDarkMode = this.readInitialSystemDark();
         AppStorage.setOrCreate<boolean>('systemDarkMode', this.systemDarkMode);
         const themeMode: number = settingsStore.get().themeMode;
@@ -431,6 +478,10 @@ export default class EntryAbility extends UIAbility {
 
   onForeground(): void {
     Logger.info('EntryAbility onForeground');
+    // The user may have changed the system font size in Settings while the app
+    // was backgrounded; onConfigurationUpdate covers most cases, this is the
+    // re-entry safety net.
+    this.applySystemFontScale();
     // The user may have toggled the rotation lock in the control center while
     // the app was backgrounded.
     this.publishRotationLock();
@@ -467,6 +518,10 @@ export default class EntryAbility extends UIAbility {
     readStatusStore.flush().then(() => rssRepository.unreadCount())
       .then((count: number) => {
         setAppIconBadge(count);
+        // Home-screen card shows the same unread snapshot: push it now that
+        // the pending marks are committed (widgets are visible on the home
+        // screen right after the app backgrounds).
+        return refreshWidgets(this.context);
       }).catch((error: Error) => {
         Logger.warn(`[Badge] unread count failed: ${error.message}`);
       });
