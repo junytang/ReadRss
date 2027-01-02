@@ -22,6 +22,16 @@ export class ReaderFont {
     return url.includes(ReaderFont.MARKER);
   }
 
+  /** Exact URL check for onInterceptRequest: only the one font URL this
+   *  install actually advertises is served, never an arbitrary path that
+   *  merely contains the marker. */
+  static isTrustedVirtualUrl(url: string, path: string): boolean {
+    if (url.length === 0 || path.length === 0) {
+      return false;
+    }
+    return url === ReaderFont.virtualUrl(path) || url === ReaderFont.VIRTUAL_URL;
+  }
+
   /** Existence check that does not load the (possibly 22MB) file. */
   static exists(path: string): boolean {
     if (path.length === 0) {

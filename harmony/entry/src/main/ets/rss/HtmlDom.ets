@@ -232,19 +232,37 @@ export class HtmlDom {
     return result.toLowerCase();
   }
 
+  /** Drop WordPress-style taxonomy tokens (`category-online-tools`, `tag-…`,
+   *  `author-…`, `format-…`) before chrome keyword matching. Appinn wraps the
+   *  whole article in `class="... category-online-tools ..."`; the `tools`
+   *  keyword used to match that wrapper and the extractor discarded the body. */
+  static withoutTaxonomyClasses(classes: string): string {
+    return classes.replace(/\b(?:category|tag|post_tag|author|type|status|format|has)-[a-z0-9_-]+/g, ' ');
+  }
+
   /** Readability-like score: dense text and paragraphs win, link-heavy chrome loses. */
   private static contentScore(node: HtmlNode): number {
     const stats: ContentStats = HtmlDom.stats(node);
-    const chrome: string = HtmlDom.classAndId(node);
+    const chrome: string = HtmlDom.withoutTaxonomyClasses(HtmlDom.classAndId(node));
     let penalty: number =
-      /header|footer|nav|sidebar|rightbar|leftbar|menu|comment|share|related|recommend|advert|promo|pagination|breadcrumb|toolbar|login|copyright|meta|notice|guide|ads|tools|pro-campaign|pro-unit|campaign|adsbygoogle/.test(chrome)
+      /header|footer|nav|sidebar|rightbar|leftbar|menu|comment|share|related|recommend|advert|promo|download|pagination|breadcrumb|toolbar|login|copyright|meta|notice|guide|ads|tools|pro-campaign|pro-unit|campaign|adsbygoogle/.test(chrome)
         ? 200 : 0;
+    const linkRatio: number = stats.text > 0 ? stats.linkText / stats.text : 0;
+    // A block whose text is almost entirely anchor text is a recommendation /
+    // video / related-link list, even when each item wraps its title in <p>
+    // and an <img> thumbnail (which otherwise collects the paragraph/image
+    // bonuses and can outscore the real article body). Penalise it again by
+    // the link-text volume so those bonuses can never lift a link list to the
+    // top. Threshold 0.65 sits above the most link-heavy article body in the
+    // fixture set (V2EX link post: 0.51).
+    if (linkRatio > 0.65) {
+      penalty += Math.floor(stats.linkText * 1.5);
+    }
     // Rich-text signals: <p> paragraphs, several <br>, or multiple images.
     // Link-heavy nodes with none of these are chrome (nav/footer). A single
     // small icon in a footer is not enough to count as article content.
     const rich: boolean = stats.paragraphs > 0 || stats.breaks >= 2 || stats.images >= 2;
     if (!rich) {
-      const linkRatio: number = stats.text > 0 ? stats.linkText / stats.text : 0;
       if (stats.paragraphs === 0 && linkRatio > 0.2) {
         penalty += 200;
       }
@@ -328,8 +346,10 @@ export class HtmlDom {
         }
       }
       // A child holding multiple images is a strong sign of the real article
-      // body; allow descending even when its score is somewhat lower.
-      const threshold: number = childStats.images >= 2 ? 0.5 : 0.7;
+      // body; allow descending even when its score is somewhat lower. The
+      // text-only threshold is 0.6 rather than 0.7 so a wrapper (title +
+      // metadata header + body) still descends into the body container.
+      const threshold: number = childStats.images >= 2 ? 0.5 : 0.6;
       if (bestChild === undefined || bestScore < currentScore * threshold) {
         break;
       }

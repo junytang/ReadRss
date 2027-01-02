@@ -26,8 +26,9 @@ import { reconcileRemoteStates, LocalRowState } from './RemoteStateResolver';
 import { HtmlText } from './HtmlText';
 import { ParsedFeed, RssParser } from './RssParser';
 import {
-  normalizeFeedUrl, fetchFeedText, resolveTitle, resolveGroupId,
+  normalizeFeedUrl, fetchFeedResponse, FeedFetchResult, resolveTitle, resolveGroupId,
 } from './SubscribeSupport';
+import { discoverFeed, DiscoveredFeed } from './FeedDiscovery';
 
 const MAX_TIMESTAMP: number = 9223372036854775; // Date(Long.MAX_VALUE).time / 1000
 
@@ -74,8 +75,11 @@ export class FeverSyncService implements FeedSyncService {
   private parser: RssParser = new RssParser();
 
   /** Thin seam over the shared fetch so tests can stub the network. */
-  private fetch(url: string): Promise<string> {
-    return fetchFeedText(url);
+  private fetch(url: string): Promise<FeedFetchResult> {
+    return fetchFeedResponse(url, {
+      allowPrivateHost: settingsStore.get().allowPrivateFeedHosts,
+      timeoutMs: 10000,
+    });
   }
 
   async subscribe(account: Account, rawUrl: string, title?: string, groupId?: string): Promise<Feed> {
@@ -84,23 +88,43 @@ export class FeverSyncService implements FeedSyncService {
     if (existing) {
       return existing;
     }
+    // Same discovery path as the local protocol: accept a site home page and
+    // resolve the advertised RSS/Atom/JSON feed URL.
+    const discovered: DiscoveredFeed = await discoverFeed(
+      url, (candidate: string): Promise<FeedFetchResult> => this.fetch(candidate)
+    );
+    const feedUrl: string = normalizeFeedText(discovered.url);
+    const duplicate: Feed | undefined = await database.getFeedByUrl(account.id, feedUrl);
+    if (duplicate) {
+      return duplicate;
+    }
     const feedId: string = dbId(
       account.id,
       `${Date.now().toString()}-${Math.floor(Math.random() * 1e9).toString()}`
     );
-    const parsed: ParsedFeed = this.parser.parse(await this.fetch(url), feedId, url);
+    const parsed: ParsedFeed = this.parser.parse(discovered.text, feedId, feedUrl);
     const feed: Feed = {
       id: feedId,
       title: resolveTitle(title, normalizeFeedText(parsed.title)),
-      url: url,
+      url: feedUrl,
       groupId: resolveGroupId(groupId, ''),
-      iconUrl: '',
+      iconUrl: parsed.iconUrl,
       sortOrder: Date.now(),
       unreadCount: parsed.articles.length,
       starredCount: 0,
+      sourceTitle: parsed.title,
     };
     await database.upsertFeed(feed, account.id);
+    for (const article of parsed.articles) {
+      article.feedTitle = feed.title;
+    }
     await database.insertArticles(parsed.articles, account.id, true);
+    try {
+      await database.updateFeedFetchSuccess(feedId, discovered.etag, discovered.lastModified,
+        md5Hex(discovered.text), Date.now());
+    } catch (error) {
+      Logger.warn(`Persist subscribe checkpoint failed: ${(error as Error).message}`);
+    }
     return feed;
   }
 

@@ -43,6 +43,12 @@ class ReadStatusStore {
   private retryingRemote: boolean = false;
   private cacheDirty: boolean = false;
   private context: common.Context | undefined = undefined;
+  // Target state of every id currently submitted by an in-flight flush
+  // (id -> unread/starred). While present, a new mark on that id must always
+  // be recorded as a fresh diff instead of being baseline-deleted, and the
+  // commit step must not clear a diff that changed after the snapshot.
+  private flushReadTargets: Map<string, boolean> | undefined = undefined;
+  private flushStarTargets: Map<string, boolean> | undefined = undefined;
   // Injected by RssRepository at construction (breaks the import cycle).
   private committer: StatusCommitter | undefined = undefined;
 
@@ -53,7 +59,7 @@ class ReadStatusStore {
 
   private writes(): StatusCommitter {
     if (this.committer === undefined) {
-      throw new Error('ReadStatusStore 未绑定 StatusCommitter');
+      throw new Error('ReadStatusStore is not bound to a StatusCommitter');
     }
     return this.committer;
   }
@@ -102,11 +108,28 @@ class ReadStatusStore {
   /** Account-scoped variant used by the settings "clear this account" action.
    *  Other accounts' pending marks, retry queues and cache entries stay intact. */
   resetForDebugAccount(accountId: string): void {
+    this.clearAccount(accountId);
+    this.changedIds.clear();
+  }
+
+  /** Drop every pending/retry mark owned by one account (account deleted or
+   *  credentials removed). Without this, a deleted account's diffs linger in
+   *  memory and in the cache file and are later retried against whatever
+   *  account happens to be active. */
+  clearAccount(accountId: string): void {
+    if (accountId.length === 0) {
+      return;
+    }
     this.diffs.clearAccount(accountId);
     this.remoteReads.clearAccount(accountId);
     this.remoteStars.clearAccount(accountId);
-    this.changedIds.clear();
     pendingStatusRegistry.clearAccount(accountId);
+    const prefix: string = `${accountId}$`;
+    for (const id of Array.from(this.changedIds)) {
+      if (id.startsWith(prefix)) {
+        this.changedIds.delete(id);
+      }
+    }
     this.markCacheDirty();
     this.flushCache();
   }
@@ -247,6 +270,14 @@ class ReadStatusStore {
     this.clear(articleId);
   }
 
+  /** Clear only the READ diff after a bulk read operation persisted to the DB;
+   *  a pending star change on the same article must survive it. */
+  clearReadConfirmed(articleId: string): void {
+    this.diffs.clearRead(articleId);
+    this.releaseRegistry(articleId);
+    this.markCacheDirty();
+  }
+
   unreadDelta(feedId: string, groupId: string, global: boolean): number {
     return this.diffs.unreadDelta(feedId, groupId, global);
   }
@@ -270,7 +301,13 @@ class ReadStatusStore {
     articleId: string, unread: boolean, currentUnread: boolean, feedId: string, groupId: string,
     silent: boolean = false
   ): void {
-    if (this.diffs.markRead(articleId, unread, currentUnread, feedId, groupId)) {
+    if (this.flushReadTargets !== undefined && this.flushReadTargets.has(articleId)) {
+      // A flush for this id is mid-flight (its DB write already moved the row
+      // to the submitted state): never baseline-delete the user's newer change.
+      this.diffs.setReadDiff(articleId, { unread: unread, feedId: feedId, groupId: groupId });
+      pendingStatusRegistry.add(articleId);
+      this.changedIds.add(articleId);
+    } else if (this.diffs.markRead(articleId, unread, currentUnread, feedId, groupId)) {
       pendingStatusRegistry.add(articleId);
       this.changedIds.add(articleId);
     }
@@ -284,7 +321,11 @@ class ReadStatusStore {
     articleId: string, unread: boolean, currentUnread: boolean, feedId: string, groupId: string,
     silent: boolean = false
   ): void {
-    if (this.diffs.markRead(articleId, unread, currentUnread, feedId, groupId)) {
+    if (this.flushReadTargets !== undefined && this.flushReadTargets.has(articleId)) {
+      this.diffs.setReadDiff(articleId, { unread: unread, feedId: feedId, groupId: groupId });
+      pendingStatusRegistry.add(articleId);
+      this.changedIds.add(articleId);
+    } else if (this.diffs.markRead(articleId, unread, currentUnread, feedId, groupId)) {
       pendingStatusRegistry.add(articleId);
       this.changedIds.add(articleId);
     }
@@ -296,7 +337,11 @@ class ReadStatusStore {
     articleId: string, starred: boolean, currentStarred: boolean, feedId: string,
     silent: boolean = false
   ): void {
-    if (this.diffs.markStarred(articleId, starred, currentStarred, feedId)) {
+    if (this.flushStarTargets !== undefined && this.flushStarTargets.has(articleId)) {
+      this.diffs.setStarDiff(articleId, { starred: starred, feedId: feedId });
+      pendingStatusRegistry.add(articleId);
+      this.changedIds.add(articleId);
+    } else if (this.diffs.markStarred(articleId, starred, currentStarred, feedId)) {
       pendingStatusRegistry.add(articleId);
       this.changedIds.add(articleId);
     }
@@ -366,8 +411,28 @@ class ReadStatusStore {
       clearTimeout(this.timer);
       this.timer = -1;
     }
-    const read: ReadIdPartition = this.diffs.readIdsByState();
-    const star: StarIdPartition = this.diffs.starIdsByState();
+    const readPartitions: Map<string, ReadIdPartition> = this.diffs.readPartitionsByAccount();
+    const starPartitions: Map<string, StarIdPartition> = this.diffs.starPartitionsByAccount();
+    const readTargets: Map<string, boolean> = new Map<string, boolean>();
+    const starTargets: Map<string, boolean> = new Map<string, boolean>();
+    readPartitions.forEach((part: ReadIdPartition): void => {
+      for (const id of part.readIds) {
+        readTargets.set(id, false);
+      }
+      for (const id of part.unreadIds) {
+        readTargets.set(id, true);
+      }
+    });
+    starPartitions.forEach((part: StarIdPartition): void => {
+      for (const id of part.starredIds) {
+        starTargets.set(id, true);
+      }
+      for (const id of part.unstarredIds) {
+        starTargets.set(id, false);
+      }
+    });
+    this.flushReadTargets = readTargets;
+    this.flushStarTargets = starTargets;
     try {
       // markReadBatch/markStarredBatch write EVERY submitted id to the DB before
       // pushing to the server, and return only the ids whose remote edit
@@ -375,10 +440,10 @@ class ReadStatusStore {
       // must go even for a remote failure — otherwise unreadDelta would subtract
       // the same change twice (DB already updated) and the unread count would
       // collapse to 0 while genuinely unread rows still show unread.
-      // The four partitions are independent (read/unread and star/unstar are
-      // disjoint operations). Submit them concurrently, but commit each result
-      // inside its own task: a failing task keeps only its own diffs for retry
-      // and cannot roll back work that another task already committed.
+      // Snapshots are partitioned per account: each account's ids are pushed
+      // through that account's own service. Routing everything through the
+      // active account used to send account A's remote ids to account B's
+      // server after a switch (or after A was deleted).
       const tasks: Promise<void>[] = [];
       let flushError: string | undefined = undefined;
       const addTask = (work: Promise<void>): void => {
@@ -391,30 +456,36 @@ class ReadStatusStore {
           }
         }));
       };
-      if (read.readIds.length > 0) {
-        const ids: string[] = read.readIds;
-        addTask(this.writes().markReadBatch(ids, true).then((done: string[]) => {
-          this.commitRead(ids, done);
+      const submitRead = (accountId: string, ids: string[], read: boolean): void => {
+        if (ids.length === 0) {
+          return;
+        }
+        const work: Promise<string[]> = accountId.length > 0
+          ? this.writes().markReadBatchForAccount(accountId, ids, read)
+          : this.writes().markReadBatch(ids, read);
+        addTask(work.then((done: string[]) => {
+          this.commitRead(ids, done, !read);
         }));
-      }
-      if (read.unreadIds.length > 0) {
-        const ids: string[] = read.unreadIds;
-        addTask(this.writes().markReadBatch(ids, false).then((done: string[]) => {
-          this.commitRead(ids, done);
+      };
+      const submitStar = (accountId: string, ids: string[], starred: boolean): void => {
+        if (ids.length === 0) {
+          return;
+        }
+        const work: Promise<string[]> = accountId.length > 0
+          ? this.writes().markStarredBatchForAccount(accountId, ids, starred)
+          : this.writes().markStarredBatch(ids, starred);
+        addTask(work.then((done: string[]) => {
+          this.commitStar(ids, done, starred);
         }));
-      }
-      if (star.starredIds.length > 0) {
-        const ids: string[] = star.starredIds;
-        addTask(this.writes().markStarredBatch(ids, true).then((done: string[]) => {
-          this.commitStar(ids, done);
-        }));
-      }
-      if (star.unstarredIds.length > 0) {
-        const ids: string[] = star.unstarredIds;
-        addTask(this.writes().markStarredBatch(ids, false).then((done: string[]) => {
-          this.commitStar(ids, done);
-        }));
-      }
+      };
+      readPartitions.forEach((part: ReadIdPartition, accountId: string): void => {
+        submitRead(accountId, part.readIds, true);
+        submitRead(accountId, part.unreadIds, false);
+      });
+      starPartitions.forEach((part: StarIdPartition, accountId: string): void => {
+        submitStar(accountId, part.starredIds, true);
+        submitStar(accountId, part.unstarredIds, false);
+      });
       await Promise.all(tasks);
       if (flushError !== undefined) {
         throw new Error(flushError);
@@ -445,6 +516,8 @@ class ReadStatusStore {
       // failed; make sure that retry is scheduled even on this error path.
       this.scheduleRemoteIfPending();
     } finally {
+      this.flushReadTargets = undefined;
+      this.flushStarTargets = undefined;
       this.flushing = false;
       finishFlush();
       this.flushTask = undefined;
@@ -453,31 +526,49 @@ class ReadStatusStore {
   }
 
   /** Drop the local diffs committed to the DB; failed remote pushes move to the
-   *  independent retry queue and no longer affect counts/rows. */
-  private commitRead(ids: string[], done: string[]): void {
+   *  independent retry queue and no longer affect counts/rows. A diff whose
+   *  target changed while the batch was in flight belongs to the user's newer
+   *  action and is kept for the next flush (lost-update guard). */
+  private commitRead(ids: string[], done: string[], submittedUnread: boolean): void {
     const ok: Set<string> = new Set<string>(done);
     for (const id of ids) {
       const diff: ReadDiff | undefined = this.diffs.readDiffOf(id);
+      if (diff === undefined) {
+        continue;
+      }
+      if (diff.unread !== submittedUnread) {
+        // Newer local state arrived during the request: leave it pending and
+        // make sure another flush runs even if no timer was armed.
+        this.schedule();
+        continue;
+      }
       this.diffs.clearRead(id);
       if (ok.has(id)) {
         this.releaseRegistry(id);
       } else {
         // The server view is stale: keep protecting this id during sync while
         // retrying only the remote push.
-        this.remoteReads.setReadDiff(id, diff ?? { unread: false, feedId: '', groupId: '' });
+        this.remoteReads.setReadDiff(id, diff);
       }
     }
   }
 
-  private commitStar(ids: string[], done: string[]): void {
+  private commitStar(ids: string[], done: string[], submittedStarred: boolean): void {
     const ok: Set<string> = new Set<string>(done);
     for (const id of ids) {
       const diff: StarDiff | undefined = this.diffs.starDiffOf(id);
+      if (diff === undefined) {
+        continue;
+      }
+      if (diff.starred !== submittedStarred) {
+        this.schedule();
+        continue;
+      }
       this.diffs.clearStar(id);
       if (ok.has(id)) {
         this.releaseRegistry(id);
       } else {
-        this.remoteStars.setStarDiff(id, diff ?? { starred: false, feedId: '' });
+        this.remoteStars.setStarDiff(id, diff);
       }
     }
   }
@@ -517,27 +608,59 @@ class ReadStatusStore {
     this.retryingRemote = true;
     let highest: number = 0;
     try {
-      const read: ReadIdPartition = this.remoteReads.readIdsByState();
-      const star: StarIdPartition = this.remoteStars.starIdsByState();
-      if (read.readIds.length > 0) {
-        const done: string[] = await this.writes().markReadBatch(read.readIds, true);
-        highest = Math.max(highest, this.remoteReads.resolve(read.readIds, done, ReadStatusStore.MAX_ATTEMPTS));
-        for (const id of done) { this.releaseRegistry(id); }
+      const readParts: Map<string, ReadIdPartition> = this.remoteReads.readPartitionsByAccount();
+      const starParts: Map<string, StarIdPartition> = this.remoteStars.starPartitionsByAccount();
+      let retryError: string | undefined = undefined;
+      const retryRead = async (accountId: string, ids: string[], read: boolean): Promise<void> => {
+        if (ids.length === 0 || retryError !== undefined) {
+          return;
+        }
+        try {
+          const done: string[] = accountId.length > 0
+            ? await this.writes().markReadBatchForAccount(accountId, ids, read)
+            : await this.writes().markReadBatch(ids, read);
+          highest = Math.max(highest, this.remoteReads.resolve(ids, done, ReadStatusStore.MAX_ATTEMPTS));
+          for (const id of done) {
+            this.releaseRegistry(id);
+          }
+        } catch (error) {
+          retryError = (error as Error).message;
+        }
+      };
+      const retryStar = async (accountId: string, ids: string[], starred: boolean): Promise<void> => {
+        if (ids.length === 0 || retryError !== undefined) {
+          return;
+        }
+        try {
+          const done: string[] = accountId.length > 0
+            ? await this.writes().markStarredBatchForAccount(accountId, ids, starred)
+            : await this.writes().markStarredBatch(ids, starred);
+          highest = Math.max(highest, this.remoteStars.resolve(ids, done, ReadStatusStore.MAX_ATTEMPTS));
+          for (const id of done) {
+            this.releaseRegistry(id);
+          }
+        } catch (error) {
+          retryError = (error as Error).message;
+        }
+      };
+      const readAccounts: string[] = Array.from(readParts.keys());
+      for (const accountId of readAccounts) {
+        const part: ReadIdPartition | undefined = readParts.get(accountId);
+        if (part !== undefined) {
+          await retryRead(accountId, part.readIds, true);
+          await retryRead(accountId, part.unreadIds, false);
+        }
       }
-      if (read.unreadIds.length > 0) {
-        const done: string[] = await this.writes().markReadBatch(read.unreadIds, false);
-        highest = Math.max(highest, this.remoteReads.resolve(read.unreadIds, done, ReadStatusStore.MAX_ATTEMPTS));
-        for (const id of done) { this.releaseRegistry(id); }
+      const starAccounts: string[] = Array.from(starParts.keys());
+      for (const accountId of starAccounts) {
+        const part: StarIdPartition | undefined = starParts.get(accountId);
+        if (part !== undefined) {
+          await retryStar(accountId, part.starredIds, true);
+          await retryStar(accountId, part.unstarredIds, false);
+        }
       }
-      if (star.starredIds.length > 0) {
-        const done: string[] = await this.writes().markStarredBatch(star.starredIds, true);
-        highest = Math.max(highest, this.remoteStars.resolve(star.starredIds, done, ReadStatusStore.MAX_ATTEMPTS));
-        for (const id of done) { this.releaseRegistry(id); }
-      }
-      if (star.unstarredIds.length > 0) {
-        const done: string[] = await this.writes().markStarredBatch(star.unstarredIds, false);
-        highest = Math.max(highest, this.remoteStars.resolve(star.unstarredIds, done, ReadStatusStore.MAX_ATTEMPTS));
-        for (const id of done) { this.releaseRegistry(id); }
+      if (retryError !== undefined) {
+        throw new Error(retryError);
       }
     } catch (error) {
       Logger.error(`Remote status retry failed: ${(error as Error).message}`);

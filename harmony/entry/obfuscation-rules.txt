@@ -1,4 +1,15 @@
-# Obfuscation rules (disabled by default for the MVP).
-# Keep exported ArkTS symbols if you enable obfuscation for release.
+# Obfuscation rules for release builds.
+#
+# Property/global-name obfuscation is deliberately kept OFF: the sync clients
+# parse remote JSON payloads into typed DTOs (GoogleReaderApi / MinifluxApi /
+# FeverApi field names such as `subscriptions`, `itemRefs`, `published_at`)
+# and the reader WebView calls JS-bridge methods by literal name
+# (`onScrollBoundary`, `onPageReady`, `onImageClick`, `onLinkClick`).
+# Renaming those properties breaks JSON access and the bridge at runtime, and
+# this project currently verifies builds only via unit tests / manual device
+# runs. Before enabling `-enable-property-obfuscation`, whitelist every DTO
+# field + bridge method and re-test all four backends on a real device.
+# File-name obfuscation is likewise avoided: module.json5 references
+# EntryAbility / WorkSchedulerAbility / pages/Index by path.
 -keep-property-name
 -keep-global-name

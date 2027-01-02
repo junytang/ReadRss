@@ -1,0 +1,1708 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "ReadRss 鸿蒙入口模块"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "ReadRss 订阅阅读器"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "ReadRss"
+    },
+    {
+      "name": "common_cancel",
+      "value": "取消"
+    },
+    {
+      "name": "common_confirm",
+      "value": "确认"
+    },
+    {
+      "name": "common_save",
+      "value": "保存"
+    },
+    {
+      "name": "common_back",
+      "value": "返回"
+    },
+    {
+      "name": "common_more",
+      "value": "更多"
+    },
+    {
+      "name": "common_settings",
+      "value": "设置"
+    },
+    {
+      "name": "common_search",
+      "value": "搜索"
+    },
+    {
+      "name": "common_mark_read",
+      "value": "标记已读"
+    },
+    {
+      "name": "common_add",
+      "value": "添加"
+    },
+    {
+      "name": "common_close",
+      "value": "关闭"
+    },
+    {
+      "name": "common_optional",
+      "value": "可选"
+    },
+    {
+      "name": "common_preview",
+      "value": "预览"
+    },
+    {
+      "name": "common_delete",
+      "value": "删除"
+    },
+    {
+      "name": "common_clear",
+      "value": "清除"
+    },
+    {
+      "name": "error_no_account",
+      "value": "没有可用账号"
+    },
+    {
+      "name": "error_sync_in_progress",
+      "value": "后台同步进行中，请稍后再试"
+    },
+    {
+      "name": "error_protocol_unsupported",
+      "value": "当前协议不支持"
+    },
+    {
+      "name": "error_protocol_edit_unsupported",
+      "value": "当前账号协议不支持编辑订阅源"
+    },
+    {
+      "name": "error_feed_not_found",
+      "value": "订阅源不存在"
+    },
+    {
+      "name": "error_rename_unsupported",
+      "value": "当前账号协议不支持重命名"
+    },
+    {
+      "name": "error_move_unsupported",
+      "value": "当前账号协议不支持移动分组"
+    },
+    {
+      "name": "error_add_group_unsupported",
+      "value": "当前账号协议不支持新建分组"
+    },
+    {
+      "name": "error_name_required",
+      "value": "名称不能为空"
+    },
+    {
+      "name": "error_xml_too_deep",
+      "value": "XML 嵌套层级过深"
+    },
+    {
+      "name": "error_xml_too_many_nodes",
+      "value": "XML 节点数量过多"
+    },
+    {
+      "name": "error_credential_too_long",
+      "value": "账号凭据过长，无法保存"
+    },
+    {
+      "name": "error_credential_read_failed",
+      "value": "凭据读取失败，请重新填写账号信息"
+    },
+    {
+      "name": "error_url_https_required_hint",
+      "value": "请使用 https:// 地址（仅本机调试可用 http://localhost），避免账号密码明文传输"
+    },
+    {
+      "name": "error_url_https_scheme_required",
+      "value": "服务器地址需以 https:// 开头"
+    },
+    {
+      "name": "align_left",
+      "value": "左对齐"
+    },
+    {
+      "name": "align_center",
+      "value": "居中对齐"
+    },
+    {
+      "name": "align_right",
+      "value": "右对齐"
+    },
+    {
+      "name": "align_justify",
+      "value": "两端对齐"
+    },
+    {
+      "name": "align_short_left",
+      "value": "左"
+    },
+    {
+      "name": "align_short_center",
+      "value": "中"
+    },
+    {
+      "name": "align_short_right",
+      "value": "右"
+    },
+    {
+      "name": "align_short_justify",
+      "value": "两端"
+    },
+    {
+      "name": "theme_auto",
+      "value": "自动"
+    },
+    {
+      "name": "theme_dark",
+      "value": "深色"
+    },
+    {
+      "name": "theme_follow_system",
+      "value": "跟随系统"
+    },
+    {
+      "name": "theme_dark_mode",
+      "value": "深色模式"
+    },
+    {
+      "name": "theme_name_gray",
+      "value": "暖灰"
+    },
+    {
+      "name": "theme_name_crimson",
+      "value": "绯红"
+    },
+    {
+      "name": "theme_name_coffee",
+      "value": "咖啡"
+    },
+    {
+      "name": "theme_name_orange",
+      "value": "橙黄"
+    },
+    {
+      "name": "theme_name_sepia",
+      "value": "米黄"
+    },
+    {
+      "name": "theme_name_olive",
+      "value": "橄榄"
+    },
+    {
+      "name": "theme_name_green",
+      "value": "淡绿"
+    },
+    {
+      "name": "theme_name_mint",
+      "value": "薄荷"
+    },
+    {
+      "name": "theme_name_teal",
+      "value": "松石"
+    },
+    {
+      "name": "theme_name_ice",
+      "value": "冰青"
+    },
+    {
+      "name": "theme_name_slate",
+      "value": "钢青"
+    },
+    {
+      "name": "theme_name_blue",
+      "value": "蓝色"
+    },
+    {
+      "name": "theme_name_indigo",
+      "value": "靛蓝"
+    },
+    {
+      "name": "theme_name_lilac",
+      "value": "藕紫"
+    },
+    {
+      "name": "theme_name_magenta",
+      "value": "品红"
+    },
+    {
+      "name": "theme_name_sakura",
+      "value": "樱粉"
+    },
+    {
+      "name": "account_type_unknown",
+      "value": "未知"
+    },
+    {
+      "name": "account_type_local",
+      "value": "本地"
+    },
+    {
+      "name": "account_editor_title_add",
+      "value": "添加账号"
+    },
+    {
+      "name": "account_editor_title_edit",
+      "value": "编辑账号"
+    },
+    {
+      "name": "account_section_account",
+      "value": "账号"
+    },
+    {
+      "name": "account_section_server",
+      "value": "服务器"
+    },
+    {
+      "name": "account_section_sync",
+      "value": "同步"
+    },
+    {
+      "name": "account_field_type",
+      "value": "账号类型"
+    },
+    {
+      "name": "account_field_name",
+      "value": "名称"
+    },
+    {
+      "name": "account_field_server_url",
+      "value": "服务器地址"
+    },
+    {
+      "name": "account_field_username",
+      "value": "用户名"
+    },
+    {
+      "name": "account_field_username_api_key",
+      "value": "用户名 / API Key"
+    },
+    {
+      "name": "account_field_password",
+      "value": "密码"
+    },
+    {
+      "name": "account_field_client_cert_alias",
+      "value": "客户端证书别名"
+    },
+    {
+      "name": "account_import_opml",
+      "value": "导入 OPML"
+    },
+    {
+      "name": "account_import_opml_desc",
+      "value": "保存后自动添加其中的订阅与分组"
+    },
+    {
+      "name": "account_import_reading",
+      "value": "正在读取…"
+    },
+    {
+      "name": "account_import_reselect",
+      "value": "重新选择"
+    },
+    {
+      "name": "account_import_select",
+      "value": "选择"
+    },
+    {
+      "name": "account_import_summary",
+      "value": "%1$s：%2$d 个订阅，%3$d 个分组"
+    },
+    {
+      "name": "account_opml_too_large",
+      "value": "OPML 文件过大（上限 10MB）"
+    },
+    {
+      "name": "account_opml_no_feeds",
+      "value": "所选 OPML 中没有找到订阅源"
+    },
+    {
+      "name": "account_opml_read_failed",
+      "value": "读取 OPML 失败：%s"
+    },
+    {
+      "name": "account_sync_interval",
+      "value": "同步间隔"
+    },
+    {
+      "name": "account_sync_interval_manual_desc",
+      "value": "手动：不会自动后台刷新"
+    },
+    {
+      "name": "account_sync_interval_hint",
+      "value": "系统调度最短约 2 小时，可能进一步延后"
+    },
+    {
+      "name": "account_interval_manual",
+      "value": "手动"
+    },
+    {
+      "name": "account_interval_hours",
+      "value": "%d 小时"
+    },
+    {
+      "name": "account_interval_minutes",
+      "value": "%d 分钟"
+    },
+    {
+      "name": "account_sync_on_start",
+      "value": "启动时同步"
+    },
+    {
+      "name": "account_sync_on_start_desc",
+      "value": "打开应用时同步该账号"
+    },
+    {
+      "name": "account_wifi_only",
+      "value": "仅在 Wi-Fi 下同步"
+    },
+    {
+      "name": "account_charging_only",
+      "value": "仅在充电时同步"
+    },
+    {
+      "name": "account_keep_archived",
+      "value": "保留已读文章"
+    },
+    {
+      "name": "account_keep_archived_desc",
+      "value": "超过该时间的已读文章会被清理"
+    },
+    {
+      "name": "account_retention_forever",
+      "value": "永久"
+    },
+    {
+      "name": "account_retention_1d",
+      "value": "1 天"
+    },
+    {
+      "name": "account_retention_2d",
+      "value": "2 天"
+    },
+    {
+      "name": "account_retention_3d",
+      "value": "3 天"
+    },
+    {
+      "name": "account_retention_1w",
+      "value": "1 周"
+    },
+    {
+      "name": "account_retention_2w",
+      "value": "2 周"
+    },
+    {
+      "name": "account_retention_1m",
+      "value": "1 月"
+    },
+    {
+      "name": "account_retention_days",
+      "value": "%d 天"
+    },
+    {
+      "name": "account_saving",
+      "value": "正在验证…"
+    },
+    {
+      "name": "account_privacy_note",
+      "value": "用户信息仅在本地加密保存，不会上传到任何第三方服务器"
+    },
+    {
+      "name": "account_not_found",
+      "value": "账号不存在"
+    },
+    {
+      "name": "account_required_token",
+      "value": "请填写服务器地址和 API 令牌（或用户名+密码）"
+    },
+    {
+      "name": "account_required_fields",
+      "value": "服务器地址、用户名和密码均为必填项"
+    },
+    {
+      "name": "account_verify_freshrss_failed",
+      "value": "验证失败：请填写 FreshRSS 的 API 密码（设置 > API 管理中重置），不是登录密码"
+    },
+    {
+      "name": "account_verify_miniflux_failed",
+      "value": "Miniflux 验证失败，请检查服务器地址与凭据"
+    },
+    {
+      "name": "account_verify_miniflux_failed_detail",
+      "value": "Miniflux 验证失败：%s"
+    },
+    {
+      "name": "account_verify_failed",
+      "value": "验证失败：请检查服务器地址、用户名和密码"
+    },
+    {
+      "name": "account_saved",
+      "value": "账号已保存"
+    },
+    {
+      "name": "account_saved_imported",
+      "value": "账号已保存，已导入 %d 个订阅"
+    },
+    {
+      "name": "account_saved_imported_failed",
+      "value": "账号已保存，已导入 %1$d 个订阅（%2$d 个失败）"
+    },
+    {
+      "name": "accounts_manage_title",
+      "value": "账号管理"
+    },
+    {
+      "name": "accounts_empty",
+      "value": "暂无账号"
+    },
+    {
+      "name": "accounts_current",
+      "value": "当前"
+    },
+    {
+      "name": "accounts_edit",
+      "value": "编辑账户"
+    },
+    {
+      "name": "accounts_delete",
+      "value": "删除账户"
+    },
+    {
+      "name": "accounts_export_opml",
+      "value": "导出 OPML"
+    },
+    {
+      "name": "accounts_no_feeds",
+      "value": "该账号还没有订阅源"
+    },
+    {
+      "name": "accounts_export_write_interrupted",
+      "value": "文件写入中断"
+    },
+    {
+      "name": "accounts_exported",
+      "value": "OPML 已导出"
+    },
+    {
+      "name": "accounts_export_failed",
+      "value": "导出失败：%s"
+    },
+    {
+      "name": "accounts_delete_confirm",
+      "value": "确定删除「%s」吗？"
+    },
+    {
+      "name": "accounts_switched",
+      "value": "已切换到 %s"
+    },
+    {
+      "name": "settings_title",
+      "value": "设置"
+    },
+    {
+      "name": "settings_section_account",
+      "value": "账号"
+    },
+    {
+      "name": "settings_accounts",
+      "value": "账号管理"
+    },
+    {
+      "name": "settings_accounts_desc",
+      "value": "Google Reader / FreshRSS / Miniflux / Fever / 本地"
+    },
+    {
+      "name": "settings_section_notifications",
+      "value": "通知"
+    },
+    {
+      "name": "settings_notifications",
+      "value": "通知设置"
+    },
+    {
+      "name": "settings_notifications_desc",
+      "value": "跳转到系统设置，管理本应用的通知"
+    },
+    {
+      "name": "settings_section_appearance",
+      "value": "外观"
+    },
+    {
+      "name": "settings_system",
+      "value": "系统"
+    },
+    {
+      "name": "settings_system_desc",
+      "value": "系统字号、字体与深色模式"
+    },
+    {
+      "name": "settings_article_list_desc",
+      "value": "标题、摘要、元信息的字号与字体"
+    },
+    {
+      "name": "settings_reader_desc",
+      "value": "正文字号、页边距、行距与字体"
+    },
+    {
+      "name": "settings_section_reading",
+      "value": "阅读"
+    },
+    {
+      "name": "settings_sync_on_launch",
+      "value": "启动时同步"
+    },
+    {
+      "name": "settings_sync_on_launch_desc",
+      "value": "打开应用时自动刷新订阅"
+    },
+    {
+      "name": "settings_mark_read_on_open",
+      "value": "打开文章即标已读"
+    },
+    {
+      "name": "settings_mark_read_on_open_desc",
+      "value": "进入阅读页后标记为已读"
+    },
+    {
+      "name": "settings_mark_read_on_scroll",
+      "value": "滚动标记已读"
+    },
+    {
+      "name": "settings_mark_read_on_scroll_desc",
+      "value": "滚动出屏幕的文章自动标为已读"
+    },
+    {
+      "name": "settings_fetch_batch",
+      "value": "每次拉取条数"
+    },
+    {
+      "name": "settings_fetch_batch_desc",
+      "value": "同步时每批拉取并入库的文章数量"
+    },
+    {
+      "name": "settings_batch_count",
+      "value": "%d 条"
+    },
+    {
+      "name": "settings_avif_title",
+      "value": "AVIF 图片代理"
+    },
+    {
+      "name": "settings_avif_desc",
+      "value": "通过第三方服务（weserv.nl）把 AVIF 图片转为 JPEG。系统无法解码 AVIF，因此默认开启；关闭可避免把图片地址发给第三方，但文章中的 AVIF 图片与列表缩略图将无法显示。"
+    },
+    {
+      "name": "settings_section_cache",
+      "value": "缓存"
+    },
+    {
+      "name": "settings_clear_cache",
+      "value": "清除缓存"
+    },
+    {
+      "name": "settings_clear_cache_desc",
+      "value": "清除全文缓存或所有文章"
+    },
+    {
+      "name": "settings_clear_full_cache",
+      "value": "清除本账号全文缓存"
+    },
+    {
+      "name": "settings_full_cache_cleared",
+      "value": "本账号全文缓存已清除"
+    },
+    {
+      "name": "settings_clear_all_articles",
+      "value": "清除本账号所有文章"
+    },
+    {
+      "name": "settings_cleared_articles",
+      "value": "已清除本账号 %d 篇文章"
+    },
+    {
+      "name": "settings_clear_confirm_title",
+      "value": "清除所有文章"
+    },
+    {
+      "name": "settings_clear_confirm_desc",
+      "value": "清除当前账号的本地文章并重置其同步游标？下次下拉刷新将重新下载该账号的内容。"
+    },
+    {
+      "name": "settings_about",
+      "value": "关于"
+    },
+    {
+      "name": "list_title_all",
+      "value": "全部文章"
+    },
+    {
+      "name": "list_title_unread",
+      "value": "未读文章"
+    },
+    {
+      "name": "list_title_starred",
+      "value": "星标文章"
+    },
+    {
+      "name": "list_empty_no_feeds",
+      "value": "还没有订阅源"
+    },
+    {
+      "name": "list_empty_starred",
+      "value": "暂无星标文章"
+    },
+    {
+      "name": "list_empty_unread",
+      "value": "暂无未读文章"
+    },
+    {
+      "name": "list_empty_articles",
+      "value": "暂无文章"
+    },
+    {
+      "name": "list_empty_add_hint",
+      "value": "打开订阅抽屉添加订阅"
+    },
+    {
+      "name": "list_no_matching_articles",
+      "value": "没有符合条件的文章"
+    },
+    {
+      "name": "list_search_placeholder",
+      "value": "搜索文章…"
+    },
+    {
+      "name": "list_refreshing",
+      "value": "刷新中…"
+    },
+    {
+      "name": "list_style_title",
+      "value": "文章列表"
+    },
+    {
+      "name": "list_style_fonts_section",
+      "value": "字号与字体"
+    },
+    {
+      "name": "list_style_title_size",
+      "value": "标题字号"
+    },
+    {
+      "name": "list_style_summary_size",
+      "value": "摘要字号"
+    },
+    {
+      "name": "list_style_meta_size",
+      "value": "订阅源与时间"
+    },
+    {
+      "name": "list_style_sort_section",
+      "value": "排序与显示"
+    },
+    {
+      "name": "list_style_show_feed_icon",
+      "value": "显示订阅源图标"
+    },
+    {
+      "name": "list_style_show_feed_name",
+      "value": "显示订阅源名称"
+    },
+    {
+      "name": "list_style_show_image",
+      "value": "显示文章图片"
+    },
+    {
+      "name": "list_style_summary_length",
+      "value": "摘要长度"
+    },
+    {
+      "name": "list_style_unread_sort",
+      "value": "未读排序"
+    },
+    {
+      "name": "list_style_swipe_section",
+      "value": "滑动动作"
+    },
+    {
+      "name": "list_style_swipe_right",
+      "value": "向右滑"
+    },
+    {
+      "name": "list_style_swipe_left",
+      "value": "向左滑"
+    },
+    {
+      "name": "list_preview_feed",
+      "value": "示例订阅源"
+    },
+    {
+      "name": "list_preview_title",
+      "value": "这是一篇文章的标题，用来预览标题字号的实际效果"
+    },
+    {
+      "name": "list_preview_summary",
+      "value": "这是摘要文字，用来预览摘要字号。RSS 文章通常会有一段简要介绍，这里作为占位内容展示实际效果。"
+    },
+    {
+      "name": "list_swipe_toggle_read_label",
+      "value": "标已读/未读"
+    },
+    {
+      "name": "list_swipe_toggle_star_label",
+      "value": "收藏/取消收藏"
+    },
+    {
+      "name": "list_swipe_none_label",
+      "value": "无"
+    },
+    {
+      "name": "list_desc_hidden",
+      "value": "不显示"
+    },
+    {
+      "name": "list_desc_long",
+      "value": "长（3 行）"
+    },
+    {
+      "name": "list_desc_short",
+      "value": "短（2 行）"
+    },
+    {
+      "name": "list_desc_none",
+      "value": "无"
+    },
+    {
+      "name": "list_desc_short_chip",
+      "value": "短"
+    },
+    {
+      "name": "list_desc_long_chip",
+      "value": "长"
+    },
+    {
+      "name": "list_sort_earliest_first",
+      "value": "最早在前"
+    },
+    {
+      "name": "list_sort_newest_first",
+      "value": "最新在前"
+    },
+    {
+      "name": "list_sort_earliest_chip",
+      "value": "最早"
+    },
+    {
+      "name": "list_sort_newest_chip",
+      "value": "最新"
+    },
+    {
+      "name": "article_mark_unread",
+      "value": "标记为未读"
+    },
+    {
+      "name": "article_mark_read",
+      "value": "标记为已读"
+    },
+    {
+      "name": "article_unstar",
+      "value": "取消收藏"
+    },
+    {
+      "name": "article_star",
+      "value": "标记为收藏"
+    },
+    {
+      "name": "article_star_short",
+      "value": "收藏"
+    },
+    {
+      "name": "article_starred",
+      "value": "已收藏"
+    },
+    {
+      "name": "article_unstarred",
+      "value": "已取消收藏"
+    },
+    {
+      "name": "article_share",
+      "value": "分享此篇文章"
+    },
+    {
+      "name": "article_mark_above_read",
+      "value": "标记以上为已读"
+    },
+    {
+      "name": "article_mark_below_read",
+      "value": "标记以下为已读"
+    },
+    {
+      "name": "article_swipe_quick",
+      "value": "快捷操作"
+    },
+    {
+      "name": "article_no_link",
+      "value": "这篇文章没有原文链接"
+    },
+    {
+      "name": "article_share_failed",
+      "value": "分享失败：%s"
+    },
+    {
+      "name": "article_read",
+      "value": "已读"
+    },
+    {
+      "name": "article_unread",
+      "value": "未读"
+    },
+    {
+      "name": "article_read_starred",
+      "value": "已读，已收藏"
+    },
+    {
+      "name": "article_unread_starred",
+      "value": "未读，已收藏"
+    },
+    {
+      "name": "article_row_a11y",
+      "value": "%1$s：%2$s，%3$s，%4$s"
+    },
+    {
+      "name": "mark_read_within_days",
+      "value": "%d 天内"
+    },
+    {
+      "name": "filter_unread",
+      "value": "未读"
+    },
+    {
+      "name": "filter_starred",
+      "value": "星标"
+    },
+    {
+      "name": "filter_all",
+      "value": "全部"
+    },
+    {
+      "name": "sync_done",
+      "value": "同步完成"
+    },
+    {
+      "name": "sync_done_failed",
+      "value": "同步完成，%d 个源失败"
+    },
+    {
+      "name": "sync_failed",
+      "value": "同步失败"
+    },
+    {
+      "name": "sync_failed_detail",
+      "value": "同步失败：%s"
+    },
+    {
+      "name": "sync_in_progress",
+      "value": "正在同步中，请稍候"
+    },
+    {
+      "name": "reader_first_article",
+      "value": "已经是第一篇"
+    },
+    {
+      "name": "reader_release_prev",
+      "value": "释放查看上一篇"
+    },
+    {
+      "name": "reader_pull_prev",
+      "value": "下拉查看上一篇"
+    },
+    {
+      "name": "reader_last_article",
+      "value": "已经是最后一篇"
+    },
+    {
+      "name": "reader_release_next",
+      "value": "释放查看下一篇"
+    },
+    {
+      "name": "reader_pull_next",
+      "value": "上拉查看下一篇"
+    },
+    {
+      "name": "reader_open_link_failed",
+      "value": "无法打开链接：%s"
+    },
+    {
+      "name": "reader_link_copied",
+      "value": "链接已复制"
+    },
+    {
+      "name": "reader_copy_failed",
+      "value": "复制失败：%s"
+    },
+    {
+      "name": "reader_open_in_browser",
+      "value": "浏览器打开"
+    },
+    {
+      "name": "reader_copy_link",
+      "value": "复制链接"
+    },
+    {
+      "name": "reader_share_article",
+      "value": "分享文章"
+    },
+    {
+      "name": "reader_missing_article",
+      "value": "文章不存在或已删除"
+    },
+    {
+      "name": "reader_loading_article",
+      "value": "正在加载文章…"
+    },
+    {
+      "name": "reader_style_title",
+      "value": "全文阅读"
+    },
+    {
+      "name": "reader_style_typography",
+      "value": "排版"
+    },
+    {
+      "name": "reader_style_body_size",
+      "value": "正文字号"
+    },
+    {
+      "name": "reader_style_page_margin",
+      "value": "页边距"
+    },
+    {
+      "name": "reader_style_line_spacing",
+      "value": "行距"
+    },
+    {
+      "name": "reader_style_letter_spacing",
+      "value": "字符间距"
+    },
+    {
+      "name": "reader_style_align",
+      "value": "对齐"
+    },
+    {
+      "name": "reader_preview_title",
+      "value": "预览标题"
+    },
+    {
+      "name": "reader_preview_h1",
+      "value": "一级标题示例"
+    },
+    {
+      "name": "reader_preview_p1",
+      "value": "第一段占位文字，用来实时预览正文字号、行距、字体、字符间距和对齐方式。调整下方设置，这里会按照实际全文阅读的样式立即变化。"
+    },
+    {
+      "name": "reader_preview_h2",
+      "value": "二级标题示例"
+    },
+    {
+      "name": "reader_preview_p2",
+      "value": "第二段占位文字。全文阅读的正文会以设置的字号、页边距、行距和字符间距显示，段落之间保留一个字号的间距。"
+    },
+    {
+      "name": "reader_preview_h3",
+      "value": "三级标题示例"
+    },
+    {
+      "name": "reader_preview_p3",
+      "value": "第三段占位文字，用来观察两端对齐与字符间距在整段文字中的效果。"
+    },
+    {
+      "name": "font_title",
+      "value": "字体"
+    },
+    {
+      "name": "font_system_default",
+      "value": "系统默认"
+    },
+    {
+      "name": "font_system_default_sans",
+      "value": "系统默认（无衬线）"
+    },
+    {
+      "name": "font_system_section",
+      "value": "系统字体"
+    },
+    {
+      "name": "font_serif",
+      "value": "衬线字体"
+    },
+    {
+      "name": "font_monospace",
+      "value": "等宽字体"
+    },
+    {
+      "name": "font_custom",
+      "value": "自定义字体"
+    },
+    {
+      "name": "font_remove_custom",
+      "value": "移除自定义字体"
+    },
+    {
+      "name": "font_add_custom",
+      "value": "从文件添加自定义字体（.ttf / .otf）"
+    },
+    {
+      "name": "feed_ungrouped",
+      "value": "未分组"
+    },
+    {
+      "name": "feed_default_group",
+      "value": "默认"
+    },
+    {
+      "name": "feed_name_required",
+      "value": "名称不能为空"
+    },
+    {
+      "name": "feed_subscribe_success",
+      "value": "订阅成功"
+    },
+    {
+      "name": "feed_subscribe_failed_prefix",
+      "value": "订阅失败："
+    },
+    {
+      "name": "feed_subscribe_url_required",
+      "value": "地址不能为空"
+    },
+    {
+      "name": "feed_subscribe_title",
+      "value": "添加订阅"
+    },
+    {
+      "name": "feed_subscribe_name",
+      "value": "名称"
+    },
+    {
+      "name": "feed_subscribe_name_placeholder",
+      "value": "订阅源名称（选填）"
+    },
+    {
+      "name": "feed_subscribe_url",
+      "value": "订阅地址"
+    },
+    {
+      "name": "feed_group",
+      "value": "分组"
+    },
+    {
+      "name": "feed_subscribe_action",
+      "value": "订阅"
+    },
+    {
+      "name": "feed_subscribe_loading",
+      "value": "正在抓取…"
+    },
+    {
+      "name": "feed_subscribe_recommended",
+      "value": "推荐订阅"
+    },
+    {
+      "name": "feed_subscribe_page_url_label",
+      "value": "RSS / Atom 地址"
+    },
+    {
+      "name": "feed_edit_rename",
+      "value": "重命名"
+    },
+    {
+      "name": "feed_edit_name_placeholder",
+      "value": "订阅源名称"
+    },
+    {
+      "name": "feed_edit_saved",
+      "value": "已保存"
+    },
+    {
+      "name": "feed_edit_save_failed_prefix",
+      "value": "保存失败："
+    },
+    {
+      "name": "feed_edit_unsubscribed",
+      "value": "已取消订阅"
+    },
+    {
+      "name": "feed_edit_unsubscribe_failed_prefix",
+      "value": "取消订阅失败："
+    },
+    {
+      "name": "feed_edit_unsubscribe",
+      "value": "取消订阅"
+    },
+    {
+      "name": "feed_edit_unsubscribe_confirm",
+      "value": "确定取消订阅「%s」吗？"
+    },
+    {
+      "name": "feed_list_fallback_title",
+      "value": "订阅源"
+    },
+    {
+      "name": "feed_list_close_a11y",
+      "value": "关闭订阅列表"
+    },
+    {
+      "name": "feed_list_edit_a11y",
+      "value": "编辑订阅源 %s"
+    },
+    {
+      "name": "feed_list_empty_filter",
+      "value": "该筛选下没有订阅源"
+    },
+    {
+      "name": "group_new",
+      "value": "新建分类"
+    },
+    {
+      "name": "group_name_placeholder",
+      "value": "分组名称"
+    },
+    {
+      "name": "group_create_failed_prefix",
+      "value": "新建分组失败："
+    },
+    {
+      "name": "group_confirm",
+      "value": "确定"
+    },
+    {
+      "name": "feed_url_unsupported",
+      "value": "仅支持 http/https 订阅地址"
+    },
+    {
+      "name": "feed_too_large",
+      "value": "订阅源内容过大（%1$d 字节，上限 %2$d 字节）"
+    },
+    {
+      "name": "feed_unable_to_subscribe",
+      "value": "无法订阅该地址"
+    },
+    {
+      "name": "feed_suggestion_solidot",
+      "value": "Solidot"
+    },
+    {
+      "name": "feed_suggestion_sspai",
+      "value": "少数派"
+    },
+    {
+      "name": "feed_suggestion_android_blog",
+      "value": "Android Developers Blog"
+    },
+    {
+      "name": "image_not_loaded",
+      "value": "图片尚未加载完成"
+    },
+    {
+      "name": "image_saved",
+      "value": "已保存到图库"
+    },
+    {
+      "name": "image_save_failed",
+      "value": "保存失败"
+    },
+    {
+      "name": "image_viewer_hint",
+      "value": "点击关闭 · 双指缩放 · 长按保存"
+    },
+    {
+      "name": "image_viewer_a11y",
+      "value": "图片查看器：点击关闭，双指缩放，长按保存"
+    },
+    {
+      "name": "notif_background_sync_title",
+      "value": "后台同步完成"
+    },
+    {
+      "name": "notif_background_sync_title_account",
+      "value": "后台同步完成 · %s"
+    },
+    {
+      "name": "notif_new_unread",
+      "value": "新增 %d 篇未读文章"
+    },
+    {
+      "name": "notif_new_unread_failed",
+      "value": "新增 %1$d 篇未读文章，%2$d 个源失败"
+    },
+    {
+      "name": "notif_failed_feeds",
+      "value": "%d 个源同步失败"
+    },
+    {
+      "name": "date_month_day",
+      "value": "%1$d月%2$d日"
+    },
+    {
+      "name": "nav_feeds",
+      "value": "订阅源"
+    },
+    {
+      "name": "system_style_title",
+      "value": "系统"
+    },
+    {
+      "name": "system_display_section",
+      "value": "显示"
+    },
+    {
+      "name": "system_dark_mode_desc",
+      "value": "跟随系统自动切换或始终使用深色模式"
+    },
+    {
+      "name": "system_theme_palette",
+      "value": "主题配色"
+    },
+    {
+      "name": "system_theme_palette_desc",
+      "value": "选择应用整体配色"
+    },
+    {
+      "name": "system_font_scale",
+      "value": "字号"
+    },
+    {
+      "name": "account_verify_freshrss_failed_detail",
+      "value": "FreshRSS 验证失败：%s"
+    },
+    {
+      "name": "account_verify_freshrss_bad_request",
+      "value": "FreshRSS 返回 400：请确认地址以 /api/greader.php 结尾，且 Web 服务器已透传 PATH_INFO（Nginx 需配置 fastcgi_split_path_info）；同时确认已开启 API 访问"
+    },
+    {
+      "name": "account_verify_freshrss_not_found",
+      "value": "FreshRSS 返回 404/405：请确认地址是 FreshRSS 的 Google Reader API 地址（/api/greader.php），不是 Fever 地址（/api/fever.php）"
+    },
+    {
+      "name": "account_verify_freshrss_api_disabled",
+      "value": "FreshRSS 返回 503：请在 FreshRSS 系统设置中开启“允许 API 访问”，并确认用户已启用"
+    },
+    {
+      "name": "account_section_inoreader",
+      "value": "Inoreader 授权"
+    },
+    {
+      "name": "inoreader_client_id",
+      "value": "Client ID（App ID）"
+    },
+    {
+      "name": "inoreader_client_secret",
+      "value": "Client Secret（App Key）"
+    },
+    {
+      "name": "inoreader_redirect_uri",
+      "value": "重定向地址"
+    },
+    {
+      "name": "inoreader_setup_hint",
+      "value": "需在 Inoreader「偏好设置 > 开发者 API」创建应用（Pro/Team 套餐），并登记与上方完全一致的重定向地址；Pro 应用每个 API 分区每天 100 次请求"
+    },
+    {
+      "name": "inoreader_status_authorized",
+      "value": "已授权：%s"
+    },
+    {
+      "name": "inoreader_status_not_authorized",
+      "value": "尚未授权，请点击右侧按钮登录 Inoreader"
+    },
+    {
+      "name": "inoreader_authorize",
+      "value": "授权登录"
+    },
+    {
+      "name": "inoreader_reauth",
+      "value": "重新授权"
+    },
+    {
+      "name": "inoreader_required_fields",
+      "value": "请填写 Client ID、Client Secret 和重定向地址"
+    },
+    {
+      "name": "inoreader_redirect_uri_invalid",
+      "value": "重定向地址需以 https:// 开头，或为本机 http://localhost 地址"
+    },
+    {
+      "name": "inoreader_need_authorize",
+      "value": "请先完成 Inoreader 授权登录再保存"
+    },
+    {
+      "name": "inoreader_verify_reauthorize",
+      "value": "Inoreader 授权已失效或被撤销，请重新授权"
+    },
+    {
+      "name": "inoreader_verify_invalid_client",
+      "value": "Client ID 或 Client Secret 不正确"
+    },
+    {
+      "name": "inoreader_verify_redirect_mismatch",
+      "value": "重定向地址与 Inoreader 开发者后台登记的不一致"
+    },
+    {
+      "name": "inoreader_verify_failed_detail",
+      "value": "Inoreader 验证失败：%s"
+    },
+    {
+      "name": "inoreader_auth_title",
+      "value": "Inoreader 登录"
+    },
+    {
+      "name": "inoreader_auth_exchanging",
+      "value": "正在获取授权令牌…"
+    },
+    {
+      "name": "inoreader_auth_manual_hint",
+      "value": "如果内嵌页面无法完成登录，可在浏览器中授权后，把最终跳转的回调地址粘贴到这里"
+    },
+    {
+      "name": "inoreader_auth_callback_placeholder",
+      "value": "粘贴回调地址（…?code=…）"
+    },
+    {
+      "name": "inoreader_auth_complete",
+      "value": "完成授权"
+    },
+    {
+      "name": "inoreader_auth_open_browser",
+      "value": "在浏览器中打开授权页"
+    },
+    {
+      "name": "inoreader_auth_no_code",
+      "value": "回调地址中没有授权码，请确认粘贴的是完整重定向地址"
+    },
+    {
+      "name": "inoreader_auth_error",
+      "value": "授权被拒绝：%s"
+    },
+    {
+      "name": "inoreader_auth_state_mismatch",
+      "value": "授权校验失败（state 不匹配），请关闭后重试"
+    },
+    {
+      "name": "inoreader_auth_failed",
+      "value": "授权失败：%s"
+    },
+    {
+      "name": "inoreader_auth_success",
+      "value": "Inoreader 授权成功"
+    },
+    {
+      "name": "feed_url_private_blocked",
+      "value": "该地址指向内网或本机。如确认安全，请在设置中开启“允许内网订阅源”。"
+    },
+    {
+      "name": "feed_discover_not_found",
+      "value": "在该地址没有找到 RSS、Atom 或 JSON 订阅源。"
+    },
+    {
+      "name": "feed_edit_advanced",
+      "value": "高级设置"
+    },
+    {
+      "name": "feed_edit_local_advanced_note",
+      "value": "HTTP 认证与暂停仅对本地订阅生效。"
+    },
+    {
+      "name": "feed_paused",
+      "value": "暂停更新"
+    },
+    {
+      "name": "feed_paused_desc",
+      "value": "同步时跳过此订阅源"
+    },
+    {
+      "name": "feed_quiet",
+      "value": "静音新文章通知"
+    },
+    {
+      "name": "feed_quiet_desc",
+      "value": "此源有新文章时不发送通知"
+    },
+    {
+      "name": "feed_keep_limit",
+      "value": "保留条数上限"
+    },
+    {
+      "name": "feed_keep_limit_desc",
+      "value": "仅清理超出上限的已读且未星标文章，0 表示不限制。"
+    },
+    {
+      "name": "feed_keep_limit_placeholder",
+      "value": "0 表示不限制"
+    },
+    {
+      "name": "feed_auth_section",
+      "value": "HTTP 认证"
+    },
+    {
+      "name": "feed_http_user",
+      "value": "用户名"
+    },
+    {
+      "name": "feed_http_password",
+      "value": "密码"
+    },
+    {
+      "name": "feed_headers",
+      "value": "自定义请求头"
+    },
+    {
+      "name": "feed_headers_placeholder",
+      "value": "每行一个，如 Authorization: Bearer xxx"
+    },
+    {
+      "name": "feed_sync_info",
+      "value": "上次同步：%s"
+    },
+    {
+      "name": "feed_sync_never",
+      "value": "尚未同步"
+    },
+    {
+      "name": "feed_last_error",
+      "value": "上次错误：%s"
+    },
+    {
+      "name": "feed_paused_badge",
+      "value": "已暂停"
+    },
+    {
+      "name": "filter_rules_title",
+      "value": "过滤规则"
+    },
+    {
+      "name": "filter_rules_desc",
+      "value": "对新文章按关键词或正则自动标已读、加星或隐藏"
+    },
+    {
+      "name": "filter_rules_empty",
+      "value": "还没有规则"
+    },
+    {
+      "name": "filter_rule_add",
+      "value": "新建规则"
+    },
+    {
+      "name": "filter_rule_field",
+      "value": "匹配范围"
+    },
+    {
+      "name": "filter_field_title",
+      "value": "标题"
+    },
+    {
+      "name": "filter_field_content",
+      "value": "正文"
+    },
+    {
+      "name": "filter_field_author",
+      "value": "作者"
+    },
+    {
+      "name": "filter_field_link",
+      "value": "链接"
+    },
+    {
+      "name": "filter_field_any",
+      "value": "任意字段"
+    },
+    {
+      "name": "filter_rule_match",
+      "value": "匹配方式"
+    },
+    {
+      "name": "filter_match_contains",
+      "value": "包含"
+    },
+    {
+      "name": "filter_match_regex",
+      "value": "正则表达式"
+    },
+    {
+      "name": "filter_rule_action",
+      "value": "动作"
+    },
+    {
+      "name": "filter_action_read",
+      "value": "标为已读"
+    },
+    {
+      "name": "filter_action_star",
+      "value": "加星标"
+    },
+    {
+      "name": "filter_action_hide",
+      "value": "隐藏"
+    },
+    {
+      "name": "filter_rule_pattern",
+      "value": "关键词 / 表达式"
+    },
+    {
+      "name": "filter_rule_pattern_placeholder",
+      "value": "例如：广告|推广"
+    },
+    {
+      "name": "filter_rule_enabled",
+      "value": "启用"
+    },
+    {
+      "name": "filter_rule_save",
+      "value": "保存规则"
+    },
+    {
+      "name": "filter_rule_saved",
+      "value": "规则已保存并应用到已有文章"
+    },
+    {
+      "name": "filter_rule_deleted",
+      "value": "规则已删除"
+    },
+    {
+      "name": "filter_rule_invalid_pattern",
+      "value": "正则表达式无效"
+    },
+    {
+      "name": "filter_rule_pattern_required",
+      "value": "请输入关键词或表达式"
+    },
+    {
+      "name": "filter_rule_delete",
+      "value": "删除"
+    },
+    {
+      "name": "settings_notify_new_title",
+      "value": "新文章通知"
+    },
+    {
+      "name": "settings_notify_new_desc",
+      "value": "后台同步发现新文章时按订阅源发送通知，可在单个订阅源中静音"
+    },
+    {
+      "name": "settings_allow_private_title",
+      "value": "允许内网订阅源"
+    },
+    {
+      "name": "settings_allow_private_desc",
+      "value": "允许订阅本机或局域网地址。默认关闭，防止恶意 OPML 探测内网。"
+    },
+    {
+      "name": "settings_filter_rules_title",
+      "value": "过滤规则"
+    },
+    {
+      "name": "settings_filter_rules_desc",
+      "value": "按关键词或正则自动标已读、加星或隐藏新文章"
+    },
+    {
+      "name": "notif_feed_new_articles",
+      "value": "新增 %d 篇文章"
+    },
+    {
+      "name": "account_import_opml_desc_remote",
+      "value": "从 OPML 文件导入订阅到该服务器账号"
+    },
+    {
+      "name": "account_opml_remote_failed",
+      "value": "OPML 导入失败：%s"
+    },
+    {
+      "name": "account_opml_inoreader_unsupported",
+      "value": "Inoreader 不支持通过 API 导入 OPML，请在 Inoreader 网页端导入。"
+    },
+    {
+      "name": "account_opml_feed_skipped_private",
+      "value": "已跳过 OPML 中的内网或本机地址（可在设置中开启允许内网订阅源）"
+    },
+    {
+      "name": "account_opml_remote_unsupported",
+      "value": "该协议不支持通过 API 导入 OPML"
+    },
+    {
+      "name": "network_unavailable",
+      "value": "当前没有网络连接，请连接网络后重试。"
+    },
+    {
+      "name": "shortcut_unread",
+      "value": "未读文章"
+    },
+    {
+      "name": "shortcut_starred",
+      "value": "收藏"
+    },
+    {
+      "name": "shortcut_sync",
+      "value": "立即同步"
+    },
+    {
+      "name": "shortcut_search",
+      "value": "搜索"
+    },
+    {
+      "name": "notif_action_mark_read",
+      "value": "全部已读"
+    },
+    {
+      "name": "notif_feed_marked_read",
+      "value": "已将该订阅标为已读"
+    },
+    {
+      "name": "notif_permission_denied",
+      "value": "通知权限未开启，请在系统设置中允许通知"
+    },
+    {
+      "name": "widget_display_name",
+      "value": "ReadRss 未读"
+    },
+    {
+      "name": "widget_desc",
+      "value": "显示未读数量和最新未读文章"
+    },
+    {
+      "name": "widget_ability_label",
+      "value": "ReadRss 服务卡片"
+    },
+    {
+      "name": "widget_ability_desc",
+      "value": "未读文章桌面卡片"
+    },
+    {
+      "name": "widget_unread_count",
+      "value": "%d 篇未读"
+    },
+    {
+      "name": "widget_all_read",
+      "value": "没有未读文章"
+    },
+    {
+      "name": "widget_sync",
+      "value": "同步"
+    },
+    {
+      "name": "widget_untitled",
+      "value": "（无标题）"
+    }
+  ]
+}

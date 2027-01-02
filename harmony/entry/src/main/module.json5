@@ -31,6 +31,43 @@
             "actions": [
               "action.system.home"
             ]
+          },
+          {
+            "actions": [
+              "ohos.want.action.viewData"
+            ],
+            "uris": [
+              {
+                "scheme": "readrss",
+                "host": "article"
+              },
+              {
+                "scheme": "readrss",
+                "host": "feed"
+              },
+              {
+                "scheme": "readrss",
+                "host": "filter"
+              },
+              {
+                "scheme": "readrss",
+                "host": "settings"
+              },
+              {
+                "scheme": "readrss",
+                "host": "sync"
+              },
+              {
+                "scheme": "readrss",
+                "host": "search"
+              }
+            ]
+          }
+        ],
+        "metadata": [
+          {
+            "name": "ohos.ability.shortcuts",
+            "resource": "$profile:shortcuts_config"
           }
         ]
       }
@@ -41,6 +78,19 @@
         "srcEntry": "./ets/workscheduler/WorkSchedulerAbility.ets",
         "type": "workScheduler",
         "exported": false
+      },
+      {
+        "name": "EntryFormAbility",
+        "srcEntry": "./ets/form/EntryFormAbility.ets",
+        "label": "$string:widget_ability_label",
+        "description": "$string:widget_ability_desc",
+        "type": "form",
+        "metadata": [
+          {
+            "name": "ohos.extension.form",
+            "resource": "$profile:form_config"
+          }
+        ]
       }
     ],
     "requestPermissions": [

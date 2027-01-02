@@ -17,6 +17,9 @@ import { Logger } from '../common/Logger';
 import { ToastUtil } from '../common/ToastUtil';
 import { CenterMenuView, CenterMenuItem } from './CenterMenuView';
 import { ConfirmDialogView } from './ConfirmDialogView';
+import { FilterRulesDialog } from './FilterRulesDialog';
+import { NotificationHelper } from '../common/NotificationHelper';
+import { t } from '../common/I18n';
 
 /** Which centered popup menu is open on the settings page ('' = none). */
 const MENU_NONE: string = '';
@@ -40,9 +43,13 @@ export struct SettingsView {
   @State markReadOnOpen: boolean = true;
   @State markReadOnScroll: boolean = false;
   @State fetchBatchSize: number = 100;
+  @State avifProxyEnabled: boolean = true;
+  @State notifyNewArticles: boolean = true;
+  @State allowPrivateFeedHosts: boolean = false;
   @State versionLabel: string = 'v1.0.0';
   @State openMenu: string = MENU_NONE;
   @State confirmingClearArticles: boolean = false;
+  @State showFilterRules: boolean = false;
 
   private surfaceColor(): string {
     return themeSurfaceColor(this.themeIndex, this.darkMode);
@@ -66,6 +73,9 @@ export struct SettingsView {
     this.markReadOnOpen = settings.markReadOnOpen;
     this.markReadOnScroll = settings.markReadOnScroll;
     this.fetchBatchSize = settings.fetchBatchSize;
+    this.avifProxyEnabled = settings.avifProxyEnabled;
+    this.notifyNewArticles = settings.notifyNewArticles;
+    this.allowPrivateFeedHosts = settings.allowPrivateFeedHosts;
     this.loadVersion();
   }
 
@@ -84,7 +94,7 @@ export struct SettingsView {
   private fetchBatchMenuItems(): CenterMenuItem[] {
     const items: CenterMenuItem[] = [];
     for (const size of [50, 100, 200, 300, 500]) {
-      items.push(new CenterMenuItem(`${size} 条`, undefined, undefined, () => {
+      items.push(new CenterMenuItem(t('settings_batch_count', size), undefined, undefined, () => {
         this.fetchBatchSize = size;
         settingsStore.setFetchBatchSize(size);
       }));
@@ -94,11 +104,11 @@ export struct SettingsView {
 
   private clearCacheMenuItems(): CenterMenuItem[] {
     const items: CenterMenuItem[] = [];
-    items.push(new CenterMenuItem('清除本账号全文缓存', undefined, undefined, async () => {
+    items.push(new CenterMenuItem(t('settings_clear_full_cache'), undefined, undefined, async () => {
       await rssRepository.clearFullContentCache();
-      ToastUtil.show(this.getUIContext(), '本账号全文缓存已清除');
+      ToastUtil.show(this.getUIContext(), t('settings_full_cache_cleared'));
     }));
-    items.push(new CenterMenuItem('清除本账号所有文章', undefined, undefined, () => {
+    items.push(new CenterMenuItem(t('settings_clear_all_articles'), undefined, undefined, () => {
       // Destructive: ask for the in-app second confirmation first (the system
       // showAlertDialog used here did not follow appFont/font scaling).
       this.setConfirmingClearArticles(true);
@@ -117,7 +127,7 @@ export struct SettingsView {
   private async doClearArticles(): Promise<void> {
     try {
       const count: number = await rssRepository.debugClearAllArticles();
-      ToastUtil.show(this.getUIContext(), `已清除本账号 ${count} 篇文章`);
+      ToastUtil.show(this.getUIContext(), t('settings_cleared_articles', count));
     } catch (error) {
       ToastUtil.show(this.getUIContext(), (error as Error).message);
     }
@@ -139,6 +149,12 @@ export struct SettingsView {
     });
   }
 
+  private setFilterRulesVisible(visible: boolean): void {
+    this.getUIContext().animateTo({ duration: 220, curve: Curve.EaseInOut }, () => {
+      this.showFilterRules = visible;
+    });
+  }
+
 
   /** Open the system's semi-modal notification settings for THIS app.
    *  notificationManager.openNotificationSettings() is the platform API for
@@ -151,6 +167,26 @@ export struct SettingsView {
       await notificationManager.openNotificationSettings(context);
     } catch (error) {
       Logger.warn(`Open notification settings failed: ${(error as BusinessError).message}`);
+    }
+  }
+
+  /** Turning new-article notifications ON with notifications disabled: ask
+   *  the system right away (in-app permission dialog) instead of silently
+   *  saving a setting that never fires. */
+  private async requestNotificationPermission(): Promise<void> {
+    try {
+      const hostContext = this.getUIContext().getHostContext();
+      if (!hostContext) {
+        return;
+      }
+      const granted: boolean = await NotificationHelper.requestPermission(
+        hostContext as common.UIAbilityContext
+      );
+      if (!granted) {
+        ToastUtil.show(this.getUIContext(), t('notif_permission_denied'));
+      }
+    } catch (error) {
+      Logger.warn(`Notification permission request failed: ${(error as Error).message}`);
     }
   }
 
@@ -177,7 +213,7 @@ export struct SettingsView {
   navTitleContent(): void {
     HeaderTitleRow({
       leadingIcon: $r('app.media.ic_back'),
-      headerTitle: '设置',
+      headerTitle: t('settings_title'),
       padTop: 14,
       padBottom: 4,
       showActions: false,
@@ -211,11 +247,17 @@ export struct SettingsView {
       })
         .width('100%')
         .height('100%')
+    } else if (this.showFilterRules) {
+      FilterRulesDialog({
+        onClose: () => { this.setFilterRulesVisible(false); },
+      })
+        .width('100%')
+        .height('100%')
     } else if (this.confirmingClearArticles) {
       ConfirmDialogView({
-        title: '清除所有文章',
-        description: '清除当前账号的本地文章并重置其同步游标？下次下拉刷新将重新下载该账号的内容。',
-        confirmLabel: '清除',
+        title: t('settings_clear_confirm_title'),
+        description: t('settings_clear_confirm_desc'),
+        confirmLabel: t('common_clear'),
         onCancel: () => { this.setConfirmingClearArticles(false); },
         onConfirm: () => {
           this.setConfirmingClearArticles(false);
@@ -235,14 +277,14 @@ export struct SettingsView {
 
         Scroll() {
           Column() {
-            Text('账号').fontFamily(this.appFont()).fontSize(this.fs(14)).fontColor(this.secondaryColor())
+            Text(t('settings_section_account')).fontFamily(this.appFont()).fontSize(this.fs(14)).fontColor(this.secondaryColor())
               .width('100%').textAlign(TextAlign.Start).padding({ left: 16, bottom: 8 })
               .margin({ top: 16 })
             Column() {
               Row() {
                 Column() {
-                  Text('账号管理').fontFamily(this.appFont()).fontSize(this.fs(15)).fontColor(this.textColor())
-                  Text('Google Reader / FreshRSS / Miniflux / Fever / 本地').fontFamily(this.appFont())
+                  Text(t('settings_accounts')).fontFamily(this.appFont()).fontSize(this.fs(15)).fontColor(this.textColor())
+                  Text(t('settings_accounts_desc')).fontFamily(this.appFont())
                     .fontSize(this.fs(13)).fontColor(this.secondaryColor()).margin({ top: 3 })
                 }
                 .layoutWeight(1)
@@ -258,14 +300,14 @@ export struct SettingsView {
             .backgroundColor(this.surfaceColor())
             .borderRadius(10)
 
-            Text('通知').fontFamily(this.appFont()).fontSize(this.fs(14)).fontColor(this.secondaryColor())
+            Text(t('settings_section_notifications')).fontFamily(this.appFont()).fontSize(this.fs(14)).fontColor(this.secondaryColor())
               .width('100%').textAlign(TextAlign.Start).padding({ left: 16, bottom: 8 })
               .margin({ top: 24 })
             Column() {
               Row() {
                 Column() {
-                  Text('通知设置').fontFamily(this.appFont()).fontSize(this.fs(15)).fontColor(this.textColor())
-                  Text('跳转到系统设置，管理本应用的通知')
+                  Text(t('settings_notifications')).fontFamily(this.appFont()).fontSize(this.fs(15)).fontColor(this.textColor())
+                  Text(t('settings_notifications_desc'))
                     .fontFamily(this.appFont()).fontSize(this.fs(13)).fontColor(this.secondaryColor())
                     .margin({ top: 3 })
                 }
@@ -278,19 +320,43 @@ export struct SettingsView {
               .alignItems(VerticalAlign.Center)
               .padding({ left: 16, right: 16, top: 14, bottom: 14 })
               .onClick(() => { this.openAppNotificationSettings(); })
+
+              this.divider()
+
+              Row() {
+                Column() {
+                  Text(t('settings_notify_new_title')).fontFamily(this.appFont()).fontSize(this.fs(15)).fontColor(this.textColor())
+                  Text(t('settings_notify_new_desc')).fontFamily(this.appFont())
+                    .fontSize(this.fs(13)).fontColor(this.secondaryColor()).margin({ top: 3 })
+                }
+                .layoutWeight(1)
+                .alignItems(HorizontalAlign.Start)
+                Toggle({ isOn: this.notifyNewArticles, type: ToggleType.Switch })
+                  .selectedColor(this.controlColor()).switchPointColor('#FFFFFF')
+                  .accessibilityText(t('settings_notify_new_title'))
+                  .onChange((value: boolean) => {
+                    this.notifyNewArticles = value;
+                    settingsStore.setNotifyNewArticles(value);
+                    if (value) {
+                      this.requestNotificationPermission();
+                    }
+                  })
+              }
+              .width('100%')
+              .padding({ left: 16, right: 16, top: 14, bottom: 14 })
             }
             .width('100%')
             .backgroundColor(this.surfaceColor())
             .borderRadius(10)
 
-            Text('外观').fontFamily(this.appFont()).fontSize(this.fs(14)).fontColor(this.secondaryColor())
+            Text(t('settings_section_appearance')).fontFamily(this.appFont()).fontSize(this.fs(14)).fontColor(this.secondaryColor())
               .width('100%').textAlign(TextAlign.Start).padding({ left: 16, bottom: 8 })
               .margin({ top: 24 })
             Column() {
               Row() {
                 Column() {
-                  Text('系统').fontFamily(this.appFont()).fontSize(this.fs(15)).fontColor(this.textColor())
-                  Text('系统字号、字体与深色模式').fontFamily(this.appFont())
+                  Text(t('settings_system')).fontFamily(this.appFont()).fontSize(this.fs(15)).fontColor(this.textColor())
+                  Text(t('settings_system_desc')).fontFamily(this.appFont())
                     .fontSize(this.fs(13)).fontColor(this.secondaryColor()).margin({ top: 3 })
                 }
                 .layoutWeight(1)
@@ -306,8 +372,8 @@ export struct SettingsView {
 
               Row() {
                 Column() {
-                  Text('文章列表').fontFamily(this.appFont()).fontSize(this.fs(15)).fontColor(this.textColor())
-                  Text('标题、摘要、元信息的字号与字体').fontFamily(this.appFont())
+                  Text(t('list_style_title')).fontFamily(this.appFont()).fontSize(this.fs(15)).fontColor(this.textColor())
+                  Text(t('settings_article_list_desc')).fontFamily(this.appFont())
                     .fontSize(this.fs(13)).fontColor(this.secondaryColor()).margin({ top: 3 })
                 }
                 .layoutWeight(1)
@@ -323,8 +389,8 @@ export struct SettingsView {
 
               Row() {
                 Column() {
-                  Text('全文阅读').fontFamily(this.appFont()).fontSize(this.fs(15)).fontColor(this.textColor())
-                  Text('正文字号、页边距、行距与字体').fontFamily(this.appFont())
+                  Text(t('reader_style_title')).fontFamily(this.appFont()).fontSize(this.fs(15)).fontColor(this.textColor())
+                  Text(t('settings_reader_desc')).fontFamily(this.appFont())
                     .fontSize(this.fs(13)).fontColor(this.secondaryColor()).margin({ top: 3 })
                 }
                 .layoutWeight(1)
@@ -340,19 +406,20 @@ export struct SettingsView {
             .backgroundColor(this.surfaceColor())
             .borderRadius(10)
 
-            Text('阅读').fontFamily(this.appFont()).fontSize(this.fs(14)).fontColor(this.secondaryColor())
+            Text(t('settings_section_reading')).fontFamily(this.appFont()).fontSize(this.fs(14)).fontColor(this.secondaryColor())
               .width('100%').textAlign(TextAlign.Start).padding({ left: 16, bottom: 8 })
               .margin({ top: 24 })
             Column() {
               Row() {
                 Column() {
-                  Text('启动时同步').fontFamily(this.appFont()).fontSize(this.fs(15)).fontColor(this.textColor())
-                  Text('打开应用时自动刷新订阅').fontFamily(this.appFont()).fontSize(this.fs(13)).fontColor(this.secondaryColor()).margin({ top: 3 })
+                  Text(t('settings_sync_on_launch')).fontFamily(this.appFont()).fontSize(this.fs(15)).fontColor(this.textColor())
+                  Text(t('settings_sync_on_launch_desc')).fontFamily(this.appFont()).fontSize(this.fs(13)).fontColor(this.secondaryColor()).margin({ top: 3 })
                 }
                 .layoutWeight(1)
                 .alignItems(HorizontalAlign.Start)
                 Toggle({ isOn: this.syncOnLaunch, type: ToggleType.Switch })
                   .selectedColor(this.controlColor()).switchPointColor('#FFFFFF')
+                  .accessibilityText(t('settings_sync_on_launch'))
                   .onChange((value: boolean) => {
                     this.syncOnLaunch = value;
                     settingsStore.setSyncOnLaunch(value);
@@ -365,13 +432,14 @@ export struct SettingsView {
 
               Row() {
                 Column() {
-                  Text('打开文章即标已读').fontFamily(this.appFont()).fontSize(this.fs(15)).fontColor(this.textColor())
-                  Text('进入阅读页后标记为已读').fontFamily(this.appFont()).fontSize(this.fs(13)).fontColor(this.secondaryColor()).margin({ top: 3 })
+                  Text(t('settings_mark_read_on_open')).fontFamily(this.appFont()).fontSize(this.fs(15)).fontColor(this.textColor())
+                  Text(t('settings_mark_read_on_open_desc')).fontFamily(this.appFont()).fontSize(this.fs(13)).fontColor(this.secondaryColor()).margin({ top: 3 })
                 }
                 .layoutWeight(1)
                 .alignItems(HorizontalAlign.Start)
                 Toggle({ isOn: this.markReadOnOpen, type: ToggleType.Switch })
                   .selectedColor(this.controlColor()).switchPointColor('#FFFFFF')
+                  .accessibilityText(t('settings_mark_read_on_open'))
                   .onChange((value: boolean) => {
                     this.markReadOnOpen = value;
                     settingsStore.setMarkReadOnOpen(value);
@@ -384,14 +452,15 @@ export struct SettingsView {
 
               Row() {
                 Column() {
-                  Text('滚动标记已读').fontFamily(this.appFont()).fontSize(this.fs(15)).fontColor(this.textColor())
-                  Text('滚动出屏幕的文章自动标为已读').fontFamily(this.appFont())
+                  Text(t('settings_mark_read_on_scroll')).fontFamily(this.appFont()).fontSize(this.fs(15)).fontColor(this.textColor())
+                  Text(t('settings_mark_read_on_scroll_desc')).fontFamily(this.appFont())
                     .fontSize(this.fs(13)).fontColor(this.secondaryColor()).margin({ top: 3 })
                 }
                 .layoutWeight(1)
                 .alignItems(HorizontalAlign.Start)
                 Toggle({ isOn: this.markReadOnScroll, type: ToggleType.Switch })
                   .selectedColor(this.controlColor()).switchPointColor('#FFFFFF')
+                  .accessibilityText(t('settings_mark_read_on_scroll'))
                   .onChange((value: boolean) => {
                     this.markReadOnScroll = value;
                     settingsStore.setMarkReadOnScroll(value);
@@ -404,15 +473,15 @@ export struct SettingsView {
 
               Row() {
                 Column() {
-                  Text('每次拉取条数').fontFamily(this.appFont()).fontSize(this.fs(15)).fontColor(this.textColor())
-                  Text('同步时每批拉取并入库的文章数量')
+                  Text(t('settings_fetch_batch')).fontFamily(this.appFont()).fontSize(this.fs(15)).fontColor(this.textColor())
+                  Text(t('settings_fetch_batch_desc'))
                     .fontFamily(this.appFont()).fontSize(this.fs(13)).fontColor(this.secondaryColor())
                     .margin({ top: 3 })
                 }
                 .layoutWeight(1)
                 .alignItems(HorizontalAlign.Start)
                 Row() {
-                  Text(`${this.fetchBatchSize} 条`).fontFamily(this.appFont())
+                  Text(t('settings_batch_count', this.fetchBatchSize)).fontFamily(this.appFont())
                     .fontSize(this.fs(15)).fontColor(this.secondaryColor())
                   Image($r('sys.media.ohos_ic_public_arrow_right'))
                     .width(18).height(18).fillColor(this.secondaryColor()).margin({ left: 4 })
@@ -424,19 +493,78 @@ export struct SettingsView {
               .alignItems(VerticalAlign.Center)
               .padding({ left: 16, right: 16, top: 14, bottom: 14 })
 
+              this.divider()
+
+              Row() {
+                Column() {
+                  Text(t('settings_avif_title')).fontFamily(this.appFont()).fontSize(this.fs(15)).fontColor(this.textColor())
+                  Text(t('settings_avif_desc'))
+                    .fontFamily(this.appFont()).fontSize(this.fs(13)).fontColor(this.secondaryColor())
+                    .margin({ top: 3 })
+                }
+                .layoutWeight(1)
+                .alignItems(HorizontalAlign.Start)
+                Toggle({ isOn: this.avifProxyEnabled, type: ToggleType.Switch })
+                  .selectedColor(this.controlColor()).switchPointColor('#FFFFFF')
+                  .accessibilityText(t('settings_avif_title'))
+                  .onChange((value: boolean) => {
+                    this.avifProxyEnabled = value;
+                    settingsStore.setAvifProxyEnabled(value);
+                  })
+              }
+              .width('100%')
+              .padding({ left: 16, right: 16, top: 14, bottom: 14 })
+
+              this.divider()
+
+              Row() {
+                Column() {
+                  Text(t('settings_filter_rules_title')).fontFamily(this.appFont()).fontSize(this.fs(15)).fontColor(this.textColor())
+                  Text(t('settings_filter_rules_desc')).fontFamily(this.appFont())
+                    .fontSize(this.fs(13)).fontColor(this.secondaryColor()).margin({ top: 3 })
+                }
+                .layoutWeight(1)
+                .alignItems(HorizontalAlign.Start)
+                Image($r('sys.media.ohos_ic_public_arrow_right'))
+                  .width(18).height(18).fillColor(this.secondaryColor())
+              }
+              .width('100%')
+              .padding({ left: 16, right: 16, top: 14, bottom: 14 })
+              .onClick(() => { this.setFilterRulesVisible(true); })
+
+              this.divider()
+
+              Row() {
+                Column() {
+                  Text(t('settings_allow_private_title')).fontFamily(this.appFont()).fontSize(this.fs(15)).fontColor(this.textColor())
+                  Text(t('settings_allow_private_desc')).fontFamily(this.appFont())
+                    .fontSize(this.fs(13)).fontColor(this.secondaryColor()).margin({ top: 3 })
+                }
+                .layoutWeight(1)
+                .alignItems(HorizontalAlign.Start)
+                Toggle({ isOn: this.allowPrivateFeedHosts, type: ToggleType.Switch })
+                  .selectedColor(this.controlColor()).switchPointColor('#FFFFFF')
+                  .accessibilityText(t('settings_allow_private_title'))
+                  .onChange((value: boolean) => {
+                    this.allowPrivateFeedHosts = value;
+                    settingsStore.setAllowPrivateFeedHosts(value);
+                  })
+              }
+              .width('100%')
+              .padding({ left: 16, right: 16, top: 14, bottom: 14 })
             }
             .width('100%')
             .backgroundColor(this.surfaceColor())
             .borderRadius(10)
 
-            Text('缓存').fontFamily(this.appFont()).fontSize(this.fs(14)).fontColor(this.secondaryColor())
+            Text(t('settings_section_cache')).fontFamily(this.appFont()).fontSize(this.fs(14)).fontColor(this.secondaryColor())
               .width('100%').textAlign(TextAlign.Start).padding({ left: 16, bottom: 8 })
               .margin({ top: 24 })
             Column() {
               Row() {
                 Column() {
-                  Text('清除缓存').fontFamily(this.appFont()).fontSize(this.fs(15)).fontColor(this.textColor())
-                  Text('清除全文缓存或所有文章').fontFamily(this.appFont())
+                  Text(t('settings_clear_cache')).fontFamily(this.appFont()).fontSize(this.fs(15)).fontColor(this.textColor())
+                  Text(t('settings_clear_cache_desc')).fontFamily(this.appFont())
                     .fontSize(this.fs(13)).fontColor(this.secondaryColor()).margin({ top: 3 })
                 }
                 .layoutWeight(1)
@@ -459,7 +587,7 @@ export struct SettingsView {
             .borderRadius(10)
 
             Column() {
-              Text('关于').fontFamily(this.appFont()).fontSize(this.fs(15)).fontWeight(FontWeight.Medium).fontColor(this.textColor())
+              Text(t('settings_about')).fontFamily(this.appFont()).fontSize(this.fs(15)).fontWeight(FontWeight.Medium).fontColor(this.textColor())
               Text(`ReadRss · ${this.versionLabel}`).fontFamily(this.appFont())
                 .fontSize(this.fs(13)).fontColor(this.secondaryColor()).margin({ top: 10 })
               Text('This version is a hard fork of Android ReadYou version.')
@@ -490,7 +618,7 @@ export struct SettingsView {
       // as covered and cross-fades the material under the back button. The
       // cover is still full-screen (app-top layer) and dims the bars.
       .bindContentCover(
-        this.openMenu !== MENU_NONE || this.confirmingClearArticles,
+        this.openMenu !== MENU_NONE || this.confirmingClearArticles || this.showFilterRules,
         this.menuCover(),
         {
           backgroundColor: Color.Transparent,
@@ -498,6 +626,8 @@ export struct SettingsView {
           onWillDismiss: (action: DismissContentCoverAction) => {
             if (this.confirmingClearArticles) {
               this.setConfirmingClearArticles(false);
+            } else if (this.showFilterRules) {
+              this.setFilterRulesVisible(false);
             } else {
               this.setMenuVisible(MENU_NONE);
             }

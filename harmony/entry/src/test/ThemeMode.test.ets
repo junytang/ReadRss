@@ -22,8 +22,9 @@ export default function themeModeTest(): void {
 
     it('normalizes unknown values to auto and labels both choices', 0, () => {
       expect(normalizeThemeMode(99)).assertEqual(THEME_MODE_AUTO);
-      expect(themeModeLabel(THEME_MODE_AUTO)).assertEqual('自动');
-      expect(themeModeLabel(THEME_MODE_DARK)).assertEqual('深色');
+      // I18n is uninitialised under Hypium, so t() returns the resource keys.
+      expect(themeModeLabel(THEME_MODE_AUTO)).assertEqual('theme_auto');
+      expect(themeModeLabel(THEME_MODE_DARK)).assertEqual('theme_dark');
     });
   });
 }

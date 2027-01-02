@@ -7,9 +7,23 @@ import { bumpTick } from '../common/AppTicks';
 import { migrateThemeMode, normalizeThemeMode, THEME_MODE_UNSET } from '../model/ThemeMode';
 
 /** Small preferences wrapper, equivalent to the Android DataStore preference classes. */
+/** Combine the app's own font scale slider with the system accessibility font
+ *  size scale (Configuration.fontSizeScale). The product is clamped to a
+ *  readable range so 1.4 × 1.3 cannot blow up layouts and the smallest
+ *  combination stays legible. */
+export function combinedFontScale(appScale: number, systemScale: number): number {
+  const app: number = Number.isFinite(appScale) && appScale > 0 ? appScale : 1;
+  const sys: number = Number.isFinite(systemScale) && systemScale > 0 ? systemScale : 1;
+  const value: number = app * sys;
+  return Math.max(0.6, Math.min(2.0, Math.round(value * 100) / 100));
+}
+
 class ReadYouSettingsStore {
   private pref?: preferences.Preferences;
   private cache: AppSettings = defaultSettings();
+  /** System accessibility font size scale (not persisted; refreshed from the
+   *  Ability configuration on start and on every configuration change). */
+  private systemFontSizeScale: number = 1;
 
   async init(context: common.Context): Promise<void> {
     // getPreferences is @throws: fall back to in-memory defaults when the
@@ -42,6 +56,9 @@ class ReadYouSettingsStore {
     const markReadOnScroll: Promise<boolean> = this.readBool('markReadOnScroll', this.cache.markReadOnScroll);
     const keepArticleDays: Promise<number> = this.readInt('keepArticleDays', this.cache.keepArticleDays);
     const fetchBatchSize: Promise<number> = this.readInt('fetchBatchSize', this.cache.fetchBatchSize);
+    const avifProxyEnabled: Promise<boolean> = this.readBool('avifProxyEnabled', this.cache.avifProxyEnabled);
+    const notifyNewArticles: Promise<boolean> = this.readBool('notifyNewArticles', this.cache.notifyNewArticles);
+    const allowPrivateFeedHosts: Promise<boolean> = this.readBool('allowPrivateFeedHosts', this.cache.allowPrivateFeedHosts);
     const articleTitleFontSize: Promise<number> = this.readInt('articleTitleFontSize', this.cache.articleTitleFontSize);
     const articleSummaryFontSize: Promise<number> = this.readInt('articleSummaryFontSize', this.cache.articleSummaryFontSize);
     const articleMetaFontSize: Promise<number> = this.readInt('articleMetaFontSize', this.cache.articleMetaFontSize);
@@ -73,6 +90,9 @@ class ReadYouSettingsStore {
       markReadOnScroll: await markReadOnScroll,
       keepArticleDays: await keepArticleDays,
       fetchBatchSize: await fetchBatchSize,
+      avifProxyEnabled: await avifProxyEnabled,
+      notifyNewArticles: await notifyNewArticles,
+      allowPrivateFeedHosts: await allowPrivateFeedHosts,
       articleTitleFontSize: await articleTitleFontSize,
       articleSummaryFontSize: await articleSummaryFontSize,
       articleMetaFontSize: await articleMetaFontSize,
@@ -166,7 +186,7 @@ class ReadYouSettingsStore {
     AppStorage.setOrCreate<string>('readerFontFamily', this.cache.readerFontFamily);
     AppStorage.setOrCreate<number>('readingTextLetterSpacing', this.cache.readingTextLetterSpacing);
     AppStorage.setOrCreate<number>('readingTextAlign', this.cache.readingTextAlign);
-    AppStorage.setOrCreate<number>('fontScale', this.cache.systemFontScale);
+    AppStorage.setOrCreate<number>('fontScale', this.effectiveFontScale());
     AppStorage.setOrCreate<string>('systemFontFamily', this.cache.systemFontFamily);
     // Publish every setting that any page binds to, so AppStorage is always the
     // single source of truth and a change in one page updates all listeners.
@@ -178,6 +198,9 @@ class ReadYouSettingsStore {
     AppStorage.setOrCreate<boolean>('markReadOnScroll', this.cache.markReadOnScroll);
     AppStorage.setOrCreate<number>('keepArticleDays', this.cache.keepArticleDays);
     AppStorage.setOrCreate<number>('fetchBatchSize', this.cache.fetchBatchSize);
+    AppStorage.setOrCreate<boolean>('avifProxyEnabled', this.cache.avifProxyEnabled);
+    AppStorage.setOrCreate<boolean>('notifyNewArticles', this.cache.notifyNewArticles);
+    AppStorage.setOrCreate<boolean>('allowPrivateFeedHosts', this.cache.allowPrivateFeedHosts);
     AppStorage.setOrCreate<string>('customFontName', this.cache.customFontName);
     } catch (error) {
       // No AppStorage in the extension process.
@@ -276,6 +299,24 @@ class ReadYouSettingsStore {
     this.cache.fetchBatchSize = value;
     AppStorage.setOrCreate<number>('fetchBatchSize', value);
     await this.write('fetchBatchSize', value);
+  }
+
+  async setAvifProxyEnabled(value: boolean): Promise<void> {
+    this.cache.avifProxyEnabled = value;
+    AppStorage.setOrCreate<boolean>('avifProxyEnabled', value);
+    await this.write('avifProxyEnabled', value);
+  }
+
+  async setNotifyNewArticles(value: boolean): Promise<void> {
+    this.cache.notifyNewArticles = value;
+    AppStorage.setOrCreate<boolean>('notifyNewArticles', value);
+    await this.write('notifyNewArticles', value);
+  }
+
+  async setAllowPrivateFeedHosts(value: boolean): Promise<void> {
+    this.cache.allowPrivateFeedHosts = value;
+    AppStorage.setOrCreate<boolean>('allowPrivateFeedHosts', value);
+    await this.write('allowPrivateFeedHosts', value);
   }
 
   async setCustomFontPath(value: string, name: string = ''): Promise<void> {
@@ -438,9 +479,29 @@ class ReadYouSettingsStore {
     await this.writeString('readerFontFamily', value);
   }
 
+  /** Effective scale applied to every font size: app slider × system scale. */
+  effectiveFontScale(): number {
+    return combinedFontScale(this.cache.systemFontScale, this.systemFontSizeScale);
+  }
+
+  /** Called by EntryAbility with Configuration.fontSizeScale. Re-publishes
+   *  `fontScale` only when the effective value actually changed. */
+  setSystemFontSizeScale(scale: number): void {
+    const next: number = Number.isFinite(scale) && scale > 0 ? scale : 1;
+    if (next === this.systemFontSizeScale) {
+      return;
+    }
+    this.systemFontSizeScale = next;
+    try {
+      AppStorage.setOrCreate<number>('fontScale', this.effectiveFontScale());
+    } catch (error) {
+      // No AppStorage in the background extension process.
+    }
+  }
+
   async setSystemFontScale(value: number): Promise<void> {
     this.cache.systemFontScale = value;
-    AppStorage.setOrCreate<number>('fontScale', value);
+    AppStorage.setOrCreate<number>('fontScale', this.effectiveFontScale());
     this.scheduleWrite('systemFontScale', value);
   }
 

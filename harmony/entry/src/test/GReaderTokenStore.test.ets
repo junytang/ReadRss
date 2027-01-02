@@ -47,6 +47,9 @@ export default function gReaderTokenStoreTest(): void {
     it('save then load returns cached auth', 0, async () => {
       const fake: FakePref = new FakePref();
       (gReaderTokenStore as object as PrefField).pref = fake as object;
+      // Start from a clean vault entry: if Asset is available the first save
+      // stores there, and a stale token must not leak across tests.
+      await gReaderTokenStore.clear('https://x', 'u');
       await gReaderTokenStore.save('https://x', 'u', 'login123', 'action456');
       const auth: CachedAuth | undefined = await gReaderTokenStore.load('https://x', 'u');
       expect(auth !== undefined).assertTrue();
@@ -61,6 +64,7 @@ export default function gReaderTokenStoreTest(): void {
       (gReaderTokenStore as object as PrefField).pref = fake as object;
       const access = gReaderTokenStore as object as KeyAccess;
       const key: string = access.key('https://x', 'u');
+      await gReaderTokenStore.clear('https://x', 'u');
       const expired: CachedAuth = { loginToken: 'l', actionToken: 'a', expiresAt: Date.now() - 1000 };
       fake.data.set(key, JSON.stringify(expired) as Object);
       const auth: CachedAuth | undefined = await gReaderTokenStore.load('https://x', 'u');
@@ -73,6 +77,7 @@ export default function gReaderTokenStoreTest(): void {
       const fake: FakePref = new FakePref();
       (gReaderTokenStore as object as PrefField).pref = fake as object;
       const access = gReaderTokenStore as object as KeyAccess;
+      await gReaderTokenStore.clear('https://x', 'u');
       fake.data.set(access.key('https://x', 'u'), 'not-json' as Object);
       const auth: CachedAuth | undefined = await gReaderTokenStore.load('https://x', 'u');
       expect(auth === undefined).assertTrue();
@@ -82,6 +87,7 @@ export default function gReaderTokenStoreTest(): void {
     it('clear removes the stored token', 0, async () => {
       const fake: FakePref = new FakePref();
       (gReaderTokenStore as object as PrefField).pref = fake as object;
+      await gReaderTokenStore.clear('https://x', 'u');
       await gReaderTokenStore.save('https://x', 'u', 'l', 'a');
       await gReaderTokenStore.clear('https://x', 'u');
       const access = gReaderTokenStore as object as KeyAccess;

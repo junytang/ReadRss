@@ -1,3 +1,5 @@
+import { t } from '../common/I18n';
+
 /** Persisted appearance mode: 0 auto (follow system), 1 always dark. */
 export const THEME_MODE_AUTO: number = 0;
 export const THEME_MODE_DARK: number = 1;
@@ -24,5 +26,5 @@ export function resolveDarkMode(themeMode: number, systemDarkMode: boolean): boo
 }
 
 export function themeModeLabel(themeMode: number): string {
-  return normalizeThemeMode(themeMode) === THEME_MODE_DARK ? '深色' : '自动';
+  return normalizeThemeMode(themeMode) === THEME_MODE_DARK ? t('theme_dark') : t('theme_auto');
 }

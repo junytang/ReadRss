@@ -57,7 +57,8 @@ export default function feedListRowsTest(): void {
       // g1 header, f1, g2 header, f2, ungrouped header, ghost1, ghost2.
       expect(rows.length).assertEqual(7);
       expect(rows[4].key).assertEqual('g:ungrouped:2');
-      expect(rows[4].groupName).assertEqual('未分组');
+      // I18n is uninitialised under Hypium, so t() returns the resource key.
+      expect(rows[4].groupName).assertEqual('feed_ungrouped');
       expect(rows[5].key).assertEqual('f:ghost1:X:gone');
       expect(rows[6].key).assertEqual('f:ghost2:Y:gone');
     });

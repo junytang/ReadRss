@@ -20,9 +20,10 @@ export class ReaderWebSupport {
     return ReaderFont.isVirtualUrl(url);
   }
 
-  /** Font bytes for a virtual URL, or undefined for any other request. */
+  /** Font bytes for a virtual URL, or undefined for any other request. Only
+   *  the exact URL this install advertises is answered. */
   static fontBytes(url: string, fontPath: string): ArrayBuffer | undefined {
-    if (!ReaderFont.isVirtualUrl(url)) {
+    if (!ReaderFont.isTrustedVirtualUrl(url, fontPath)) {
       return undefined;
     }
     return ReaderFont.load(fontPath);

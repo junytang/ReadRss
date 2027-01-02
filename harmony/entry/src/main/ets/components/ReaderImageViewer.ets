@@ -5,9 +5,12 @@ import { common } from '@kit.AbilityKit';
 import { display } from '@kit.ArkUI';
 import { photoAccessHelper } from '@kit.MediaLibraryKit';
 import { ArticleImageConverter } from '../common/ArticleImageConverter';
+import { isHttpUrl } from '../rss/HtmlSanitizer';
+import { isSafeFetchUrl } from '../common/NetworkPolicy';
 import { Logger } from '../common/Logger';
 import { uiFontSize, uiFont } from '../common/UiKit';
 import { ToastUtil } from '../common/ToastUtil';
+import { t } from '../common/I18n';
 import { ImageRect } from '../common/ImageFit';
 
 /** Maximum pinch magnification, matching Android's telephoto ZoomSpec(4f). */
@@ -78,6 +81,11 @@ export struct ReaderImageViewer {
   /** Decode every image (AVIF virtual URL or remote URL) to a PixelMap so we
    *  know its intrinsic size and can size the component to fit the viewport. */
   private async loadImage(): Promise<void> {
+    // The URL may originate from article HTML / the JS bridge; never fetch
+    // file:, data: text or other local schemes through the native HTTP stack.
+    if (!isHttpUrl(this.url) || !isSafeFetchUrl(this.url)) {
+      return;
+    }
     let bytes: ArrayBuffer | undefined = undefined;
     if (ArticleImageConverter.isVirtualUrl(this.url)) {
       bytes = ArticleImageConverter.getBytes(ArticleImageConverter.keyFromUrl(this.url));
@@ -261,7 +269,7 @@ export struct ReaderImageViewer {
     // so saving never depends on a second network round trip.
     const bytes: ArrayBuffer | undefined = this.imageBytes;
     if (!bytes) {
-      ToastUtil.show(this.getUIContext(), '图片尚未加载完成');
+      ToastUtil.show(this.getUIContext(), t('image_not_loaded'));
       return;
     }
 
@@ -297,10 +305,10 @@ export struct ReaderImageViewer {
       } finally {
         await fs.close(source.fd);
       }
-      ToastUtil.show(this.getUIContext(), '已保存到图库');
+      ToastUtil.show(this.getUIContext(), t('image_saved'));
     } catch (error) {
       Logger.error(`Save zoom image failed: ${(error as Error).message}`);
-      ToastUtil.show(this.getUIContext(), '保存失败');
+      ToastUtil.show(this.getUIContext(), t('image_save_failed'));
     } finally {
       try {
         fs.unlinkSync(sandboxPath);
@@ -380,14 +388,16 @@ export struct ReaderImageViewer {
       // Header is also absolutely positioned so it cannot be affected by the
       // Stack's alignment either.
       Row() {
-        Text('点击关闭 · 双指缩放 · 长按保存').fontFamily(this.appFont())
+        Text(t('image_viewer_hint')).fontFamily(this.appFont())
           .fontSize(this.fs(13))
           .fontColor('#E8EAED')
           .layoutWeight(1)
+          .accessibilityText(t('image_viewer_a11y'))
         Text('✕').fontFamily(this.appFont())
           .fontSize(this.fs(18))
           .fontColor('#E8EAED')
           .padding({ left: 12, right: 4 })
+          .accessibilityText(t('common_close'))
           .onClick(() => this.onClose())
       }
       .width('100%')

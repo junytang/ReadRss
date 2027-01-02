@@ -68,7 +68,10 @@ export class WebViewStyle {
     });
     root += '}';
     return root + `
-main { padding-bottom: 96px; }
+/* Comfortable reading measure on tablets / 2in1: the article column is
+   centred at 760px max instead of stretching edge to edge (no effect on
+   phones, whose viewport is narrower). */
+main { padding-bottom: 96px; max-width: 760px; margin: 0 auto; }
 article {
     padding: 0;
     margin: 0;

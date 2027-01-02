@@ -1,6 +1,8 @@
 import { http } from '@kit.NetworkKit';
 import { Logger } from './Logger';
 import { md5Hex } from './Md5';
+import { isSafeFetchUrl } from './NetworkPolicy';
+import { settingsStore } from '../data/SettingsStore';
 
 interface AvifPending {
   tag: string;
@@ -36,6 +38,12 @@ export class ArticleImageConverter {
   private static cachedBytes: number = 0;
 
   static getBytes(key: string): ArrayBuffer | undefined {
+    // Only the converter's own hash-named JPEG entries are serveable; the
+    // interceptor matches a URL marker, so reject anything that is not one of
+    // our generated keys (e.g. a crafted path probing the cache).
+    if (!/^[0-9a-f]{24}\.jpg$/.test(key)) {
+      return undefined;
+    }
     const map: Map<string, ArrayBuffer> = ArticleImageConverter.bytes;
     const bytes: ArrayBuffer | undefined = map.get(key);
     if (bytes !== undefined && map.size > 1) {
@@ -74,6 +82,27 @@ export class ArticleImageConverter {
     }
   }
 
+  /** True for an AVIF image URL (the only format the device cannot decode by
+   *  itself). Only those need the proxy, both in the reader and in list rows. */
+  static isAvifUrl(url: string): boolean {
+    return /\.avif(\?|#|$)/i.test(url);
+  }
+
+  /** Image src for an article-list thumbnail: AVIF thumbnails are pointed at
+   *  the same JPEG proxy as article bodies (AVIF sources became common — e.g.
+   *  appinn.com — so a raw Image(avifUrl) simply stayed blank). Non-AVIF URLs
+   *  and the proxy-off case return the original URL unchanged. Using the proxy
+   *  URL directly lets ArkUI's Image cache handle repeats; the reader keeps the
+   *  byte-cache + onInterceptRequest path because a WebView cannot reuse it. */
+  static thumbnailUrl(url: string): string {
+    if (url.length === 0 || !ArticleImageConverter.isAvifUrl(url)
+      || !settingsStore.get().avifProxyEnabled || !isSafeFetchUrl(url)) {
+      return url;
+    }
+    return ArticleImageConverter.PROXY + encodeURIComponent(url) +
+      '&output=jpeg&w=160&q=75';
+  }
+
   static isVirtualUrl(url: string): boolean {
     return url.includes('/__ry_avif__/');
   }
@@ -84,6 +113,11 @@ export class ArticleImageConverter {
   }
 
   static async convertAvif(html: string): Promise<string> {
+    // Sending article image URLs to a third-party conversion proxy leaks
+    // reading activity; it is opt-in only (Settings > 阅读 > AVIF 代理).
+    if (!settingsStore.get().avifProxyEnabled) {
+      return html;
+    }
     if (html.length === 0 || html.toLowerCase().indexOf('.avif') < 0) {
       return html;
     }
@@ -94,7 +128,8 @@ export class ArticleImageConverter {
     const tags: Array<string> = html.match(/<img\b[^>]*>/gi) ?? [];
     for (const tag of tags) {
       const srcMatch: Array<string> | null = tag.match(/\bsrc\s*=\s*(["'])([^"']+)\1/i);
-      if (srcMatch !== null && srcMatch.length >= 3 && /\.avif(\?|$)/i.test(srcMatch[2])) {
+      if (srcMatch !== null && srcMatch.length >= 3 && /\.avif(\?|$)/i.test(srcMatch[2])
+        && isSafeFetchUrl(srcMatch[2])) {
         pending.push({ tag: tag, url: srcMatch[2] });
       }
     }

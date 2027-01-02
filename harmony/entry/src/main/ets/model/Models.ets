@@ -16,6 +16,48 @@ export interface Feed {
   sortOrder: number;
   unreadCount: number;
   starredCount: number;
+  /** Last title advertised by the feed itself (local feeds only). Lets sync
+   *  refresh a derived title while keeping a user-renamed custom title. */
+  sourceTitle?: string;
+  // Per-feed advanced settings / persisted sync state (local feeds and, for
+  // retention/quiet, remote feeds too). All optional: rows built for new
+  // subscriptions leave them unset and the DB supplies the defaults.
+  paused?: boolean;
+  quiet?: boolean;
+  keepLimit?: number;
+  httpUser?: string;
+  /** Credential-vault marker (or legacy ciphertext) for the Basic-auth password. */
+  httpPass?: string;
+  /** Credential-vault marker (or legacy ciphertext) for custom request headers. */
+  customHeaders?: string;
+  lastError?: string;
+  lastSyncedAt?: number;
+  etag?: string;
+  lastModified?: string;
+  contentHash?: string;
+}
+
+/** Field / match / action codes for a lightweight article filter rule. */
+export const FILTER_FIELD_TITLE: number = 0;
+export const FILTER_FIELD_CONTENT: number = 1;
+export const FILTER_FIELD_AUTHOR: number = 2;
+export const FILTER_FIELD_LINK: number = 3;
+export const FILTER_FIELD_ANY: number = 4;
+export const FILTER_MATCH_CONTAINS: number = 0;
+export const FILTER_MATCH_REGEX: number = 1;
+export const FILTER_ACTION_READ: number = 0;
+export const FILTER_ACTION_STAR: number = 1;
+export const FILTER_ACTION_HIDE: number = 2;
+
+/** One user-defined filter rule. `feedId` '' = applies to every source. */
+export interface FilterRule {
+  id: string;
+  feedId: string;
+  field: number;
+  matchMode: number;
+  pattern: string;
+  action: number;
+  enabled: boolean;
 }
 
 /**
@@ -76,6 +118,17 @@ export interface AppSettings {
   markReadOnScroll: boolean;
   keepArticleDays: number;
   fetchBatchSize: number;
+  // Route AVIF images through a third-party conversion proxy (sends the image
+  // URL to that service). ON by default: neither the device decoder nor
+  // ArkWeb can decode AVIF, so without it every AVIF article image (and AVIF
+  // list thumbnail, common on e.g. appinn.com) renders as an empty box. The
+  // switch in Settings > Reading still lets a privacy-conscious user opt out.
+  avifProxyEnabled: boolean;
+  // Send per-feed new-article notifications in addition to the sync summary.
+  notifyNewArticles: boolean;
+  // Allow subscribing to feeds on loopback / private / intranet hosts. Off by
+  // default so hostile OPML imports cannot probe the local network.
+  allowPrivateFeedHosts: boolean;
   // Article list appearance.
   articleTitleFontSize: number;
   articleSummaryFontSize: number;
@@ -115,6 +168,9 @@ export function defaultSettings(): AppSettings {
     markReadOnScroll: false,
     keepArticleDays: 30,
     fetchBatchSize: 100,
+    avifProxyEnabled: true,
+    notifyNewArticles: true,
+    allowPrivateFeedHosts: false,
     articleTitleFontSize: 17,
     articleSummaryFontSize: 15,
     articleMetaFontSize: 13,

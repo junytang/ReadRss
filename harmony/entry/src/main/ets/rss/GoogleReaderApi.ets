@@ -1,6 +1,7 @@
 import { http } from '@kit.NetworkKit';
 import { Logger } from '../common/Logger';
 import { gReaderTokenStore } from './GReaderTokenStore';
+import { inoreaderTokenIdentity, refreshInoreaderAccessToken } from './InoreaderOAuth';
 
 export interface GReaderCategory { id: string; label: string }
 export interface GReaderSubscription {
@@ -101,8 +102,21 @@ async function withRetry<T>(
   throw new Error('unreachable');
 }
 
-/** HTTP client for the Google Reader API (also used by FreshRSS). Mirrors GoogleReaderAPI.kt.
- *  Login tokens are persisted via gReaderTokenStore and loaded lazily on first use. */
+/** OAuth 2.0 configuration for Inoreader (the only GReader-compatible service
+ *  here that does not accept ClientLogin). `refreshToken` is the long-lived
+ *  secret stored in the account's credential vault; `onRefreshToken` lets the
+ *  owner persist a rotated refresh token. */
+export interface GReaderOAuthOptions {
+  clientId: string;
+  clientSecret: string;
+  refreshToken: string;
+  onRefreshToken?: (refreshToken: string) => void;
+}
+
+/** HTTP client for the Google Reader API (also used by FreshRSS and Inoreader).
+ *  Mirrors GoogleReaderAPI.kt. In ClientLogin mode the login tokens are persisted via
+ *  gReaderTokenStore; Inoreader OAuth mode sends `Authorization: Bearer` and
+ *  refreshes its short-lived access token with the vault-held refresh token. */
 export class GoogleReaderApi {
   private serverUrl: string;
   private username: string;
@@ -110,11 +124,52 @@ export class GoogleReaderApi {
   private loginToken: string = '';
   private actionToken: string = '';
   private tokensLoaded: boolean = false;
+  private lastErrorMessage: string = '';
+  private oauth: GReaderOAuthOptions | undefined = undefined;
+  private accessToken: string = '';
+  private accessTokenExpiresAt: number = 0;
+  private oauthRefreshInFlight: Promise<void> | undefined = undefined;
 
-  constructor(serverUrl: string, username: string, password: string) {
+  /** Last credential-check failure (for the account form's error hint). */
+  lastError(): string {
+    return this.lastErrorMessage;
+  }
+
+  constructor(
+    serverUrl: string, username: string, password: string, oauth?: GReaderOAuthOptions
+  ) {
     this.serverUrl = serverUrl;
     this.username = username;
     this.password = password;
+    this.oauth = oauth;
+  }
+
+  /** Cache key for persisted tokens: OAuth tokens are scoped to the user's own
+   *  Inoreader application as well as the account, so two accounts on the same
+   *  email with different client ids never share an access token. */
+  private tokenKey(): string {
+    if (this.oauth) {
+      return inoreaderTokenIdentity(this.oauth.clientId, this.username);
+    }
+    return this.username;
+  }
+
+  private authorization(): string {
+    if (this.oauth) {
+      return `Bearer ${this.accessToken}`;
+    }
+    return `GoogleLogin auth=${this.loginToken}`;
+  }
+
+  /** Google Reader requires a write token (`T=`) on mutating calls; Inoreader's
+   *  OAuth API accepts plain Bearer POSTs and documents no T parameter. */
+  private includeActionToken(): boolean {
+    return this.oauth === undefined;
+  }
+
+  /** True when this client authenticates with an Inoreader OAuth token. */
+  usesOAuth(): boolean {
+    return this.oauth !== undefined;
   }
 
   /** Load persisted tokens once, on first auth check. */
@@ -122,7 +177,7 @@ export class GoogleReaderApi {
     if (this.tokensLoaded) {
       return;
     }
-    const cached = await gReaderTokenStore.load(this.serverUrl, this.username);
+    const cached = await gReaderTokenStore.load(this.serverUrl, this.tokenKey());
     // Set only after the await: setting it first lets concurrent callers see
     // true while the first load is still in flight and skip it entirely.
     this.tokensLoaded = true;
@@ -202,37 +257,120 @@ export class GoogleReaderApi {
       this.loginToken = token;
     }
     this.actionToken = actionToken;
-    await gReaderTokenStore.save(this.serverUrl, this.username, this.loginToken, this.actionToken);
+    await gReaderTokenStore.save(this.serverUrl, this.tokenKey(), this.loginToken, this.actionToken);
   }
 
   private async ensureAuth(): Promise<void> {
+    if (this.oauth) {
+      await this.ensureOAuth();
+      return;
+    }
     await this.loadTokens();
     if (this.loginToken.length === 0) {
       await this.reAuthenticate();
     }
   }
 
+  /** OAuth access tokens live ~1 hour. Reuse this instance's token, then the
+   *  shared persisted cache (so every per-method API instance in one sync does
+   *  not refresh), and only then call the token endpoint. */
+  private async ensureOAuth(): Promise<void> {
+    if (this.accessToken.length > 0 && Date.now() < this.accessTokenExpiresAt - 30000) {
+      return;
+    }
+    const cached = await gReaderTokenStore.load(this.serverUrl, this.tokenKey());
+    if (cached && cached.loginToken.length > 0 && cached.expiresAt - 30000 > Date.now()) {
+      this.accessToken = cached.loginToken;
+      this.accessTokenExpiresAt = cached.expiresAt;
+      return;
+    }
+    await this.refreshOAuth();
+  }
+
+  private async refreshOAuth(): Promise<void> {
+    if (this.oauthRefreshInFlight !== undefined) {
+      return this.oauthRefreshInFlight;
+    }
+    this.oauthRefreshInFlight = this.doRefreshOAuth();
+    try {
+      await this.oauthRefreshInFlight;
+    } finally {
+      this.oauthRefreshInFlight = undefined;
+    }
+  }
+
+  private async doRefreshOAuth(): Promise<void> {
+    const oauth: GReaderOAuthOptions | undefined = this.oauth;
+    if (oauth === undefined) {
+      throw new Error('OAuth is not configured');
+    }
+    if (oauth.clientId.length === 0 || oauth.refreshToken.length === 0) {
+      throw new Error('Inoreader authorization is missing; authorize the account again');
+    }
+    const tokens = await refreshInoreaderAccessToken(
+      oauth.clientId, oauth.clientSecret, oauth.refreshToken
+    );
+    const lifetimeMs: number = Math.max(60, tokens.expiresIn) * 1000;
+    this.accessToken = tokens.accessToken;
+    this.accessTokenExpiresAt = Date.now() + lifetimeMs;
+    if (tokens.refreshToken.length > 0 && tokens.refreshToken !== oauth.refreshToken) {
+      oauth.refreshToken = tokens.refreshToken;
+      if (oauth.onRefreshToken) {
+        oauth.onRefreshToken(tokens.refreshToken);
+      }
+    }
+    // Persist with the real lifetime so another API instance hits the cache
+    // instead of burning another token-endpoint request (Inoreader quotas).
+    await gReaderTokenStore.save(
+      this.serverUrl, this.tokenKey(), this.accessToken, '', Math.max(60000, lifetimeMs - 60000)
+    );
+  }
+
   private async clearAuth(): Promise<void> {
+    if (this.oauth) {
+      // Drop only the short-lived access token; the refresh token lives in the
+      // credential vault and must survive so the next ensureAuth can refresh.
+      this.accessToken = '';
+      this.accessTokenExpiresAt = 0;
+      await gReaderTokenStore.clear(this.serverUrl, this.tokenKey());
+      return;
+    }
     this.loginToken = '';
     this.actionToken = '';
-    await gReaderTokenStore.clear(this.serverUrl, this.username);
+    await gReaderTokenStore.clear(this.serverUrl, this.tokenKey());
   }
 
   /** True when a persisted login token has been loaded. */
   hasAuth(): boolean {
+    if (this.oauth) {
+      return this.accessToken.length > 0;
+    }
     return this.loginToken.length > 0;
   }
 
   /** Like Android's GoogleReaderAPI.validCredentials(): always perform a real
-   *  ClientLogin. Trusting a cached token here made adding an account appear to
-   *  succeed with a stale/wrong token, but the first real request (refresh)
-   *  then failed with "Invalid credentials". */
+   *  authentication. Trusting a cached token here made adding an account appear
+   *  to succeed with a stale/wrong token, but the first real request (refresh)
+   *  then failed with "Invalid credentials". For Inoreader this forces a token
+   *  refresh and a user-info call, so a revoked/expired authorization or a
+   *  wrong client id/secret is reported before the account is kept. */
   async validCredentials(): Promise<boolean> {
     try {
+      if (this.oauth) {
+        await this.refreshOAuth();
+        const user = await this.getUserInfo();
+        if ((user.userEmail ?? '').length === 0 && (user.userName ?? '').length === 0) {
+          throw new Error('Inoreader user-info returned no user');
+        }
+        this.lastErrorMessage = '';
+        return true;
+      }
       await this.reAuthenticate();
+      this.lastErrorMessage = '';
       return true;
     } catch (error) {
-      Logger.error(`validCredentials failed for ${this.serverUrl}: ${(error as Error).message}`);
+      this.lastErrorMessage = (error as Error).message;
+      Logger.error(`validCredentials failed for ${this.serverUrl}: ${this.lastErrorMessage}`);
       return false;
     }
   }
@@ -280,7 +418,10 @@ export class GoogleReaderApi {
         throw new Error('Unauthorized');
       }
       if (response.responseCode < 200 || response.responseCode >= 300) {
-        throw new Error(`HTTP ${response.responseCode}: ${response.result as string}`);
+        // Keep the detail short: an HTML 404/502 page can be tens of KB and
+        // this message reaches logs and the account form's error text.
+        const detail: string = String(response.result ?? '').replace(/\s+/g, ' ').trim();
+        throw new Error(`HTTP ${response.responseCode}: ${detail.substring(0, 180)}`);
       }
       return response.result as string;
     } catch (error) {
@@ -335,19 +476,39 @@ export class GoogleReaderApi {
       await this.ensureAuth();
       const url: string = `${this.serverUrl}${endpoint}?${this.queryString(params)}`;
       const text: string = await this.rawRequest(
-        url, http.RequestMethod.GET, '', '', `GoogleLogin auth=${this.loginToken}`
+        url, http.RequestMethod.GET, '', '', this.authorization()
       );
       return JSON.parse(text) as T;
     }, async () => this.clearAuth());
   }
 
+  /** Query-string form of subscription/tag mutation fields. Inoreader's API
+   *  documents these as URL query parameters even for POST (and RSS Guard sends
+   *  them there); the body carries them too so FreshRSS keeps working. */
+  private mutationQuery(form: ApiParams): string {
+    const parts: string[] = [];
+    this.addParam(parts, 'ac', form.ac);
+    this.addParam(parts, 's', form.s);
+    this.addParam(parts, 'a', form.a);
+    this.addParam(parts, 'r', form.r);
+    this.addParam(parts, 't', form.t);
+    this.addParam(parts, 'dest', form.dest);
+    return parts.join('&');
+  }
+
   private async post(endpoint: string, form: ApiParams): Promise<string> {
     return withRetry<string>(async (): Promise<string> => {
       await this.ensureAuth();
-      const url: string = `${this.serverUrl}${endpoint}?output=json`;
+      let url: string = `${this.serverUrl}${endpoint}?output=json`;
+      if (this.oauth) {
+        const query: string = this.mutationQuery(form);
+        if (query.length > 0) {
+          url += `&${query}`;
+        }
+      }
       return this.rawRequest(
-        url, http.RequestMethod.POST, this.formBody(form, true), FORM_CONTENT_TYPE,
-        `GoogleLogin auth=${this.loginToken}`
+        url, http.RequestMethod.POST, this.formBody(form, this.includeActionToken()), FORM_CONTENT_TYPE,
+        this.authorization()
       );
     }, async () => this.clearAuth());
   }
@@ -377,13 +538,21 @@ export class GoogleReaderApi {
     // the surrounding sync flow.
     await this.ensureAuth();
     const bodyParts: string[] = ids.map((id: string) => `i=${encodeURIComponent(id)}`);
-    bodyParts.push(`T=${encodeURIComponent(this.actionToken)}`);
-    const url: string = `${this.serverUrl}reader/api/0/stream/items/contents?output=json`;
+    if (this.includeActionToken()) {
+      bodyParts.push(`T=${encodeURIComponent(this.actionToken)}`);
+    }
+    // Inoreader needs an explicit large `n`: without it a batch could be
+    // capped at the default 20 items and silently drop the rest (RSS Guard
+    // sends n=200000 for the same reason). Other servers ignore the param.
+    const contentsEndpoint: string = this.oauth
+      ? 'reader/api/0/stream/items/contents?output=json&n=200000'
+      : 'reader/api/0/stream/items/contents?output=json';
+    const url: string = `${this.serverUrl}${contentsEndpoint}`;
     // A full batch (fetchBatchSize, default 100) of article bodies can be
     // several MB; allow a longer read window than the 10s default.
     const text: string = await this.rawRequest(
       url, http.RequestMethod.POST, bodyParts.join('&'), FORM_CONTENT_TYPE,
-      `GoogleLogin auth=${this.loginToken}`, 30000
+      this.authorization(), 30000
     );
     let dto: ItemsContentsDto;
     try {
@@ -400,11 +569,14 @@ export class GoogleReaderApi {
     return withRetry<QuickAddDto>(async (): Promise<QuickAddDto> => {
       await this.ensureAuth();
       const endpoint: string = 'reader/api/0/subscription/quickadd';
-      const query: string = `quickadd=${url}&output=json`;
-      const parts: string[] = [`quickadd=${encodeURIComponent(url)}`, `T=${encodeURIComponent(this.actionToken)}`];
+      const query: string = `quickadd=${encodeURIComponent(url)}&output=json`;
+      const parts: string[] = [`quickadd=${encodeURIComponent(url)}`];
+      if (this.includeActionToken()) {
+        parts.push(`T=${encodeURIComponent(this.actionToken)}`);
+      }
       const text: string = await this.rawRequest(
         `${this.serverUrl}${endpoint}?${query}`, http.RequestMethod.POST,
-        parts.join('&'), FORM_CONTENT_TYPE, `GoogleLogin auth=${this.loginToken}`
+        parts.join('&'), FORM_CONTENT_TYPE, this.authorization()
       );
       return JSON.parse(text) as QuickAddDto;
     }, async () => this.clearAuth());
@@ -443,10 +615,12 @@ export class GoogleReaderApi {
 
   private async postForm(endpoint: string, parts: string[]): Promise<string> {
     await this.ensureAuth();
-    parts.push(`T=${encodeURIComponent(this.actionToken)}`);
+    if (this.includeActionToken()) {
+      parts.push(`T=${encodeURIComponent(this.actionToken)}`);
+    }
     return this.rawRequest(
       `${this.serverUrl}${endpoint}?output=json`, http.RequestMethod.POST,
-      parts.join('&'), FORM_CONTENT_TYPE, `GoogleLogin auth=${this.loginToken}`
+      parts.join('&'), FORM_CONTENT_TYPE, this.authorization()
     );
   }
 
@@ -456,6 +630,27 @@ export class GoogleReaderApi {
       parts.push(`ts=${since}`);
     }
     return this.postForm('reader/api/0/mark-all-as-read', parts);
+  }
+
+  /**
+   * Import an OPML document server-side (FreshRSS / Google Reader compatible
+   * servers expose POST reader/api/0/subscription/import with the OPML XML as
+   * the raw request body; the action token travels in the query string).
+   * Inoreader has no such API endpoint, so OAuth mode fails fast with a clear
+   * message instead of sending a request that would 404.
+   */
+  async importOpml(opmlXml: string): Promise<void> {
+    if (this.oauth) {
+      throw new Error('Inoreader does not support OPML import through its API');
+    }
+    await withRetry<void>(async (): Promise<void> => {
+      await this.ensureAuth();
+      const url: string = `${this.serverUrl}reader/api/0/subscription/import?output=json` +
+        `&T=${encodeURIComponent(this.actionToken)}`;
+      await this.rawRequest(
+        url, http.RequestMethod.POST, opmlXml, 'application/xml', this.authorization(), 30000
+      );
+    }, async () => this.clearAuth());
   }
 
   renameTag(oldStreamId: string, newStreamId: string): Promise<string> {

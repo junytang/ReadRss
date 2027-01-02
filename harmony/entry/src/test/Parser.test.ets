@@ -2,6 +2,7 @@ import { describe, it, expect } from '@ohos/hypium';
 import { XmlParser, XmlNode } from '../main/ets/rss/XmlParser';
 import { RssParser, ParsedFeed } from '../main/ets/rss/RssParser';
 import { HtmlDom, HtmlNode } from '../main/ets/rss/HtmlDom';
+import { cleanArticleHtml } from '../main/ets/rss/ArticleExtractor';
 import { WebViewStyle } from '../main/ets/rss/WebViewStyle';
 import { themeText } from '../main/ets/common/ThemePalette';
 
@@ -21,6 +22,52 @@ const RSS2: string = `<?xml version="1.0"?>
     <guid>https://example.com/2</guid>
     <description>摘要二</description>
   </item>
+</channel></rss>`;
+
+const ATOM_RICH: string = `<?xml version="1.0"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>Atom 增强源</title>
+  <icon>https://example.com/icon.png</icon>
+  <link rel="self" href="https://example.com/feed.xml"/>
+  <link rel="alternate" type="text/html" href="https://example.com/"/>
+  <entry>
+    <title>增强条目</title>
+    <id>urn:atom:rich:1</id>
+    <link rel="self" href="https://example.com/entry/1.xml"/>
+    <link rel="alternate" type="text/html" href="https://example.com/entry/1"/>
+    <author><name>Alice</name></author>
+    <published>2026-12-01T08:00:00Z</published>
+    <content type="xhtml"><div xmlns="http://www.w3.org/1999/xhtml"><p>XHTML 正文</p></div></content>
+  </entry>
+</feed>`;
+
+const RDF_FEED: string = `<?xml version="1.0"?>
+<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+         xmlns="http://purl.org/rss/1.0/"
+         xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <channel rdf:about="https://example.com/">
+    <title>RDF 源</title>
+    <link>https://example.com/</link>
+    <description>rdf desc</description>
+  </channel>
+  <image rdf:about="https://example.com/logo.png">
+    <url>https://example.com/logo.png</url>
+  </image>
+  <item rdf:about="https://example.com/rdf/1">
+    <title>RDF 文章</title>
+    <link>https://example.com/rdf/1</link>
+    <description>RDF 摘要</description>
+    <dc:creator>作者甲</dc:creator>
+    <dc:date>2026-12-01T00:00:00Z</dc:date>
+  </item>
+</rdf:RDF>`;
+
+const RSS_WITH_ICON: string = `<?xml version="1.0"?>
+<rss version="2.0"><channel>
+  <title>带图标源</title>
+  <link>https://example.com/</link>
+  <image><url>https://example.com/channel-logo.png</url><title>logo</title><link>https://example.com/</link></image>
+  <item><title>文章</title><link>https://example.com/p/1</link><description>正文</description></item>
 </channel></rss>`;
 
 const ATOM: string = `<?xml version="1.0"?>
@@ -86,6 +133,44 @@ export default function parserTest(): void {
       expect(feed.title).assertEqual('Atom 源');
       expect(feed.articles.length).assertEqual(1);
       expect(feed.articles[0].title).assertEqual('Atom 文章');
+    });
+
+    it('prefers alternate links over self/enclosure in Atom', 0, () => {
+      const feed: ParsedFeed = new RssParser().parse(ATOM_RICH, 'feed-rich', 'fallback');
+      expect(feed.siteUrl).assertEqual('https://example.com/');
+      expect(feed.articles[0].link).assertEqual('https://example.com/entry/1');
+    });
+
+    it('reads nested Atom author names', 0, () => {
+      const feed: ParsedFeed = new RssParser().parse(ATOM_RICH, 'feed-rich', 'fallback');
+      expect(feed.articles[0].author).assertEqual('Alice');
+    });
+
+    it('keeps Atom xhtml content as HTML', 0, () => {
+      const feed: ParsedFeed = new RssParser().parse(ATOM_RICH, 'feed-rich', 'fallback');
+      expect(feed.articles[0].content.indexOf('<p>XHTML 正文</p>') >= 0).assertTrue();
+    });
+
+    it('reads Atom feed icon', 0, () => {
+      const feed: ParsedFeed = new RssParser().parse(ATOM_RICH, 'feed-rich', 'fallback');
+      expect(feed.iconUrl).assertEqual('https://example.com/icon.png');
+    });
+
+    it('parses RSS 1.0 / RDF items, creator and date', 0, () => {
+      const feed: ParsedFeed = new RssParser().parse(RDF_FEED, 'feed-rdf', 'fallback');
+      expect(feed.title).assertEqual('RDF 源');
+      expect(feed.articles.length).assertEqual(1);
+      expect(feed.articles[0].title).assertEqual('RDF 文章');
+      expect(feed.articles[0].link).assertEqual('https://example.com/rdf/1');
+      expect(feed.articles[0].author).assertEqual('作者甲');
+      expect(feed.articles[0].publishedAt > 0).assertTrue();
+      expect(feed.iconUrl).assertEqual('https://example.com/logo.png');
+    });
+
+    it('reads RSS channel image as the feed icon', 0, () => {
+      const feed: ParsedFeed = new RssParser().parse(RSS_WITH_ICON, 'feed-icon', 'fallback');
+      expect(feed.iconUrl).assertEqual('https://example.com/channel-logo.png');
+      expect(feed.articles.length).assertEqual(1);
     });
 
     it('throws on unsupported format', 0, () => {
@@ -160,6 +245,61 @@ export default function parserTest(): void {
       const best: HtmlNode | undefined = HtmlDom.bestContentNode(root);
       expect(best === undefined).assertFalse();
       expect(best!.tag).assertEqual('article');
+    });
+
+    it('ignores link-heavy recommendation lists when picking the article body', 0, () => {
+      // Regression: chinanews.com.cn pages put a video/recommendation sidebar
+      // (con_right > zhengwenvideo > sp_tp) where every item is a link with
+      // an <img> thumbnail and a <p> title. Those paragraph/image bonuses used
+      // to outscore the real body inside left_zw and the extractor returned
+      // the recommendation list instead of the article.
+      let items: string = '';
+      for (let i: number = 0; i < 8; i++) {
+        items += `<li><a href="/v${i}"><img class=whb src="https://x/${i}.jpg">` +
+          `<p><a href="/v${i}">Recommended video title ${i}</a></p></a></li>`;
+      }
+      const html: string =
+        '<html><body><div class="main_content">' +
+        '<div class="con_left"><div class="content"><div class="content_maincontent_more">' +
+        '<h1 class="content_left_title">Article title</h1>' +
+        '<div class="content_left_time">2027-01-02 17:05</div>' +
+        '<div class="content_maincontent_content"><div class="left_zw">' +
+        '<p>First body paragraph with enough text to score as article prose.</p>' +
+        '<p>Second body paragraph with more details and context for readers.</p>' +
+        '</div></div></div></div></div>' +
+        '<div class="con_right"><div class="zhengwenvideo"><div class="sp_tp">' +
+        items + '</div></div></div></div></body></html>';
+      const root: HtmlNode = HtmlDom.parse(html);
+      const found: HtmlNode | undefined = HtmlDom.bestContentNode(root);
+      expect(found === undefined).assertFalse();
+      const article: HtmlNode = HtmlDom.drillToContent(found!);
+      const out: string = HtmlDom.toHtml(article);
+      expect(out.indexOf('left_zw') >= 0).assertTrue();
+      expect(out.indexOf('sp_tp') >= 0).assertFalse();
+      expect(out.indexOf('First body paragraph') >= 0).assertTrue();
+    });
+
+    it('keeps the article body when its wrapper carries category-* taxonomy classes', 0, () => {
+      // Regression: appinn.com wraps the article in
+      // `class="g post ... category-online-tools has_thumb"`; the `tools`
+      // chrome keyword matched that wrapper and stripChrome deleted the whole
+      // article, leaving only an empty <div id="content_box"></div>.
+      const html: string =
+        '<html><body><div id="content_box">' +
+        '<div class="g post category-online-tools has_thumb">' +
+        '<div class="post-single-content entry-content">' +
+        '<p>First paragraph of the real article body with plenty of prose.</p>' +
+        '<p>Second paragraph that should survive body extraction as well.</p>' +
+        '</div></div></div></body></html>';
+      const article: string = cleanArticleHtml(html, 'Article title');
+      expect(article.indexOf('First paragraph') >= 0).assertTrue();
+      expect(article.indexOf('post-single-content') >= 0).assertTrue();
+    });
+
+    it('does not cache a wrapper-only extraction as full content', 0, () => {
+      const html: string =
+        '<html><body><div id="content_box"><div class="tools"></div></div></body></html>';
+      expect(cleanArticleHtml(html, 'Title')).assertEqual('');
     });
   });
 

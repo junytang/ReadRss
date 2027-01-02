@@ -21,18 +21,20 @@ export default function syncFactoryTest(): void {
       expect(syncServiceFor(account(AccountType.FEVER)) instanceof FeverSyncService).assertTrue();
     });
 
-    it('GOOGLE_READER and FRESH_RSS -> GoogleReaderSyncService', 0, () => {
+    it('GOOGLE_READER, FRESH_RSS and INOREADER -> GoogleReaderSyncService', 0, () => {
       expect(syncServiceFor(account(AccountType.GOOGLE_READER)) instanceof GoogleReaderSyncService).assertTrue();
       expect(syncServiceFor(account(AccountType.FRESH_RSS)) instanceof GoogleReaderSyncService).assertTrue();
+      // Inoreader is GReader-protocol compatible; it only swaps ClientLogin
+      // for OAuth 2.0 Bearer authentication inside GoogleReaderApi.
+      expect(syncServiceFor(account(AccountType.INOREADER)) instanceof GoogleReaderSyncService).assertTrue();
     });
 
     it('MINIFLUX -> MinifluxSyncService', 0, () => {
       expect(syncServiceFor(account(AccountType.MINIFLUX)) instanceof MinifluxSyncService).assertTrue();
     });
 
-    it('FEEDLY / INOREADER / LOCAL -> LocalSyncService', 0, () => {
+    it('FEEDLY / LOCAL -> LocalSyncService', 0, () => {
       expect(syncServiceFor(account(AccountType.FEEDLY)) instanceof LocalSyncService).assertTrue();
-      expect(syncServiceFor(account(AccountType.INOREADER)) instanceof LocalSyncService).assertTrue();
       expect(syncServiceFor(account(AccountType.LOCAL)) instanceof LocalSyncService).assertTrue();
     });
 

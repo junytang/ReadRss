@@ -10,16 +10,17 @@ import {
 import { goBack } from '../common/NavigationService';
 import { settingsStore } from '../data/SettingsStore';
 import { bumpTick } from '../common/AppTicks';
+import { t } from '../common/I18n';
 
 interface SystemFontOption {
   key: string;
-  label: string;
+  labelKey: string;
 }
 
 const SYSTEM_FONTS: SystemFontOption[] = [
-  { key: 'sans-serif', label: '系统默认（无衬线）' },
-  { key: 'serif', label: '衬线字体' },
-  { key: 'monospace', label: '等宽字体' },
+  { key: 'sans-serif', labelKey: 'font_system_default_sans' },
+  { key: 'serif', labelKey: 'font_serif' },
+  { key: 'monospace', labelKey: 'font_monospace' },
 ];
 
 /** Font picker shared by the article-list and reader style pages. */
@@ -128,7 +129,7 @@ export struct FontPickerView {
   navTitleContent(): void {
     HeaderTitleRow({
       leadingIcon: $r('app.media.ic_back'),
-      headerTitle: '字体',
+      headerTitle: t('font_title'),
       padTop: 14,
       padBottom: 4,
       showActions: false,
@@ -155,12 +156,12 @@ export struct FontPickerView {
 
         Scroll() {
           Column() {
-            Text('系统字体').fontSize(this.fs(14)).fontFamily(this.appFont()).fontColor(this.secondaryColor())
+            Text(t('font_system_section')).fontSize(this.fs(14)).fontFamily(this.appFont()).fontColor(this.secondaryColor())
               .margin({ left: 4, bottom: 8 })
 
             ForEach(SYSTEM_FONTS, (option: SystemFontOption) => {
               Row() {
-                Text(option.label)
+                Text(t(option.labelKey))
                   .fontFamily(option.key)
                   .fontSize(this.fs(15))
                   .fontColor(this.textColor())
@@ -176,11 +177,11 @@ export struct FontPickerView {
               .onClick(() => this.select(option.key))
             }, (option: SystemFontOption) => option.key)
 
-            Text('自定义字体').fontSize(this.fs(14)).fontFamily(this.appFont()).fontColor(this.secondaryColor())
+            Text(t('font_custom')).fontSize(this.fs(14)).fontFamily(this.appFont()).fontColor(this.secondaryColor())
               .margin({ left: 4, top: 24, bottom: 8 })
             if (this.customInstalled) {
               Row() {
-                Text(this.customName.length > 0 ? this.customName : '自定义字体')
+                Text(this.customName.length > 0 ? this.customName : t('font_custom'))
                   .fontFamily(FontManager.familyFor('custom'))
                   .fontSize(this.fs(15)).fontColor(this.textColor()).layoutWeight(1)
                 if (this.selected() === 'custom') {
@@ -194,7 +195,7 @@ export struct FontPickerView {
               .onClick(() => this.select('custom'))
 
               Row() {
-                Text('移除自定义字体').fontSize(this.fs(15)).fontFamily(this.appFont()).fontColor(this.textColor()).layoutWeight(1)
+                Text(t('font_remove_custom')).fontSize(this.fs(15)).fontFamily(this.appFont()).fontColor(this.textColor()).layoutWeight(1)
               }
               .width('100%')
               .padding({ left: 16, right: 16, top: 14, bottom: 14 })
@@ -203,7 +204,7 @@ export struct FontPickerView {
               .onClick(() => this.removeCustom())
             }
             Row() {
-              Text('从文件添加自定义字体（.ttf / .otf）').fontSize(this.fs(15)).fontFamily(this.appFont()).fontColor(this.primaryColor())
+              Text(t('font_add_custom')).fontSize(this.fs(15)).fontFamily(this.appFont()).fontColor(this.primaryColor())
             }
             .width('100%')
             .padding({ left: 16, right: 16, top: 14, bottom: 14 })

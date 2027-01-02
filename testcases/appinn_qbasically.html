@@ -1,0 +1,871 @@
+
+<!DOCTYPE html>
+<html class="no-js" lang="zh-CN" prefix="og: https://ogp.me/ns#">
+<head>	
+
+<meta charset="UTF-8">
+	<!-- Always force latest IE rendering engine (even in intranet) & Chrome Frame -->
+	<!--[if IE ]>
+	<meta http-equiv="X-UA-Compatible" content="IE=edge,chrome=1">
+	<![endif]-->
+	<link rel="profile" href="http://gmpg.org/xfn/11" />
+	
+                    <link rel="icon" href="https://images3cdn.appinn.com/wp-content/uploads/Appinn-icon-32.jpg" type="image/x-icon" />
+        
+                    <!-- IE10 Tile.-->
+            <meta name="msapplication-TileColor" content="#FFFFFF">
+            <meta name="msapplication-TileImage" content="https://images3cdn.appinn.com/wp-content/uploads/apple-touch-icon-144x144.png">
+        
+                    <!--iOS/android/handheld specific -->
+            <link rel="apple-touch-icon-precomposed" href="https://images3cdn.appinn.com/wp-content/uploads/Appinn-icon-152.jpg" />
+        
+                    <meta name="viewport" content="width=device-width, initial-scale=1">
+            <meta name="apple-mobile-web-app-status-bar-style" content="black">
+        
+                                    <link rel="prefetch" href="https://www.appinn.com">
+                <link rel="prerender" href="https://www.appinn.com">
+                    
+        <meta itemprop="name" content="小众软件" />
+        <meta itemprop="url" content="https://www.appinn.com" />
+
+                                        	<link rel="pingback" href="https://www.appinn.com/xmlrpc.php" />
+	    <script id="appinn-color-mode-bootstrap" data-cfasync="false" data-no-optimize="1">
+    (function () {
+        var key = 'appinn-color-mode', mode = 'auto';
+        try {
+            var saved = localStorage.getItem(key);
+            if (saved === 'dark' || saved === 'light' || saved === 'auto') {
+                mode = saved;
+            } else if (saved === null) {
+                var legacy = localStorage.getItem('darkmysite_last_state');
+                if (legacy === '1' || legacy === '0') {
+                    mode = legacy === '1' ? 'dark' : 'light';
+                    localStorage.setItem(key, mode);
+                }
+            }
+        } catch (error) { /* Storage may be blocked. */ }
+        var media = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+        var dark = mode === 'dark' || (mode === 'auto' && media && media.matches);
+        document.documentElement.classList.toggle('appinn-native-dark', !!dark);
+        window.AppinnColorMode = { mode: mode, media: media };
+    }());
+    </script>
+    <script type="text/javascript">document.documentElement.className = document.documentElement.className.replace( /\bno-js\b/,'js' );</script><link rel="alternate" type="text/markdown" href="https://www.appinn.com/qbasically.md">
+
+<!-- Search Engine Optimization by Rank Math - https://rankmath.com/ -->
+<title>复古 BASIC：在浏览器里重返 1991 年，写几行代码 - 小众软件</title>
+<meta name="description" content="还记得蓝底白字的 QBasic 吗？"/>
+<meta name="robots" content="follow, index, max-snippet:-1, max-video-preview:-1, max-image-preview:large"/>
+<link rel="canonical" href="https://www.appinn.com/qbasically/" />
+<meta property="og:locale" content="zh_CN" />
+<meta property="og:type" content="article" />
+<meta property="og:title" content="复古 BASIC：在浏览器里重返 1991 年，写几行代码 - 小众软件" />
+<meta property="og:description" content="还记得蓝底白字的 QBasic 吗？" />
+<meta property="og:url" content="https://www.appinn.com/qbasically/" />
+<meta property="og:site_name" content="小众软件" />
+<meta property="article:publisher" content="https://www.facebook.com/appinncom/" />
+<meta property="article:section" content="在线应用" />
+<meta property="og:updated_time" content="2027-01-01T19:27:03+08:00" />
+<meta property="fb:app_id" content="482806112479744" />
+<meta property="og:image" content="https://static3cdn.appinn.com/images/2027/01/qbasically-1991.jpg" />
+<meta property="og:image:secure_url" content="https://static3cdn.appinn.com/images/2027/01/qbasically-1991.jpg" />
+<meta property="og:image:width" content="804" />
+<meta property="og:image:height" content="350" />
+<meta property="og:image:alt" content="QBasically 的 1991 年 QBasic 模式运行 HOUSE.BAS 画房子" />
+<meta property="og:image:type" content="image/jpeg" />
+<meta property="article:published_time" content="2027-01-01T19:26:27+08:00" />
+<meta property="article:modified_time" content="2027-01-01T19:27:03+08:00" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="复古 BASIC：在浏览器里重返 1991 年，写几行代码 - 小众软件" />
+<meta name="twitter:description" content="还记得蓝底白字的 QBasic 吗？" />
+<meta name="twitter:site" content="@appinn" />
+<meta name="twitter:creator" content="@appinn" />
+<meta name="twitter:image" content="https://static3cdn.appinn.com/images/2027/01/qbasically-1991.jpg" />
+<meta name="twitter:label1" content="Written by" />
+<meta name="twitter:data1" content="青小蛙" />
+<meta name="twitter:label2" content="Time to read" />
+<meta name="twitter:data2" content="Less than a minute" />
+<script type="application/ld+json" class="rank-math-schema">{"@context":"https://schema.org","@graph":[{"@type":["Organization","Person"],"@id":"https://www.appinn.com/#person","name":"\u5c0f\u4f17\u8f6f\u4ef6","url":"https://www.appinn.com","sameAs":["https://www.facebook.com/appinncom/","https://twitter.com/appinn"],"email":"contact@appinn.com","logo":{"@type":"ImageObject","@id":"https://www.appinn.com/#logo","url":"https://www.appinn.com/wp-content/uploads/2020/11/APPINN1000.png","contentUrl":"https://www.appinn.com/wp-content/uploads/2020/11/APPINN1000.png","caption":"\u5c0f\u4f17\u8f6f\u4ef6","inLanguage":"zh-Hans","width":"1000","height":"1000"},"image":{"@id":"https://www.appinn.com/#logo"}},{"@type":"WebSite","@id":"https://www.appinn.com/#website","url":"https://www.appinn.com","name":"\u5c0f\u4f17\u8f6f\u4ef6","publisher":{"@id":"https://www.appinn.com/#person"},"inLanguage":"zh-Hans"},{"@type":"ImageObject","@id":"https://static3cdn.appinn.com/images/2027/01/qbasically-1991.jpg","url":"https://static3cdn.appinn.com/images/2027/01/qbasically-1991.jpg","width":"804","height":"350","caption":"QBasically \u7684 1991 \u5e74 QBasic \u6a21\u5f0f\u8fd0\u884c HOUSE.BAS \u753b\u623f\u5b50","inLanguage":"zh-Hans"},{"@type":"WebPage","@id":"https://www.appinn.com/qbasically/#webpage","url":"https://www.appinn.com/qbasically/","name":"\u590d\u53e4 BASIC\uff1a\u5728\u6d4f\u89c8\u5668\u91cc\u91cd\u8fd4 1991 \u5e74\uff0c\u5199\u51e0\u884c\u4ee3\u7801 - \u5c0f\u4f17\u8f6f\u4ef6","datePublished":"2027-01-01T19:26:27+08:00","dateModified":"2027-01-01T19:27:03+08:00","isPartOf":{"@id":"https://www.appinn.com/#website"},"primaryImageOfPage":{"@id":"https://static3cdn.appinn.com/images/2027/01/qbasically-1991.jpg"},"inLanguage":"zh-Hans"},{"@type":"Person","@id":"https://www.appinn.com/author/qingwa/","name":"\u9752\u5c0f\u86d9","description":"\u5c0f\u4f17\u8f6f\u4ef6\u7684\u9752\u5c0f\u86d9\uff0c\u4e00\u53ea\u61d2\u9752\u86d9\u3002","url":"https://www.appinn.com/author/qingwa/","image":{"@type":"ImageObject","@id":"https://secure.gravatar.com/avatar/dc403dbc69ad3a250499842de8ad27a552506a8165f8ae9b88a64b5acecc0a17?s=96&amp;d=retro&amp;r=g","url":"https://secure.gravatar.com/avatar/dc403dbc69ad3a250499842de8ad27a552506a8165f8ae9b88a64b5acecc0a17?s=96&amp;d=retro&amp;r=g","caption":"\u9752\u5c0f\u86d9","inLanguage":"zh-Hans"}},{"@type":"BlogPosting","headline":"\u590d\u53e4 BASIC\uff1a\u5728\u6d4f\u89c8\u5668\u91cc\u91cd\u8fd4 1991 \u5e74\uff0c\u5199\u51e0\u884c\u4ee3\u7801 - \u5c0f\u4f17\u8f6f\u4ef6","datePublished":"2027-01-01T19:26:27+08:00","dateModified":"2027-01-01T19:27:03+08:00","articleSection":"\u5728\u7ebf\u5e94\u7528","author":{"@id":"https://www.appinn.com/author/qingwa/","name":"\u9752\u5c0f\u86d9"},"publisher":{"@id":"https://www.appinn.com/#person"},"description":"\u8fd8\u8bb0\u5f97\u84dd\u5e95\u767d\u5b57\u7684 QBasic \u5417\uff1f","name":"\u590d\u53e4 BASIC\uff1a\u5728\u6d4f\u89c8\u5668\u91cc\u91cd\u8fd4 1991 \u5e74\uff0c\u5199\u51e0\u884c\u4ee3\u7801 - \u5c0f\u4f17\u8f6f\u4ef6","@id":"https://www.appinn.com/qbasically/#richSnippet","isPartOf":{"@id":"https://www.appinn.com/qbasically/#webpage"},"image":{"@id":"https://static3cdn.appinn.com/images/2027/01/qbasically-1991.jpg"},"inLanguage":"zh-Hans","mainEntityOfPage":{"@id":"https://www.appinn.com/qbasically/#webpage"}}]}</script>
+<!-- /Rank Math WordPress SEO plugin -->
+
+<link rel='dns-prefetch' href='//images3cdn.appinn.com' />
+<link rel='dns-prefetch' href='//edge.appinn.com' />
+
+<link href='https://images3cdn.appinn.com' rel='preconnect' />
+<link href='https://edge.appinn.com' rel='preconnect' />
+<link rel="alternate" type="application/rss+xml" title="小众软件 &raquo; Feed" href="https://www.appinn.com/feed/" />
+<link rel="alternate" type="application/rss+xml" title="小众软件 &raquo; 评论 Feed" href="https://www.appinn.com/comments/feed/" />
+<link rel="alternate" title="oEmbed (JSON)" type="application/json+oembed" href="https://www.appinn.com/wp-json/oembed/1.0/embed?url=https%3A%2F%2Fwww.appinn.com%2Fqbasically%2F" />
+<link rel="alternate" title="oEmbed (XML)" type="text/xml+oembed" href="https://www.appinn.com/wp-json/oembed/1.0/embed?url=https%3A%2F%2Fwww.appinn.com%2Fqbasically%2F&#038;format=xml" />
+<style id="wp-img-auto-sizes-contain-inline-css">
+img:is([sizes=auto i],[sizes^="auto," i]){contain-intrinsic-size:3000px 1500px}
+/*# sourceURL=wp-img-auto-sizes-contain-inline-css */
+</style>
+<style id="wp-emoji-styles-inline-css">
+
+	img.wp-smiley, img.emoji {
+		display: inline !important;
+		border: none !important;
+		box-shadow: none !important;
+		height: 1em !important;
+		width: 1em !important;
+		margin: 0 0.07em !important;
+		vertical-align: -0.1em !important;
+		background: none !important;
+		padding: 0 !important;
+	}
+/*# sourceURL=wp-emoji-styles-inline-css */
+</style>
+<style id="wp-block-library-inline-css">
+:root{--wp-block-synced-color:#7a00df;--wp-block-synced-color--rgb:122,0,223;--wp-bound-block-color:var(--wp-block-synced-color);--wp-editor-canvas-background:#ddd;--wp-admin-theme-color:#3858e9;--wp-admin-theme-color--rgb:56,88,233;--wp-admin-theme-color-darker-10:#2145e6;--wp-admin-theme-color-darker-10--rgb:33.0384615385,68.7307692308,230.4615384615;--wp-admin-theme-color-darker-20:#183ad6;--wp-admin-theme-color-darker-20--rgb:23.6923076923,58.1538461538,214.3076923077;--wp-admin-border-width-focus:2px}@media (min-resolution:192dpi){:root{--wp-admin-border-width-focus:1.5px}}body.admin-color-fresh{--wp-admin-theme-color:#007cba;--wp-admin-theme-color--rgb:0,124,186;--wp-admin-theme-color-darker-10:#006ba1;--wp-admin-theme-color-darker-10--rgb:0,107,160.5;--wp-admin-theme-color-darker-20:#005a87;--wp-admin-theme-color-darker-20--rgb:0,90,135;--wp-admin-border-width-focus:2px}@media (min-resolution:192dpi){body.admin-color-fresh{--wp-admin-border-width-focus:1.5px}}.wp-element-button{cursor:pointer}:root .has-very-light-gray-background-color{background-color:#eee}:root .has-very-dark-gray-background-color{background-color:#313131}:root .has-very-light-gray-color{color:#eee}:root .has-very-dark-gray-color{color:#313131}:root .has-vivid-green-cyan-to-vivid-cyan-blue-gradient-background{background:linear-gradient(135deg,#00d084,#0693e3)}:root .has-purple-crush-gradient-background{background:linear-gradient(135deg,#34e2e4,#4721fb 50%,#ab1dfe)}:root .has-hazy-dawn-gradient-background{background:linear-gradient(135deg,#faaca8,#dad0ec)}:root .has-subdued-olive-gradient-background{background:linear-gradient(135deg,#fafae1,#67a671)}:root .has-atomic-cream-gradient-background{background:linear-gradient(135deg,#fdd79a,#004a59)}:root .has-nightshade-gradient-background{background:linear-gradient(135deg,#330968,#31cdcf)}:root .has-midnight-gradient-background{background:linear-gradient(135deg,#020381,#2874fc)}:root{--wp--preset--font-size--normal:16px;--wp--preset--font-size--huge:42px}.has-regular-font-size{font-size:1em}.has-larger-font-size{font-size:2.625em}.has-normal-font-size{font-size:var(--wp--preset--font-size--normal)}.has-huge-font-size{font-size:var(--wp--preset--font-size--huge)}:root .has-text-align-center{text-align:center}:root .has-text-align-left{text-align:left}:root .has-text-align-right{text-align:right}:root .has-inline-color,:root .has-link-color a,:root .has-text-color{-webkit-text-fill-color:currentColor}.has-fit-text{white-space:nowrap!important}#end-resizable-editor-section{display:none}.aligncenter{clear:both}.items-justified-left{justify-content:flex-start}.items-justified-center{justify-content:center}.items-justified-right{justify-content:flex-end}.items-justified-space-between{justify-content:space-between}.screen-reader-text{border:0;clip-path:inset(50%);height:1px;margin:-1px;overflow:hidden;overflow-wrap:normal!important;padding:0;position:absolute;width:1px;word-break:normal!important}.screen-reader-text:focus{background-color:#ddd;clip-path:none;color:#444;display:block;font-size:1em;height:auto;left:5px;line-height:normal;padding:15px 23px 14px;text-decoration:none;top:5px;width:auto;z-index:100000}html :where(.has-border-color){border-style:solid}html :where([style^=border-color],[style*=";border-color"],[style*="; border-color"]){border-style:solid}html :where([style^=border-top-color],[style*=";border-top-color"],[style*="; border-top-color"]){border-top-style:solid}html :where([style^=border-right-color],[style*=";border-right-color"],[style*="; border-right-color"]){border-right-style:solid}html :where([style^=border-bottom-color],[style*=";border-bottom-color"],[style*="; border-bottom-color"]){border-bottom-style:solid}html :where([style^=border-left-color],[style*=";border-left-color"],[style*="; border-left-color"]){border-left-style:solid}html :where([style^=border-width],[style*=";border-width"],[style*="; border-width"]){border-style:solid}html :where([style^=border-top-width],[style*=";border-top-width"],[style*="; border-top-width"]){border-top-style:solid}html :where([style^=border-right-width],[style*=";border-right-width"],[style*="; border-right-width"]){border-right-style:solid}html :where([style^=border-bottom-width],[style*=";border-bottom-width"],[style*="; border-bottom-width"]){border-bottom-style:solid}html :where([style^=border-left-width],[style*=";border-left-width"],[style*="; border-left-width"]){border-left-style:solid}html :where(img[class*=wp-image-]){height:auto;max-width:100%}:where(figure){margin:0 0 1em}html :where(.is-position-sticky){--wp-admin--admin-bar--position-offset:var(--wp-admin--admin-bar--height,0px)}@media screen and (max-width:600px){html :where(.is-position-sticky){--wp-admin--admin-bar--position-offset:0px}}@supports (not (-webkit-backdrop-filter:blur(1px))) and (not (-moz-appearance:none)){mtd[columnalign=right]{text-align:-webkit-right}mtd[columnalign=left]{text-align:-webkit-left}menclose[notation~=top]{border-top:.065em solid;padding-top:.1em}menclose[notation~=bottom]{border-bottom:.065em solid;padding-bottom:.1em}}
+
+/*# sourceURL=/wp-includes/css/dist/block-library/common.min.css */
+</style>
+<style id="wp-block-heading-inline-css">
+h1:where(.wp-block-heading).has-background,h2:where(.wp-block-heading).has-background,h3:where(.wp-block-heading).has-background,h4:where(.wp-block-heading).has-background,h5:where(.wp-block-heading).has-background,h6:where(.wp-block-heading).has-background{padding:var(--wp--style--block-background-padding,1.25em 2.375em)}h1.has-text-align-left[style*=writing-mode]:where([style*=vertical-lr]),h1.has-text-align-right[style*=writing-mode]:where([style*=vertical-rl]),h2.has-text-align-left[style*=writing-mode]:where([style*=vertical-lr]),h2.has-text-align-right[style*=writing-mode]:where([style*=vertical-rl]),h3.has-text-align-left[style*=writing-mode]:where([style*=vertical-lr]),h3.has-text-align-right[style*=writing-mode]:where([style*=vertical-rl]),h4.has-text-align-left[style*=writing-mode]:where([style*=vertical-lr]),h4.has-text-align-right[style*=writing-mode]:where([style*=vertical-rl]),h5.has-text-align-left[style*=writing-mode]:where([style*=vertical-lr]),h5.has-text-align-right[style*=writing-mode]:where([style*=vertical-rl]),h6.has-text-align-left[style*=writing-mode]:where([style*=vertical-lr]),h6.has-text-align-right[style*=writing-mode]:where([style*=vertical-rl]){rotate:180deg}
+/*# sourceURL=https://www.appinn.com/wp-includes/blocks/heading/style.min.css */
+</style>
+<style id="wp-block-image-inline-css">
+.wp-block-image>a,.wp-block-image>figure>a{color:inherit;display:inline-block}.wp-block-image img{box-sizing:border-box;height:auto;max-width:100%;vertical-align:bottom}@media not (prefers-reduced-motion){.wp-block-image img.hide{visibility:hidden}.wp-block-image img.show{animation:show-content-image .4s}}.wp-block-image[style*=border-radius] img,.wp-block-image[style*=border-radius]>a{border-radius:inherit}.wp-block-image.has-custom-border img{box-sizing:border-box}.wp-block-image.aligncenter{text-align:center}.wp-block-image.alignfull>a,.wp-block-image.alignwide>a{width:100%}.wp-block-image.alignfull img,.wp-block-image.alignwide img{height:auto;width:100%}.wp-block-image .aligncenter,.wp-block-image .alignleft,.wp-block-image .alignright,.wp-block-image.aligncenter,.wp-block-image.alignleft,.wp-block-image.alignright{display:table}.wp-block-image .aligncenter>figcaption,.wp-block-image .alignleft>figcaption,.wp-block-image .alignright>figcaption,.wp-block-image.aligncenter>figcaption,.wp-block-image.alignleft>figcaption,.wp-block-image.alignright>figcaption{caption-side:bottom;display:table-caption}.wp-block-image .alignleft{float:left;margin:.5em 1em .5em 0}.wp-block-image .alignright{float:right;margin:.5em 0 .5em 1em}.wp-block-image .aligncenter{margin-left:auto;margin-right:auto}.wp-block-image :where(figcaption){margin-bottom:1em;margin-top:.5em}.wp-block-image.is-style-circle-mask img{border-radius:9999px}@supports (mask-image:none) or (-webkit-mask-image:none){.wp-block-image.is-style-circle-mask img{border-radius:0;mask-image:url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='50' r='50'/%3E%3C/svg%3E");mask-mode:alpha;mask-position:center;mask-repeat:no-repeat;mask-size:contain}}:root :where(.wp-block-image.is-style-rounded img,.wp-block-image .is-style-rounded img){border-radius:9999px}.wp-block-image figure{margin:0}.wp-lightbox-container{display:flex;flex-direction:column;position:relative}.wp-lightbox-container img{cursor:zoom-in}.wp-lightbox-container:has(img:hover) button{opacity:1}.wp-lightbox-container button{align-items:center;backdrop-filter:blur(16px) saturate(180%);background-color:rgba(90,90,90,.25);border:none;border-radius:4px;cursor:zoom-in;display:flex;height:20px;justify-content:center;opacity:0;padding:0;position:absolute;right:16px;text-align:center;top:16px;width:20px;z-index:100}@media not (prefers-reduced-motion){.wp-lightbox-container button{transition:opacity .2s ease}}.wp-lightbox-container button:focus-visible{outline:3px auto rgba(90,90,90,.25);outline:3px auto -webkit-focus-ring-color;outline-offset:3px}.wp-lightbox-container button:hover{cursor:pointer;opacity:1}.wp-lightbox-container button:focus{opacity:1}.wp-lightbox-container button:focus,.wp-lightbox-container button:hover,.wp-lightbox-container button:not(:hover):not(:active):not(.has-background){background-color:rgba(90,90,90,.25);border:none}.wp-lightbox-overlay{box-sizing:border-box;cursor:zoom-out;height:100vh;left:0;overflow:hidden;position:fixed;top:0;visibility:hidden;width:100%;z-index:100000}.wp-lightbox-overlay .wp-lightbox-close-button{align-items:center;cursor:pointer;display:flex;font-family:inherit;gap:8px;justify-content:center;line-height:1;min-height:40px;min-width:40px;padding:0 4px;position:absolute;right:calc(env(safe-area-inset-right) + 16px);top:calc(env(safe-area-inset-top) + 16px);z-index:5000000}.wp-lightbox-overlay .wp-lightbox-close-button:focus,.wp-lightbox-overlay .wp-lightbox-close-button:hover,.wp-lightbox-overlay .wp-lightbox-close-button:not(:hover):not(:active):not(.has-background){background:none;border:none}.wp-lightbox-overlay .wp-lightbox-close-button:has(.wp-lightbox-close-text:not([hidden])) .wp-lightbox-close-icon svg{height:1em;width:1em}.wp-lightbox-overlay .wp-lightbox-close-icon svg{display:block}.wp-lightbox-overlay .wp-lightbox-navigation-button-next,.wp-lightbox-overlay .wp-lightbox-navigation-button-prev{align-items:center;bottom:16px;cursor:pointer;display:flex;font-family:inherit;gap:4px;justify-content:center;line-height:1;min-height:40px;min-width:40px;padding:0 8px;position:absolute;z-index:2000002}.wp-lightbox-overlay .wp-lightbox-navigation-button-next[hidden],.wp-lightbox-overlay .wp-lightbox-navigation-button-prev[hidden]{display:none}@media (min-width:960px){.wp-lightbox-overlay .wp-lightbox-navigation-button-next,.wp-lightbox-overlay .wp-lightbox-navigation-button-prev{bottom:50%;transform:translateY(-50%)}}.wp-lightbox-overlay .wp-lightbox-navigation-button-next:focus,.wp-lightbox-overlay .wp-lightbox-navigation-button-next:hover,.wp-lightbox-overlay .wp-lightbox-navigation-button-next:not(:hover):not(:active):not(.has-background),.wp-lightbox-overlay .wp-lightbox-navigation-button-prev:focus,.wp-lightbox-overlay .wp-lightbox-navigation-button-prev:hover,.wp-lightbox-overlay .wp-lightbox-navigation-button-prev:not(:hover):not(:active):not(.has-background){background:none;border:none;padding:0 8px}.wp-lightbox-overlay .wp-lightbox-navigation-button-next:has(.wp-lightbox-navigation-text:not([hidden])) .wp-lightbox-navigation-icon svg,.wp-lightbox-overlay .wp-lightbox-navigation-button-prev:has(.wp-lightbox-navigation-text:not([hidden])) .wp-lightbox-navigation-icon svg{display:block;height:1.5em;width:1.5em}.wp-lightbox-overlay .wp-lightbox-navigation-button-prev{left:calc(env(safe-area-inset-left) + 16px)}.wp-lightbox-overlay .wp-lightbox-navigation-button-next{right:calc(env(safe-area-inset-right) + 16px)}.wp-lightbox-overlay .wp-lightbox-navigation-icon svg{vertical-align:middle}.wp-lightbox-overlay .lightbox-image-container{cursor:default;height:var(--wp--lightbox-container-height);left:50%;overflow:hidden;position:absolute;top:50%;transform:translate(calc(-50% + var(--wp--lightbox-drag-offset, 0px)),-50%);transform-origin:top left;width:var(--wp--lightbox-container-width);z-index:2000001}.wp-lightbox-overlay .wp-block-image{align-items:center;box-sizing:border-box;display:flex;height:100%;justify-content:center;margin:0;position:relative;transform-origin:0 0;width:100%;z-index:3000000}.wp-lightbox-overlay .wp-block-image img{height:var(--wp--lightbox-image-height);min-height:var(--wp--lightbox-image-height);min-width:var(--wp--lightbox-image-width);width:var(--wp--lightbox-image-width)}.wp-lightbox-overlay .wp-block-image figcaption{display:none}.wp-lightbox-overlay .lightbox-thumbnail-container{--wp--lightbox-image-width:var(--wp--lightbox-thumbnail-width);--wp--lightbox-image-height:var(--wp--lightbox-thumbnail-height)}.wp-lightbox-overlay button{background:none;border:none}.wp-lightbox-overlay .scrim{background-color:#fff;height:100%;opacity:.9;position:absolute;width:100%;z-index:2000000}.wp-lightbox-overlay.active{visibility:visible}@media not (prefers-reduced-motion){.wp-lightbox-overlay.active{animation:turn-on-visibility .25s both}.wp-lightbox-overlay.active img{animation:turn-on-visibility .35s both}.wp-lightbox-overlay.show-closing-animation:not(.active){animation:turn-off-visibility .35s both}.wp-lightbox-overlay.show-closing-animation:not(.active) img{animation:turn-off-visibility .25s both}.wp-lightbox-overlay.zoom.active{animation:none;opacity:1;visibility:visible}.wp-lightbox-overlay.zoom.active .lightbox-image-container{animation:lightbox-zoom-in .4s}.wp-lightbox-overlay.zoom.active .lightbox-image-container img{animation:none}.wp-lightbox-overlay.zoom.active .scrim{animation:turn-on-visibility .4s forwards}.wp-lightbox-overlay.zoom.show-closing-animation:not(.active){animation:none}.wp-lightbox-overlay.zoom.show-closing-animation:not(.active) .lightbox-image-container{animation:lightbox-zoom-out .4s}.wp-lightbox-overlay.zoom.show-closing-animation:not(.active) .lightbox-image-container img{animation:none}.wp-lightbox-overlay.zoom.show-closing-animation:not(.active) .scrim{animation:turn-off-visibility .4s forwards}}@keyframes show-content-image{0%{visibility:hidden}99%{visibility:hidden}to{visibility:visible}}@keyframes turn-on-visibility{0%{opacity:0}to{opacity:1}}@keyframes turn-off-visibility{0%{opacity:1;visibility:visible}99%{opacity:0;visibility:visible}to{opacity:0;visibility:hidden}}@keyframes lightbox-zoom-in{0%{clip-path:var(--wp--lightbox-initial-clip);transform:translate(calc((-100vw + var(--wp--lightbox-scrollbar-width))/2 + var(--wp--lightbox-initial-left-position)),calc(-50vh + var(--wp--lightbox-initial-top-position))) scale(var(--wp--lightbox-scale))}to{clip-path:inset(0);transform:translate(-50%,-50%) scale(1)}}@keyframes lightbox-zoom-out{0%{clip-path:inset(0);transform:translate(-50%,-50%) scale(1);visibility:visible}99%{visibility:visible}to{clip-path:var(--wp--lightbox-initial-clip);transform:translate(calc((-100vw + var(--wp--lightbox-scrollbar-width))/2 + var(--wp--lightbox-initial-left-position)),calc(-50vh + var(--wp--lightbox-initial-top-position))) scale(var(--wp--lightbox-scale));visibility:hidden}}
+/*# sourceURL=https://www.appinn.com/wp-includes/blocks/image/style.min.css */
+</style>
+<style id="wp-block-list-inline-css">
+ol,ul{box-sizing:border-box}:root :where(.wp-block-list.has-background){padding:var(--wp--style--block-background-padding,1.25em 2.375em)}
+/*# sourceURL=https://www.appinn.com/wp-includes/blocks/list/style.min.css */
+</style>
+<style id="wp-block-paragraph-inline-css">
+.is-small-text{font-size:.875em}.is-regular-text{font-size:1em}.is-large-text{font-size:2.25em}.is-larger-text{font-size:3em}.has-drop-cap:not(:focus):first-letter{float:left;font-size:8.4em;font-style:normal;font-weight:100;line-height:.68;margin:.05em .1em 0 0;text-transform:uppercase}body.rtl .has-drop-cap:not(:focus):first-letter{float:none;margin-left:.1em}p.has-drop-cap.has-background{overflow:hidden}:root :where(p.has-background){padding:var(--wp--style--block-background-padding,1.25em 2.375em)}:where(p.has-text-color:not(.has-link-color)) a{color:inherit}p.has-text-align-left[style*="writing-mode:vertical-lr"],p.has-text-align-right[style*="writing-mode:vertical-rl"]{rotate:180deg}
+/*# sourceURL=https://www.appinn.com/wp-includes/blocks/paragraph/style.min.css */
+</style>
+
+<style id="classic-theme-styles-inline-css">
+/*! This file is auto-generated */
+.wp-block-button__link{color:#fff;background-color:#32373c;border-radius:9999px;box-shadow:none;text-decoration:none;padding:calc(.667em + 2px) calc(1.333em + 2px);font-size:1.125em}.wp-block-file__button{background:#32373c;color:#fff;text-decoration:none}
+/*# sourceURL=/wp-includes/css/classic-themes.min.css */
+</style>
+
+<style id="global-styles-inline-css">
+:root{--wp--preset--aspect-ratio--square: 1;--wp--preset--aspect-ratio--4-3: 4/3;--wp--preset--aspect-ratio--3-4: 3/4;--wp--preset--aspect-ratio--3-2: 3/2;--wp--preset--aspect-ratio--2-3: 2/3;--wp--preset--aspect-ratio--16-9: 16/9;--wp--preset--aspect-ratio--9-16: 9/16;--wp--preset--color--black: #000000;--wp--preset--color--cyan-bluish-gray: #abb8c3;--wp--preset--color--white: #ffffff;--wp--preset--color--pale-pink: #f78da7;--wp--preset--color--vivid-red: #cf2e2e;--wp--preset--color--luminous-vivid-orange: #ff6900;--wp--preset--color--luminous-vivid-amber: #fcb900;--wp--preset--color--light-green-cyan: #7bdcb5;--wp--preset--color--vivid-green-cyan: #00d084;--wp--preset--color--pale-cyan-blue: #8ed1fc;--wp--preset--color--vivid-cyan-blue: #0693e3;--wp--preset--color--vivid-purple: #9b51e0;--wp--preset--gradient--vivid-cyan-blue-to-vivid-purple: linear-gradient(135deg,rgb(6,147,227) 0%,rgb(155,81,224) 100%);--wp--preset--gradient--light-green-cyan-to-vivid-green-cyan: linear-gradient(135deg,rgb(122,220,180) 0%,rgb(0,208,130) 100%);--wp--preset--gradient--luminous-vivid-amber-to-luminous-vivid-orange: linear-gradient(135deg,rgb(252,185,0) 0%,rgb(255,105,0) 100%);--wp--preset--gradient--luminous-vivid-orange-to-vivid-red: linear-gradient(135deg,rgb(255,105,0) 0%,rgb(207,46,46) 100%);--wp--preset--gradient--very-light-gray-to-cyan-bluish-gray: linear-gradient(135deg,rgb(238,238,238) 0%,rgb(169,184,195) 100%);--wp--preset--gradient--cool-to-warm-spectrum: linear-gradient(135deg,rgb(74,234,220) 0%,rgb(151,120,209) 20%,rgb(207,42,186) 40%,rgb(238,44,130) 60%,rgb(251,105,98) 80%,rgb(254,248,76) 100%);--wp--preset--gradient--blush-light-purple: linear-gradient(135deg,rgb(255,206,236) 0%,rgb(152,150,240) 100%);--wp--preset--gradient--blush-bordeaux: linear-gradient(135deg,rgb(254,205,165) 0%,rgb(254,45,45) 50%,rgb(107,0,62) 100%);--wp--preset--gradient--luminous-dusk: linear-gradient(135deg,rgb(255,203,112) 0%,rgb(199,81,192) 50%,rgb(65,88,208) 100%);--wp--preset--gradient--pale-ocean: linear-gradient(135deg,rgb(255,245,203) 0%,rgb(182,227,212) 50%,rgb(51,167,181) 100%);--wp--preset--gradient--electric-grass: linear-gradient(135deg,rgb(202,248,128) 0%,rgb(113,206,126) 100%);--wp--preset--gradient--midnight: linear-gradient(135deg,rgb(2,3,129) 0%,rgb(40,116,252) 100%);--wp--preset--font-size--small: 13px;--wp--preset--font-size--medium: 20px;--wp--preset--font-size--large: 36px;--wp--preset--font-size--x-large: 42px;--wp--preset--text-shadow--light: 0.05em 0.05em 0.1em rgba(0, 0, 0, 0.3);--wp--preset--text-shadow--strong: 0.1em 0.1em 0.25em rgba(0, 0, 0, 0.5);--wp--preset--spacing--20: 0.44rem;--wp--preset--spacing--30: 0.67rem;--wp--preset--spacing--40: 1rem;--wp--preset--spacing--50: 1.5rem;--wp--preset--spacing--60: 2.25rem;--wp--preset--spacing--70: 3.38rem;--wp--preset--spacing--80: 5.06rem;--wp--preset--shadow--natural: 6px 6px 9px rgba(0, 0, 0, 0.2);--wp--preset--shadow--deep: 12px 12px 50px rgba(0, 0, 0, 0.4);--wp--preset--shadow--sharp: 6px 6px 0px rgba(0, 0, 0, 0.2);--wp--preset--shadow--outlined: 6px 6px 0px -3px rgb(255, 255, 255), 6px 6px rgb(0, 0, 0);--wp--preset--shadow--crisp: 6px 6px 0px rgb(0, 0, 0);}.wp-block-button{--wp--preset--dimension--25: 25%;--wp--preset--dimension--50: 50%;--wp--preset--dimension--75: 75%;--wp--preset--dimension--100: 100%;}:where(body) { margin: 0; }:where(.is-layout-flex){gap: 0.5em;}:where(.is-layout-grid){gap: 0.5em;}body .is-layout-flex{display: flex;}.is-layout-flex{flex-wrap: wrap;align-items: center;}.is-layout-flex > :is(*, div){margin: 0;}body .is-layout-grid{display: grid;}.is-layout-grid > :is(*, div){margin: 0;}body{padding-top: 0px;padding-right: 0px;padding-bottom: 0px;padding-left: 0px;}:root :where(.wp-element-button, .wp-block-button__link){background-color: #32373c;border-width: 0;color: #fff;font-family: inherit;font-size: inherit;font-style: inherit;font-weight: inherit;letter-spacing: inherit;line-height: inherit;padding-top: calc(0.667em + 2px);padding-right: calc(1.333em + 2px);padding-bottom: calc(0.667em + 2px);padding-left: calc(1.333em + 2px);text-decoration: none;text-transform: inherit;}.has-black-color{color: var(--wp--preset--color--black) !important;}.has-cyan-bluish-gray-color{color: var(--wp--preset--color--cyan-bluish-gray) !important;}.has-white-color{color: var(--wp--preset--color--white) !important;}.has-pale-pink-color{color: var(--wp--preset--color--pale-pink) !important;}.has-vivid-red-color{color: var(--wp--preset--color--vivid-red) !important;}.has-luminous-vivid-orange-color{color: var(--wp--preset--color--luminous-vivid-orange) !important;}.has-luminous-vivid-amber-color{color: var(--wp--preset--color--luminous-vivid-amber) !important;}.has-light-green-cyan-color{color: var(--wp--preset--color--light-green-cyan) !important;}.has-vivid-green-cyan-color{color: var(--wp--preset--color--vivid-green-cyan) !important;}.has-pale-cyan-blue-color{color: var(--wp--preset--color--pale-cyan-blue) !important;}.has-vivid-cyan-blue-color{color: var(--wp--preset--color--vivid-cyan-blue) !important;}.has-vivid-purple-color{color: var(--wp--preset--color--vivid-purple) !important;}.has-black-background-color{background-color: var(--wp--preset--color--black) !important;}.has-cyan-bluish-gray-background-color{background-color: var(--wp--preset--color--cyan-bluish-gray) !important;}.has-white-background-color{background-color: var(--wp--preset--color--white) !important;}.has-pale-pink-background-color{background-color: var(--wp--preset--color--pale-pink) !important;}.has-vivid-red-background-color{background-color: var(--wp--preset--color--vivid-red) !important;}.has-luminous-vivid-orange-background-color{background-color: var(--wp--preset--color--luminous-vivid-orange) !important;}.has-luminous-vivid-amber-background-color{background-color: var(--wp--preset--color--luminous-vivid-amber) !important;}.has-light-green-cyan-background-color{background-color: var(--wp--preset--color--light-green-cyan) !important;}.has-vivid-green-cyan-background-color{background-color: var(--wp--preset--color--vivid-green-cyan) !important;}.has-pale-cyan-blue-background-color{background-color: var(--wp--preset--color--pale-cyan-blue) !important;}.has-vivid-cyan-blue-background-color{background-color: var(--wp--preset--color--vivid-cyan-blue) !important;}.has-vivid-purple-background-color{background-color: var(--wp--preset--color--vivid-purple) !important;}.has-black-border-color{border-color: var(--wp--preset--color--black) !important;}.has-cyan-bluish-gray-border-color{border-color: var(--wp--preset--color--cyan-bluish-gray) !important;}.has-white-border-color{border-color: var(--wp--preset--color--white) !important;}.has-pale-pink-border-color{border-color: var(--wp--preset--color--pale-pink) !important;}.has-vivid-red-border-color{border-color: var(--wp--preset--color--vivid-red) !important;}.has-luminous-vivid-orange-border-color{border-color: var(--wp--preset--color--luminous-vivid-orange) !important;}.has-luminous-vivid-amber-border-color{border-color: var(--wp--preset--color--luminous-vivid-amber) !important;}.has-light-green-cyan-border-color{border-color: var(--wp--preset--color--light-green-cyan) !important;}.has-vivid-green-cyan-border-color{border-color: var(--wp--preset--color--vivid-green-cyan) !important;}.has-pale-cyan-blue-border-color{border-color: var(--wp--preset--color--pale-cyan-blue) !important;}.has-vivid-cyan-blue-border-color{border-color: var(--wp--preset--color--vivid-cyan-blue) !important;}.has-vivid-purple-border-color{border-color: var(--wp--preset--color--vivid-purple) !important;}.has-vivid-cyan-blue-to-vivid-purple-gradient-background{background: var(--wp--preset--gradient--vivid-cyan-blue-to-vivid-purple) !important;}.has-light-green-cyan-to-vivid-green-cyan-gradient-background{background: var(--wp--preset--gradient--light-green-cyan-to-vivid-green-cyan) !important;}.has-luminous-vivid-amber-to-luminous-vivid-orange-gradient-background{background: var(--wp--preset--gradient--luminous-vivid-amber-to-luminous-vivid-orange) !important;}.has-luminous-vivid-orange-to-vivid-red-gradient-background{background: var(--wp--preset--gradient--luminous-vivid-orange-to-vivid-red) !important;}.has-very-light-gray-to-cyan-bluish-gray-gradient-background{background: var(--wp--preset--gradient--very-light-gray-to-cyan-bluish-gray) !important;}.has-cool-to-warm-spectrum-gradient-background{background: var(--wp--preset--gradient--cool-to-warm-spectrum) !important;}.has-blush-light-purple-gradient-background{background: var(--wp--preset--gradient--blush-light-purple) !important;}.has-blush-bordeaux-gradient-background{background: var(--wp--preset--gradient--blush-bordeaux) !important;}.has-luminous-dusk-gradient-background{background: var(--wp--preset--gradient--luminous-dusk) !important;}.has-pale-ocean-gradient-background{background: var(--wp--preset--gradient--pale-ocean) !important;}.has-electric-grass-gradient-background{background: var(--wp--preset--gradient--electric-grass) !important;}.has-midnight-gradient-background{background: var(--wp--preset--gradient--midnight) !important;}.has-small-font-size{font-size: var(--wp--preset--font-size--small) !important;}.has-medium-font-size{font-size: var(--wp--preset--font-size--medium) !important;}.has-large-font-size{font-size: var(--wp--preset--font-size--large) !important;}.has-x-large-font-size{font-size: var(--wp--preset--font-size--x-large) !important;}.has-light-text-shadow{text-shadow: var(--wp--preset--text-shadow--light) !important;}.has-strong-text-shadow{text-shadow: var(--wp--preset--text-shadow--strong) !important;}
+/*# sourceURL=global-styles-inline-css */
+</style>
+
+<link data-minify="1" rel='stylesheet' id='appinn-likes-css' href='https://edge.appinn.com/wp-content/cache/min/1/wp-content/plugins/appinn-likes/assets/likes.css?ver=1798171478' media='all' />
+<link data-minify="1" rel='stylesheet' id='best-stylesheet-css' href='https://edge.appinn.com/wp-content/cache/min/1/wp-content/themes/Best_optimized/style.css?ver=1798169051' media='all' />
+<style id="best-stylesheet-inline-css">
+
+        body {background-color:#ffffff;background-image:none;}
+        .main-header {background-color:#ffffff;background-image:none;}
+        footer-carousel-wrap {background-color:#900900; }
+        footer {background-color:#eeeeee;background-image:url(https://images3cdn.appinn.com/wp-content/themes/Best_optimized/images/hbg17.png);}
+        footer > .copyrights {background-color:#FFFFFF;}
+        .pace .pace-progress, .mobile-menu-wrapper, .owl-carousel .owl-nav > div, #top-navigation li:hover a, #header nav#top-navigation ul ul li, a#pull, .secondary-navigation, #move-to-top,.mts-subscribe input[type='submit'],input[type='submit'],#commentform input#submit,.contactform #submit,.pagination a,.fs-pagination a,.header-search .ajax-search-results-container,#load-posts a,#fs2_load_more_button,#wp-calendar td a,#wp-calendar caption,#wp-calendar #prev a:before,#wp-calendar #next a:before, .tagcloud a, #tags-tab-content a, #wp-calendar thead th.today, .slide-title, .slidertitle, #header nav#navigation ul ul li, .thecategory a, #wp-calendar td a:hover, #wp-calendar #today, .widget .wpt-pagination a, .widget .wpt_widget_content #tags-tab-content ul li a, .widget .wp_review_tab_widget_content .wp-review-tab-pagination a, .ajax-search-meta .results-link, .post-day .review-total-only, #searchsubmit {background: #007a9c; color: #fff; }
+        .header-search #s,nav a.toggle-mobile-menu, .tab_widget ul.wps_tabs li, .wpt_widget_content .tab_title.selected a, .widget_wp_review_tab .tab_title.selected a {background: #007a9c !important;}
+        #wp-calendar thead th.today { border-color: #007a9c; }
+        a, a:hover,.title a:hover,.post-data .post-title a:hover,.post-title a:hover,.post-info a:hover,.single_post a.single_post a:not(.wp-block-button__link):not(.wp-block-file__button),.textwidget a,.reply a,.comm,.fn a,.comment-reply-link, .entry-content .singleleft a:hover, #footer-post-carousel .owl-nav div {color:#007a9c;}
+        .post-box .review-total-only .review-result-wrapper .review-result i {color:#007a9c!important;}
+        footer > .footer-carousel-wrap { background: #900900; }
+        
+        .shareit { top: 373px; left: auto; z-index: 0; margin: 0 0 0 -110px; width: 100px; position: fixed; padding: 0; border:none; border-right: 0;}
+        .share-item {margin: 2px;}
+        
+        
+        
+        
+        
+            
+/*# sourceURL=best-stylesheet-inline-css */
+</style>
+<link data-minify="1" rel='preload' as='style' href='https://edge.appinn.com/wp-content/cache/min/1/wp-content/themes/Best_optimized/css/custom-styles.css?ver=1798169051' onload="this.rel='stylesheet'"><noscript><link data-minify="1" rel='stylesheet' href='https://edge.appinn.com/wp-content/cache/min/1/wp-content/themes/Best_optimized/css/custom-styles.css?ver=1798169051'></noscript><link rel='preload' as='style' href='https://edge.appinn.com/wp-content/themes/Best_optimized/css/splide.min.css' onload="this.rel='stylesheet'"><noscript><link rel='stylesheet' href='https://edge.appinn.com/wp-content/themes/Best_optimized/css/splide.min.css'></noscript><link data-minify="1" rel='preload' as='style' href='https://edge.appinn.com/wp-content/cache/min/1/wp-content/themes/Best_optimized/css/splide-performance.css?ver=1798169051' onload="this.rel='stylesheet'"><noscript><link data-minify="1" rel='stylesheet' href='https://edge.appinn.com/wp-content/cache/min/1/wp-content/themes/Best_optimized/css/splide-performance.css?ver=1798169051'></noscript><link data-minify="1" rel='stylesheet' id='mts-slider-natural-mobile-css' href='https://edge.appinn.com/wp-content/cache/min/1/wp-content/themes/Best_optimized/css/slider-natural-mobile-20261022.css?ver=1798169051' media='all' />
+<link data-minify="1" rel='preload' as='style' href='https://edge.appinn.com/wp-content/cache/min/1/wp-content/themes/Best_optimized/css/responsive.css?ver=1798169051' onload="this.rel='stylesheet'"><noscript><link data-minify="1" rel='stylesheet' href='https://edge.appinn.com/wp-content/cache/min/1/wp-content/themes/Best_optimized/css/responsive.css?ver=1798169051'></noscript><link data-minify="1" rel='stylesheet' id='appinn-color-mode-css' href='https://edge.appinn.com/wp-content/cache/min/1/wp-content/themes/Best_optimized/css/color-mode.css?ver=1798169051' media='all' />
+<style id="rocket-lazyload-inline-css">
+.rll-youtube-player{position:relative;padding-bottom:56.23%;height:0;overflow:hidden;max-width:100%;}.rll-youtube-player:focus-within{outline: 2px solid currentColor;outline-offset: 5px;}.rll-youtube-player iframe{position:absolute;top:0;left:0;width:100%;height:100%;z-index:100;background:0 0}.rll-youtube-player img{bottom:0;display:block;left:0;margin:auto;max-width:100%;width:100%;position:absolute;right:0;top:0;border:none;height:auto;-webkit-transition:.4s all;-moz-transition:.4s all;transition:.4s all}.rll-youtube-player img:hover{-webkit-filter:brightness(75%)}.rll-youtube-player .play{height:100%;width:100%;left:0;top:0;position:absolute;background:url(https://images3cdn.appinn.com/wp-content/plugins/wp-rocket/assets/img/youtube.png) no-repeat center;background-color: transparent !important;cursor:pointer;border:none;}
+/*# sourceURL=rocket-lazyload-inline-css */
+</style>
+<script id="external-link-icon-js-after">
+		function externalLinkIcon() {
+			var icon = '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" aria-hidden="true" role="img" width="0.7em" height="0.7em" preserveAspectRatio="xMidYMid meet" viewBox="0 0 20 20">' +
+				'<path d="M9 3h8v8l-2-1V6.92l-5.6 5.59l-1.41-1.41L14.08 5H10zm3 12v-3l2-2v7H3V6h8L9 8H5v7h7z" fill="currentColor"/>' +
+				'</svg>';
+			// Check if content is available
+			if (!document.querySelector('.entry-content')) return;
+			var links = document.querySelector('.entry-content').querySelectorAll('a');
+			[...links].forEach(function (link) {
+				if (link.host !== window.location.host) {
+					link.innerHTML += '' + icon;
+				}
+			});
+		}
+		window.addEventListener('load', externalLinkIcon, false);
+	
+//# sourceURL=external-link-icon-js-after
+</script>
+<link rel="https://api.w.org/" href="https://www.appinn.com/wp-json/" /><link rel="alternate" title="JSON" type="application/json" href="https://www.appinn.com/wp-json/wp/v2/posts/62082" /><link rel="EditURI" type="application/rsd+xml" title="RSD" href="https://www.appinn.com/xmlrpc.php?rsd" />
+<meta name="generator" content="WordPress 7.2" />
+
+<meta name="theme-color" content="#007a9c" />
+<meta name="fediverse:creator" content="@appinn@m.cmx.im">
+<script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-0572409470985588"
+     crossorigin="anonymous"></script><script id="appinn-mobile-drawer-js" data-nowprocket>(function(){
+'use strict';
+function ready(){
+var m=document.querySelector('#navigation.mobile-menu-wrapper'), t=document.querySelector('.header-menu-toggle');
+if(!m||!t||!document.body||document.body.classList.contains('appinn-mobile-drawer-ready'))return;
+var body=document.body, mq=window.matchMedia('(max-width:865px)');
+var style=document.createElement('style');
+style.id='appinn-mobile-drawer-css';
+style.textContent=".appinn-mobile-drawer-bar,.appinn-mobile-drawer-close,.appinn-mobile-drawer-backdrop{display:none}\n@media (max-width:865px){\nbody.appinn-mobile-drawer-ready.mobile-menu-active .main-container-wrap{left:0!important;transition:none!important}\nbody.appinn-mobile-drawer-ready #navigation.mobile-menu-wrapper{width:min(300px,calc(100vw - 44px))}\nbody.appinn-mobile-drawer-ready.mobile-menu-active #navigation.mobile-menu-wrapper{left:0;z-index:1111}\nbody.appinn-mobile-drawer-ready.mobile-menu-active .appinn-mobile-drawer-backdrop{display:block;position:fixed;inset:0;z-index:1110;background:rgba(0,0,0,.28);touch-action:manipulation}\nbody.appinn-mobile-drawer-ready.mobile-menu-active .appinn-mobile-drawer-bar{position:sticky;top:0;z-index:5;display:flex;padding-top:var(--appinn-mobile-close-offset,0px);background:inherit}\nbody.appinn-mobile-drawer-ready.mobile-menu-active .appinn-mobile-drawer-close{display:grid;place-items:center;width:44px;height:44px;padding:0;margin:0;box-sizing:border-box;background:inherit;color:inherit;border:0;cursor:pointer;touch-action:manipulation}\n.appinn-mobile-drawer-close svg{display:block;width:22px;height:22px;pointer-events:none}\n.appinn-mobile-drawer-close:focus-visible{outline:2px solid currentColor;outline-offset:-4px}\n}\n@media (prefers-reduced-motion:reduce){body.appinn-mobile-drawer-ready #navigation.mobile-menu-wrapper{transition:none}}";
+document.head.appendChild(style);
+var b=document.createElement('button'), shade=document.createElement('div'), bar=document.createElement('div');
+bar.className='appinn-mobile-drawer-bar';
+b.type='button';b.className='appinn-mobile-drawer-close';b.setAttribute('aria-label','关闭菜单');
+b.innerHTML='<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 5l14 14M19 5L5 19"/></svg>';
+shade.className='appinn-mobile-drawer-backdrop';shade.setAttribute('aria-hidden','true');
+m.parentNode.insertBefore(shade,m);bar.appendChild(b);m.insertBefore(bar,m.firstChild);
+var content=m.querySelector('ul.menu');
+if(content){content.id=content.id||'appinn-mobile-drawer-control';t.setAttribute('aria-controls',content.id);}
+function open(){return mq.matches&&body.classList.contains('mobile-menu-active');}
+function alignClose(){
+ var top=t.getBoundingClientRect().top;
+ bar.style.setProperty('--appinn-mobile-close-offset',Math.max(0,Math.round(top))+'px');
+}
+function close(ev){
+ if(ev){ev.preventDefault();ev.stopPropagation();}
+ if(body.classList.contains('mobile-menu-active'))body.classList.remove('mobile-menu-active');
+ if(mq.matches&&t.getClientRects().length){try{t.focus({preventScroll:true});}catch(e){t.focus();}}
+}
+var previous=false;
+function sync(){
+ var v=open();
+ t.setAttribute('aria-expanded',v?'true':'false');
+ if(v&&!previous){alignClose();try{b.focus({preventScroll:true});}catch(e){b.focus();}}
+ if(!v&&previous&&m.contains(document.activeElement)&&t.getClientRects().length){t.focus({preventScroll:true});}
+ previous=v;
+}
+// Own only the mobile menu trigger, so either theme's legacy handler cannot toggle it twice.
+window.addEventListener('click',function(ev){
+ var target=ev.target&&ev.target.closest?ev.target.closest('.toggle-mobile-menu'):null;
+ if(!mq.matches||!target)return;
+ ev.preventDefault();ev.stopImmediatePropagation();
+ if(open())close();else {alignClose();body.classList.add('mobile-menu-active');}
+},true);
+window.addEventListener('keydown',function(ev){
+ if(ev.key==='Escape'&&open()){ev.stopImmediatePropagation();close(ev);}
+},true);
+b.addEventListener('click',close);
+shade.addEventListener('click',close);
+new MutationObserver(sync).observe(body,{attributes:true,attributeFilter:['class']});
+if(mq.addEventListener){mq.addEventListener('change',function(){if(!mq.matches)body.classList.remove('mobile-menu-active');sync();});}
+body.classList.add('appinn-mobile-drawer-ready');sync();
+}
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',ready,{once:true});else ready();
+})();
+</script>
+<link rel="icon" href="https://static3cdn.appinn.com/images/./cropped-Appinn-icon-152-32x32.jpg" sizes="32x32" />
+<link rel="icon" href="https://static3cdn.appinn.com/images/./cropped-Appinn-icon-152-192x192.jpg" sizes="192x192" />
+<link rel="apple-touch-icon" href="https://static3cdn.appinn.com/images/./cropped-Appinn-icon-152-180x180.jpg" />
+<meta name="msapplication-TileImage" content="https://static3cdn.appinn.com/images/./cropped-Appinn-icon-152-270x270.jpg" />
+<style id="appinn-header-search-css" data-no-optimize="1">/* Critical header search layout, kept outside generated used CSS. */
+#header #searchform fieldset {
+    position: relative;
+    min-width: 0;
+}
+@media screen and (min-width: 1001px) {
+    #header .header-inner {
+        display: flex;
+        align-items: center;
+        column-gap: 0;
+    }
+    #header .logo-wrap {
+        float: none;
+        flex: 0 0 auto;
+    }
+    #header #search-2 {
+        width: 300px;
+        min-width: 0;
+        max-width: 100%;
+        float: none;
+        flex: 0 0 300px;
+        margin: 0 0 0 auto;
+    }
+    #header #search-2 #searchform,
+    #header #search-2 #searchform fieldset {
+        display: block;
+        width: 100%;
+        max-width: none;
+        float: none;
+        margin: 0;
+        padding: 0;
+    }
+    #header #search-2 #s {
+        display: block;
+        width: 100%;
+        height: 48px;
+        float: none;
+        margin: 0;
+        padding: 0 48px 0 12px;
+        text-indent: 0;
+        box-sizing: border-box;
+    }
+    #header #search-2 .sbutton {
+        position: absolute;
+        top: 0;
+        right: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 48px;
+        height: 48px;
+        float: none;
+    }
+    #header #search-2 .sbutton .fa-search {
+        position: static;
+        padding: 0;
+        line-height: 1;
+    }
+}
+@media screen and (max-width: 1000px) {
+    #header .header-inner {
+        display: flex;
+        align-items: center;
+        justify-content: flex-start;
+        gap: 12px;
+    }
+    #header .header-menu-toggle {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex: 0 0 36px;
+        width: 36px;
+        height: 36px;
+    }
+    #header .logo-wrap {
+        width: auto;
+        min-width: 0;
+        float: none;
+        text-align: left;
+        margin: 0 auto 0 0;
+    }
+    #header .logo-wrap img {
+        max-height: 28px;
+        width: auto;
+    }
+    #header #search-2 {
+        width: auto;
+        max-width: none;
+        float: none;
+        margin: 0;
+        text-align: right;
+        flex: 0 0 auto;
+    }
+    #header #searchform,
+    #header #searchform fieldset {
+        display: flex;
+        align-items: center;
+        width: auto;
+        max-width: none;
+        float: none;
+        margin: 0;
+    }
+    #header #search-2 #s {
+        width: 0;
+        max-width: 40vw;
+        height: 36px;
+        opacity: 0;
+        pointer-events: none;
+        margin: 0;
+        padding: 0;
+        border: 0;
+        transition: width .25s ease, opacity .2s ease, padding .25s ease;
+    }
+    #header #search-2 .sbutton {
+        position: relative;
+        flex: 0 0 36px;
+        width: 36px;
+        height: 36px;
+    }
+    #header #search-2 .sbutton .fa-search {
+        position: static;
+        display: block;
+        line-height: 36px;
+        text-align: center;
+        padding: 0;
+    }
+    #header #search-2.header-search-open #s {
+        width: 160px;
+        opacity: 1;
+        pointer-events: auto;
+        padding: 8px 10px;
+        border: 1px solid rgba(0, 0, 0, .04);
+    }
+    #header #search-2.header-search-open .sbutton {
+        margin-left: 6px;
+    }
+}
+
+/* Regional RUCSS can omit this glyph when the other header uses an SVG. */
+#header #search-2 .fa-search:before {
+    content: "\f002";
+}
+</style><style id="wp-custom-css">
+@media screen and (max-width: 782px) {
+    .single_post .entry-content h2 {
+        display: block;
+    }
+}
+</style>
+<style id="appinn-essential-icons-css">.fa,.sf-icon-bookmark{font-family:inherit!important}
+.fa::before,blockquote::after,pre::before{content:none!important}
+.sf-icon-bookmark{font-size:0!important}.sf-icon-bookmark::before{font-size:14px}
+a.toggle-mobile-menu::before,.header-menu-toggle::before{--appinn-essential-mask:url(data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PHBhdGggZmlsbD0ibm9uZSIgc3Ryb2tlPSJibGFjayIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGQ9Ik0zIDVoMThNMyAxMmgxOE0zIDE5aDE4Ii8+PC9zdmc+)}
+.fa.fa-search::before{--appinn-essential-mask:url(data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PHBhdGggZmlsbD0ibm9uZSIgc3Ryb2tlPSJibGFjayIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGQ9Ik0yMCAyMGwtNC41LTQuNU0xNyAxMGE3IDcgMCAxIDEtMTQgMCA3IDcgMCAwIDEgMTQgMHoiLz48L3N2Zz4=)}
+.theme-toggle .theme-icon::before{--appinn-essential-mask:url(data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PHBhdGggZmlsbD0ibm9uZSIgc3Ryb2tlPSJibGFjayIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGQ9Ik0yMCAxNUE4IDggMCAwIDEgOSA0YTguNSA4LjUgMCAxIDAgMTEgMTF6Ii8+PC9zdmc+)}
+[data-theme="dark"] .theme-toggle .theme-icon::before{--appinn-essential-mask:url(data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PHBhdGggZmlsbD0ibm9uZSIgc3Ryb2tlPSJibGFjayIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGQ9Ik0xMiAxdjNtMCAxNnYzTTEgMTJoM20xNiAwaDNNNCA0bDIgMm0xMiAxMiAyIDJNNCAyMGwyLTJNMTggNmwyLTJtLTMgNmE1IDUgMCAxIDEtMTAgMCA1IDUgMCAwIDEgMTAgMHoiLz48L3N2Zz4=)}
+#navigation .menu-item-has-children>a::after,.active>a>.menu-caret::before{--appinn-essential-mask:url(data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PHBhdGggZmlsbD0ibm9uZSIgc3Ryb2tlPSJibGFjayIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGQ9Im01IDggNyA3IDctNyIvPjwvc3ZnPg==)}
+.menu-caret::before,.fa.fa-angle-right::before,.fa.fa-chevron-right::before,#wp-calendar #next a::before,.breadcrumbs .fa.fa-caret-right::before,.breadcrumb .fa.fa-caret-right::before{--appinn-essential-mask:url(data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PHBhdGggZmlsbD0ibm9uZSIgc3Ryb2tlPSJibGFjayIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGQ9Im04IDUgNyA3LTcgNyIvPjwvc3ZnPg==)}
+.fa.fa-angle-left::before,.fa.fa-chevron-left::before,#wp-calendar #prev a::before{--appinn-essential-mask:url(data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PHBhdGggZmlsbD0ibm9uZSIgc3Ryb2tlPSJibGFjayIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGQ9Im0xNiA1LTcgNyA3IDciLz48L3N2Zz4=)}
+.toggle-menu .toggle-caret .fa::before{--appinn-essential-mask:url(data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PHBhdGggZmlsbD0ibm9uZSIgc3Ryb2tlPSJibGFjayIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGQ9Ik01IDEyaDE0bS03LTd2MTQiLz48L3N2Zz4=)}
+.toggle-menu .active>.toggle-caret .fa::before{--appinn-essential-mask:url(data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PHBhdGggZmlsbD0ibm9uZSIgc3Ryb2tlPSJibGFjayIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGQ9Ik01IDEyaDE0Ii8+PC9zdmc+)}
+.breadcrumb .fa.fa-home::before,.breadcrumbs .fa.fa-home::before{--appinn-essential-mask:url(data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PHBhdGggZmlsbD0ibm9uZSIgc3Ryb2tlPSJibGFjayIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGQ9Ik0zIDExbDktOCA5IDhNNiAxMHYxMGg1di02aDJ2Nmg1VjEwIi8+PC9zdmc+)}
+.sf-icon-bookmark::before{--appinn-essential-mask:url(data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PHBhdGggZmlsbD0ibm9uZSIgc3Ryb2tlPSJibGFjayIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGQ9Ik02IDNoMTJ2MThsLTYtNC02IDR6Ii8+PC9zdmc+)}
+.fa.fa-rss::before{--appinn-essential-mask:url(data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PHBhdGggZmlsbD0ibm9uZSIgc3Ryb2tlPSJibGFjayIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGQ9Ik0zIDRhMTcgMTcgMCAwIDEgMTcgMTdNMyAxMWExMCAxMCAwIDAgMSAxMCAxME00IDIwaC4xIi8+PC9zdmc+)}
+.social-profile-icons .fa.fa-facebook::before{--appinn-essential-mask:url(data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PHBhdGggZmlsbD0ibm9uZSIgc3Ryb2tlPSJibGFjayIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGQ9Ik0xNCAyMVY5aDNNMTAgMTFoN20tMy0yVjZhMyAzIDAgMCAxIDMtM2gyIi8+PC9zdmc+)}
+.social-profile-icons .fa.fa-twitter::before{--appinn-essential-mask:url(data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PHBhdGggZmlsbD0ibm9uZSIgc3Ryb2tlPSJibGFjayIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGQ9Ik00IDRsMTYgMTZNMjAgNEw0IDIwIi8+PC9zdmc+)}
+.social-profile-icons .fa.fa-dribbble::before{--appinn-essential-mask:url(data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PHBhdGggZmlsbD0ibm9uZSIgc3Ryb2tlPSJibGFjayIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGQ9Ik0zIDEwbDE4LTctNCAxNy02LTUtNCAzIDEtNiAxMC02Ii8+PC9zdmc+)}
+.social-profile-icons .fa.fa-soundcloud::before{--appinn-essential-mask:url(data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PHBhdGggZmlsbD0ibm9uZSIgc3Ryb2tlPSJibGFjayIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGQ9Ik0xOSAxNGMwIDMuNS00IDYtOSA2cy04LTItOC01YzAtMy41IDQtNiA4LTZzOSAyIDkgNXptLTggLjVhMS41IDEuNSAwIDEgMS0zIDAgMS41IDEuNSAwIDAgMSAzIDB6TTE2IDNjMyAwIDUgMiA1IDVtLTQtMmMxLjUgMCAyIDEgMiAyLjUiLz48L3N2Zz4=)}
+.social-profile-icons .fa.fa-linkedin::before{--appinn-essential-mask:url(data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PHBhdGggZmlsbD0ibm9uZSIgc3Ryb2tlPSJibGFjayIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGQ9Ik0xNiA4YzAtMy0zLTUtNy01UzIgNSAyIDhzMiA1IDUgNWwtMSAzIDQtMm0xMiAxYzAgMi41LTIgNC41LTUgNC41aC0xbC0yIDEuNXYtMmMtMi0xLTMtMi0zLTQgMC0zIDIuNS01IDUuNS01czUuNSAyIDUuNSA1eiIvPjwvc3ZnPg==)}
+a.toggle-mobile-menu::before,.header-menu-toggle::before,.fa.fa-search::before,.theme-toggle .theme-icon::before,[data-theme="dark"] .theme-toggle .theme-icon::before,#navigation .menu-item-has-children>a::after,.active>a>.menu-caret::before,.menu-caret::before,.fa.fa-angle-right::before,.fa.fa-chevron-right::before,#wp-calendar #next a::before,.breadcrumbs .fa.fa-caret-right::before,.breadcrumb .fa.fa-caret-right::before,.fa.fa-angle-left::before,.fa.fa-chevron-left::before,#wp-calendar #prev a::before,.toggle-menu .toggle-caret .fa::before,.toggle-menu .active>.toggle-caret .fa::before,.breadcrumb .fa.fa-home::before,.breadcrumbs .fa.fa-home::before,.sf-icon-bookmark::before,.fa.fa-rss::before,.social-profile-icons .fa.fa-facebook::before,.social-profile-icons .fa.fa-twitter::before,.social-profile-icons .fa.fa-dribbble::before,.social-profile-icons .fa.fa-soundcloud::before,.social-profile-icons .fa.fa-linkedin::before{font-family:inherit!important;content:""!important;display:inline-block;width:1em;height:1em;vertical-align:-.12em;background:currentColor!important;-webkit-mask:var(--appinn-essential-mask) center/contain no-repeat;mask:var(--appinn-essential-mask) center/contain no-repeat}
+/* appinn-menu-icon-size-v2 */
+@media (max-width:1000px){
+  #header a.header-menu-toggle::before{
+    display:block!important;flex:0 0 18px!important;width:18px!important;min-width:18px!important;height:18px!important;margin:0!important;vertical-align:middle;background:#fff!important
+  }
+}
+</style>
+<noscript><style id="rocket-lazyload-nojs-css">.rll-youtube-player, [data-lazy-src]{display:none !important;}</style></noscript><meta name="generator" content="WP Rocket 3.24.5" data-wpr-features="wpr_defer_js wpr_minify_js wpr_lazyload_iframes wpr_image_dimensions wpr_minify_css wpr_cdn wpr_preload_links wpr_dns_prefetch wpr_insights" /></head>
+<body id ="blog" class="wp-singular post-template-default single single-post postid-62082 single-format-standard wp-custom-logo wp-theme-Best_optimized main">
+	<div class="main-container-wrap">
+		<header id="site-header" role="banner" class="main-header">
+			<div id="header">
+				<div class="container">
+					<div class="header-inner">
+						<a href="#" class="toggle-mobile-menu header-menu-toggle" aria-label="菜单"></a>
+						<div class="logo-wrap">
+																								<div id="logo" class="image-logo">
+										<a href="https://www.appinn.com"><img height="43" width="190" src="https://images3cdn.appinn.com/wp-content/uploads/2022/09/appinn-darkmode2.png" alt="小众软件"></a>
+									</div><!-- END #logo -->
+																					</div>
+						<div id="search-2" class="widget-header"><form method="get" id="searchform" class="search-form" action="https://www.appinn.com/search/" _lpchecked="1">
+	<fieldset>
+		<input type="text" name="s" id="s" value="" placeholder="输入关键词搜索"  autocomplete="off" />
+		<button id="search-image" class="sbutton" type="submit" value="">
+	    		<i class="fa fa-search"></i>
+	    	</button>
+	</fieldset>
+</form>
+</div>					</div>
+				</div><!--.container-->
+				
+															<div class="secondary-navigation" role="navigation">
+											<div class="container clearfix">
+															<nav id="navigation" class="clearfix mobile-menu-wrapper">
+																			<ul id="menu-header" class="menu clearfix"><li id="menu-item-28676" class="menu-item menu-item-type-custom menu-item-object-custom menu-item-home menu-item-28676"><a href="https://www.appinn.com"><i class="fa fa-home"></i> 首页</a></li>
+<li id="menu-item-55872" class="menu-item menu-item-type-taxonomy menu-item-object-category menu-item-55872"><a title="关于 AI 的讨论" href="https://www.appinn.com/category/ai/">AI</a></li>
+<li id="menu-item-28677" class="menu-item menu-item-type-taxonomy menu-item-object-category menu-item-28677"><a title="安卓应用分类" href="https://www.appinn.com/category/android/"><i class="fa fa-android"></i> Android</a></li>
+<li id="menu-item-43192" class="menu-item menu-item-type-custom menu-item-object-custom menu-item-has-children menu-item-43192"><a href="https://www.appinn.com/category/ios/"><i class="fa fa-apple"></i> iOS</a>
+<ul class="sub-menu">
+	<li id="menu-item-28679" class="menu-item menu-item-type-taxonomy menu-item-object-category menu-item-28679"><a href="https://www.appinn.com/category/ios/iphone/"><i class="fa fa-mobile"></i> iPhone</a></li>
+	<li id="menu-item-28680" class="menu-item menu-item-type-taxonomy menu-item-object-category menu-item-28680"><a href="https://www.appinn.com/category/ios/ipad/"><i class="fa fa-tablet"></i> iPad</a></li>
+</ul>
+</li>
+<li id="menu-item-28681" class="menu-item menu-item-type-taxonomy menu-item-object-category menu-item-28681"><a href="https://www.appinn.com/category/mac/"><i class="fa fa-desktop"></i> macOS</a></li>
+<li id="menu-item-28682" class="menu-item menu-item-type-taxonomy menu-item-object-category menu-item-28682"><a href="https://www.appinn.com/category/windows/"><i class="fa fa-windows"></i> Windows</a></li>
+<li id="menu-item-31661" class="menu-item menu-item-type-taxonomy menu-item-object-category menu-item-31661"><a href="https://www.appinn.com/category/chrome/"><i class="fa fa-chrome"></i> Chrome</a></li>
+<li id="menu-item-28683" class="menu-item menu-item-type-taxonomy menu-item-object-category current-post-ancestor current-menu-parent current-post-parent menu-item-28683"><a href="https://www.appinn.com/category/online-tools/"><i class="fa fa-globe"></i> Web</a></li>
+<li id="menu-item-31412" class="menu-item menu-item-type-taxonomy menu-item-object-category menu-item-31412"><a href="https://www.appinn.com/category/featured/"><i class="fa fa-star"></i> 精选</a></li>
+<li id="menu-item-30891" class="menu-item menu-item-type-custom menu-item-object-custom menu-item-has-children menu-item-30891"><a href="https://meta.appinn.net"><i class="fa fa-ellipsis-h"></i> More</a>
+<ul class="sub-menu">
+	<li id="menu-item-28685" class="menu-item menu-item-type-custom menu-item-object-custom menu-item-28685"><a title="发现频道在这里" href="https://meta.appinn.net"><i class="fa fa-users"></i> 讨论分享</a></li>
+	<li id="menu-item-45194" class="menu-item menu-item-type-post_type menu-item-object-page menu-item-45194"><a href="https://www.appinn.com/chatgpt-guides/">ChatGPT 指南</a></li>
+	<li id="menu-item-33864" class="menu-item menu-item-type-custom menu-item-object-custom menu-item-33864"><a href="https://meta.appinn.net/c/faxian"><i class="fa fa-plus"></i> 提交新发现</a></li>
+	<li id="menu-item-31614" class="menu-item menu-item-type-custom menu-item-object-custom menu-item-31614"><a href="https://meta.appinn.net/c/wen-ti-qiu-zhu"><i class="fa fa-bullhorn"></i> 提问 &#038; 回答</a></li>
+	<li id="menu-item-30712" class="menu-item menu-item-type-custom menu-item-object-custom menu-item-30712"><a href="https://love.appinn.com"><i class="fa fa-heart"></i> 我最喜爱</a></li>
+	<li id="menu-item-28684" class="menu-item menu-item-type-taxonomy menu-item-object-category menu-item-28684"><a href="https://www.appinn.com/category/games/"><i class="fa fa-gamepad"></i> Games</a></li>
+	<li id="menu-item-50460" class="menu-item menu-item-type-custom menu-item-object-custom menu-item-50460"><a href="https://hellohostnet.com/domain.html">国际域名注册</a></li>
+</ul>
+</li>
+</ul>																	</nav>
+													</div>
+					</div>
+				
+			</div><!--#header-->
+		</header>
+		<div class="main-container">		
+<div id="page" class="single">
+	    	<article class="article">
+		<div id="content_box" >
+							<div id="post-62082" class="g post post-62082 type-post status-publish format-standard has-post-thumbnail hentry category-online-tools has_thumb">
+					<div class="single_post">
+						<div class="breadcrumb" itemscope itemtype="https://schema.org/BreadcrumbList"><div><i class="fa fa-home"></i></div><div itemprop="itemListElement" itemscope
+	      itemtype="https://schema.org/ListItem" class="root"><a href="https://www.appinn.com" itemprop="item"><span itemprop="name">Home</span><meta itemprop="position" content="1" /></a></div><div><i class="fa fa-caret-right"></i></div><div itemprop="itemListElement" itemscope
+				      itemtype="https://schema.org/ListItem"><a href="https://www.appinn.com/category/online-tools/" itemprop="item"><span itemprop="name">在线应用</span><meta itemprop="position" content="2" /></a></div></div>						<header>
+							<h1 class="title single-title entry-title">复古 BASIC：在浏览器里重返 1991 年，写几行代码</h1>
+										<div class="post-info">
+                                <span class="thecategory"><a href="https://www.appinn.com/category/online-tools/" title="View all posts in 在线应用">在线应用</a></span>
+                            <span class="thetime updated"><i class="fa fa-clock-o"></i> <span>2027/01/01</span></span>
+                            <span class="theauthor"><i class="fa fa-user"></i> <span><a href="https://www.appinn.com/author/qingwa/" rel="author">青小蛙</a></span></span>
+            
+<span class="thecomment"><i class="fa fa-comments"></i>
+<a href="https://www.appinn.com/qbasically/#meta-discussion" itemprop="interactionCount">
+  0</a>
+</span>
+
+                            			</div>
+								</header><!--.headline_area-->
+						<div class="post-single-content box mark-links entry-content">
+							
+                            																
+<figure class="wp-block-image size-full"><img fetchpriority="high" decoding="async" width="804" height="350" src="https://static3cdn.appinn.com/images/2027/01/qbasically-1991.jpg" alt="QBasically 的 1991 年 QBasic 模式运行 HOUSE.BAS 画房子" class="wp-image-62079" title="复古 BASIC：在浏览器里重返 1991 年，写几行代码 1" srcset="https://static3cdn.appinn.com/images/2027/01/qbasically-1991.jpg 804w, https://static3cdn.appinn.com/images/2027/01/qbasically-1991-768x334.jpg 768w" sizes="(max-width: 804px) 100vw, 804px" /></figure>
+
+
+
+<p class="wp-block-paragraph">还记得蓝底白字的 QBasic 吗？</p>
+
+
+
+<p class="wp-block-paragraph">对于不少老用户来说，BASIC 是他们接触的第一门编程语言。那时候不需要安装一大堆开发工具，写上几行代码，按下 F5，就能让电脑做点什么。</p>
+
+
+
+<p class="wp-block-paragraph">如今，有开发者将这套 35 年前的编程环境搬进了浏览器，叫作 QBasically。</p>
+
+
+
+<p class="wp-block-paragraph">打开网页就能写代码、画图、播放声音，甚至开发小游戏。</p>
+
+
+
+<p class="wp-block-paragraph">QBasically 保留了经典 QBasic 的操作界面，还内置了 23 节编程课程、帮助文档以及可以直接运行和修改的示例程序。</p>
+
+
+
+<figure class="wp-block-image size-full"><img decoding="async" width="1300" height="767" src="https://static3cdn.appinn.com/images/2027/01/qbasically-hello.avif" alt="HELLO.BAS 用 15 种颜色向 Appinn 问好" class="wp-image-62080" title="复古 BASIC：在浏览器里重返 1991 年，写几行代码 2" srcset="https://static3cdn.appinn.com/images/2027/01/qbasically-hello.avif 1300w, https://static3cdn.appinn.com/images/2027/01/qbasically-hello-768x453.avif 768w" sizes="(max-width: 1300px) 100vw, 1300px" /><figcaption class="wp-element-caption">运行 HELLO.BAS，输入 Appinn，屏幕上就会出现 15 种颜色的问候。</figcaption></figure>
+
+
+
+<p class="wp-block-paragraph">另外，它还增加了一些现代功能，比如全屏运行、真彩色、鼠标操作、图片和音频文件支持。</p>
+
+
+
+<p class="wp-block-paragraph">更有趣的是，QBasically 还提供了一个 1964 年的 BASIC 模式，让你体验 62 年前的编程方式：</p>
+
+
+
+<ul class="wp-block-list">
+<li>每行代码都必须有行号</li>
+
+
+
+<li>只能使用大写字母</li>
+
+
+
+<li>只能使用数值变量</li>
+
+
+
+<li>没有清屏指令</li>
+
+
+
+<li>模拟早期电传打字终端的输出效果</li>
+</ul>
+
+
+
+<figure class="wp-block-image size-full"><img decoding="async" width="1300" height="767" src="https://static3cdn.appinn.com/images/2027/01/qbasically-1964.avif" alt="1964 年 BASIC 电传打字终端运行带行号的程序" class="wp-image-62081" title="复古 BASIC：在浏览器里重返 1991 年，写几行代码 3" srcset="https://static3cdn.appinn.com/images/2027/01/qbasically-1964.avif 1300w, https://static3cdn.appinn.com/images/2027/01/qbasically-1964-768x453.avif 768w" sizes="(max-width: 1300px) 100vw, 1300px" /><figcaption class="wp-element-caption">1964 年的电传打字终端，输入 RUN 后，纸上打出了 HELLO, APPINN!</figcaption></figure>
+
+
+
+<p class="wp-block-paragraph">从 1964 年的 BASIC，到 1991 年的 QBasic，再到如今直接用自然语言让 AI 编写程序，计算机编程这几十年的变化，还真挺有意思的。</p>
+
+
+
+<p class="wp-block-paragraph">当然，QBasically 目前还无法完全兼容所有历史 QBasic 程序。不过用来怀旧，或者让孩子体验一下当年是如何学习编程的，已经足够有趣了。</p>
+
+
+
+<p class="wp-block-paragraph">免费，无需安装，无需注册。</p>
+
+
+
+<p class="wp-block-paragraph">获取：<a href="https://www.qbasically.com/" target="_blank" rel="noopener">https://www.qbasically.com/</a></p>
+																
+								
+                            						</div><!--.post-content box mark-links-->
+					</div><!--.single_post-->
+
+											    <div class="appinn-article-like">
+        <span class="appinn-article-like-prompt">这篇文章对你有帮助吗？</span>
+        <button class="appinn-like-button" type="button" data-post-id="62082" data-endpoint="https://www.appinn.com/wp-json/appinn/v1/like-slug/qbasically" aria-label="给这篇文章点赞" aria-pressed="false">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10v10H4a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2h3Zm0 0 4.4-7a2 2 0 0 1 2.8-.6c.7.5 1 1.4.7 2.2L13 10h6.1a2.9 2.9 0 0 1 2.8 3.6l-1.6 6A2 2 0 0 1 18.4 21H7"/></svg>
+            <span class="appinn-like-label">点赞</span>
+            <span class="appinn-like-count" aria-live="polite">0</span>
+        </button>
+    </div>
+    						<div class="mylike related-posts">
+                            <h3>分享</h3>  
+                            <div class="mysocial">
+
+
+
+<a class="share-button icon-qq" target="_blank" href="https://connect.qq.com/widget/shareqq/index.html?url=https%3A%2F%2Fwww.appinn.com%2Fqbasically%2F&title=%E5%A4%8D%E5%8F%A4+BASIC%EF%BC%9A%E5%9C%A8%E6%B5%8F%E8%A7%88%E5%99%A8%E9%87%8C%E9%87%8D%E8%BF%94+1991+%E5%B9%B4%EF%BC%8C%E5%86%99%E5%87%A0%E8%A1%8C%E4%BB%A3%E7%A0%81&summary=%E8%BF%98%E8%AE%B0%E5%BE%97%E8%93%9D%E5%BA%95%E7%99%BD%E5%AD%97%E7%9A%84+QBasic+%E5%90%97%EF%BC%9F+%E5%AF%B9%E4%BA%8E%E4%B8%8D%E5%B0%91%E8%80%81%E7%94%A8%E6%88%B7%E6%9D%A5%E8%AF%B4%EF%BC%8CBASIC+%E6%98%AF%E4%BB%96%E4%BB%AC%E6%8E%A5%E8%A7%A6%E7%9A%84%E7%AC%AC%E4%B8%80%E9%97%A8%E7%BC%96%E7%A8%8B%E8%AF%AD%E8%A8%80%E3%80%82%E9%82%A3%E6%97%B6%E5%80%99%E4%B8%8D%E9%9C%80%E8%A6%81%E5%AE%89%E8%A3%85%E4%B8%80%E5%A4%A7%E5%A0%86%E5%BC%80%E5%8F%91%E5%B7%A5%E5%85%B7%EF%BC%8C%E5%86%99%E4%B8%8A%E5%87%A0%E8%A1%8C%E4%BB%A3%E7%A0%81%EF%BC%8C%E6%8C%89%E4%B8%8B+F5%EF%BC%8C%E5%B0%B1%E8%83%BD%E8%AE%A9%E7%94%B5%E8%84%91%E5%81%9A%E7%82%B9%E4%BB%80%E4%B9%88%E3%80%82+%E5%A6%82%E4%BB%8A%EF%BC%8C%E6%9C%89%E5%BC%80%E5%8F%91%E8%80%85%E5%B0%86%E8%BF%99%E5%A5%97+%26hellip%3B&pics=https%3A%2F%2Fstatic3cdn.appinn.com%2Fimages%2F2027%2F01%2Fqbasically-1991.jpg"></a>
+
+<a class="share-button icon-qzone" target="_blank" href="https://sns.qzone.qq.com/cgi-bin/qzshare/cgi_qzshare_onekey?url=https%3A%2F%2Fwww.appinn.com%2Fqbasically%2F&title=%E5%A4%8D%E5%8F%A4+BASIC%EF%BC%9A%E5%9C%A8%E6%B5%8F%E8%A7%88%E5%99%A8%E9%87%8C%E9%87%8D%E8%BF%94+1991+%E5%B9%B4%EF%BC%8C%E5%86%99%E5%87%A0%E8%A1%8C%E4%BB%A3%E7%A0%81&desc=&summary=%E8%BF%98%E8%AE%B0%E5%BE%97%E8%93%9D%E5%BA%95%E7%99%BD%E5%AD%97%E7%9A%84+QBasic+%E5%90%97%EF%BC%9F+%E5%AF%B9%E4%BA%8E%E4%B8%8D%E5%B0%91%E8%80%81%E7%94%A8%E6%88%B7%E6%9D%A5%E8%AF%B4%EF%BC%8CBASIC+%E6%98%AF%E4%BB%96%E4%BB%AC%E6%8E%A5%E8%A7%A6%E7%9A%84%E7%AC%AC%E4%B8%80%E9%97%A8%E7%BC%96%E7%A8%8B%E8%AF%AD%E8%A8%80%E3%80%82%E9%82%A3%E6%97%B6%E5%80%99%E4%B8%8D%E9%9C%80%E8%A6%81%E5%AE%89%E8%A3%85%E4%B8%80%E5%A4%A7%E5%A0%86%E5%BC%80%E5%8F%91%E5%B7%A5%E5%85%B7%EF%BC%8C%E5%86%99%E4%B8%8A%E5%87%A0%E8%A1%8C%E4%BB%A3%E7%A0%81%EF%BC%8C%E6%8C%89%E4%B8%8B+F5%EF%BC%8C%E5%B0%B1%E8%83%BD%E8%AE%A9%E7%94%B5%E8%84%91%E5%81%9A%E7%82%B9%E4%BB%80%E4%B9%88%E3%80%82+%E5%A6%82%E4%BB%8A%EF%BC%8C%E6%9C%89%E5%BC%80%E5%8F%91%E8%80%85%E5%B0%86%E8%BF%99%E5%A5%97+%26hellip%3B&site=小众软件&pics=https%3A%2F%2Fstatic3cdn.appinn.com%2Fimages%2F2027%2F01%2Fqbasically-1991.jpg"></a>
+
+<a class="share-button icon-douban" target="_blank" href="https://www.douban.com/share/service?href=https%3A%2F%2Fwww.appinn.com%2Fqbasically%2F&title=%E5%A4%8D%E5%8F%A4+BASIC%EF%BC%9A%E5%9C%A8%E6%B5%8F%E8%A7%88%E5%99%A8%E9%87%8C%E9%87%8D%E8%BF%94+1991+%E5%B9%B4%EF%BC%8C%E5%86%99%E5%87%A0%E8%A1%8C%E4%BB%A3%E7%A0%81"></a>
+
+<a class="share-button icon-evernote" target="_blank" href="https://app.yinxiang.com/clip.action?url=https%3A%2F%2Fwww.appinn.com%2Fqbasically%2F&title=%E5%A4%8D%E5%8F%A4+BASIC%EF%BC%9A%E5%9C%A8%E6%B5%8F%E8%A7%88%E5%99%A8%E9%87%8C%E9%87%8D%E8%BF%94+1991+%E5%B9%B4%EF%BC%8C%E5%86%99%E5%87%A0%E8%A1%8C%E4%BB%A3%E7%A0%81&image=https%3A%2F%2Fstatic3cdn.appinn.com%2Fimages%2F2027%2F01%2Fqbasically-1991.jpg"></a>
+
+<a class="share-button icon-telegram" target="_blank" href="https://telegram.me/share/url?url=https%3A%2F%2Fwww.appinn.com%2Fqbasically%2F"></a>
+
+<a class="share-button icon-twitter" target="_blank" href="https://twitter.com/intent/tweet?text=%E5%A4%8D%E5%8F%A4+BASIC%EF%BC%9A%E5%9C%A8%E6%B5%8F%E8%A7%88%E5%99%A8%E9%87%8C%E9%87%8D%E8%BF%94+1991+%E5%B9%B4%EF%BC%8C%E5%86%99%E5%87%A0%E8%A1%8C%E4%BB%A3%E7%A0%81https%3A%2F%2Fwww.appinn.com%2Fqbasically%2F"></a>
+
+<a class="share-button icon-facebook" target="_blank" href="https://www.facebook.com/sharer.php?u=https%3A%2F%2Fwww.appinn.com%2Fqbasically%2F"></a>
+
+<a class="share-button icon-wechat" target="_blank" href="javascript:;">
+            <div class="icon-wechat-qrcode">
+            <img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAIQAAACEAQMAAABrihHkAAAABlBMVEX///8AAABVwtN+AAAACXBIWXMAAA7EAAAOxAGVKw4bAAAA+UlEQVRIic2V0Q0CMQxDs4H33zIbmNhtgd9zfy66E+1DKonjhqq3BcmuJsG1TMm83Q1yPrxLCbUi9IWXF0QPUNdkjkWj74ggVr2/2p8Tyb3jrxfPiQKSHWeXkTmN0h2OnNTopeS2tWIyidGOap58I1LOb0plnQwjorah7YZaomUEU9+STlbomHB1bw6fBLtiYlOO7vMTcJopUW703T0nR4Q60U1ctaakNYna6WFbLCNqv+7ut9KQzPyQx2Fzdky2q1Rm8YJ4knDpxe2NhHicaQ8J1znxuJYjzuXNiZ1g0fqSjOyOyoma6H808jdJnpM9+bXDXy8ek3fFB4RTzrZPcuE5AAAAAElFTkSuQmCC" alt="Wechat QR code">
+        </div>
+    </a>
+
+<a class="share-button icon-weibo" target="_blank" href="https://service.weibo.com/share/share.php?url=https%3A%2F%2Fwww.appinn.com%2Fqbasically%2F&title=%E5%A4%8D%E5%8F%A4+BASIC%EF%BC%9A%E5%9C%A8%E6%B5%8F%E8%A7%88%E5%99%A8%E9%87%8C%E9%87%8D%E8%BF%94+1991+%E5%B9%B4%EF%BC%8C%E5%86%99%E5%87%A0%E8%A1%8C%E4%BB%A3%E7%A0%81&appkey=632922996&searchPic=true&pic=https%3A%2F%2Fstatic3cdn.appinn.com%2Fimages%2F2027%2F01%2Fqbasically-1991.jpg"></a>
+
+
+                            </div>
+                        <!--    <div class="myratings"></div> -->
+                        </div>
+						<!-- code here -->
+						<!-- Start Related Posts -->
+											                    
+				</div><!--.g post-->
+				<span id="meta-discussion" onclick="if (!event.target.closest('a')) { var link = this.querySelector('a'); if (link) link.click(); }"><span id="comments"></span>
+				<div class="wpdc-join-discussion"><a class="wpdc-join-discussion-link" href="https://meta.appinn.net/t/topic/100914" rel="noreferrer noopener" target="_blank">点击前往加入讨论</a></div>				</span>
+					</div>
+	</article>
+    <aside id="sidebar" class="sidebar c-4-12" role="complementary">
+	<div id="block-98" class="widget widget_block">
+<h2 class="wp-block-heading">来这里看看</h2>
+</div><div id="block-165" class="widget widget_block widget_media_image">
+<figure class="wp-block-image size-full"><a href="https://www.appinn.com/qiewenpaper-1111/"><img loading="lazy" decoding="async" width="600" height="400" src="https://static3cdn.appinn.com/images/2026/11/v4_AI对话.avif" alt="" class="wp-image-60707"/></a></figure>
+</div><div id="block-149" class="widget widget_block">
+<h3 class="wp-block-heading">最近的热门内容</h3>
+</div><div id="mts_popular_posts_widget-3" class="widget widget_mts_popular_posts_widget vertical-small"><ul class="popular-posts">			<li class="post-box vertical-small">								<div class="post-img">
+					<a href="https://www.appinn.com/macos-ssh-post-quantum-cryptography/" title="向 PQC 迁移：一行配置，为 macOS 的 SSH 连接启用后量子加密">
+													<img width="300" height="215" src="https://static3cdn.appinn.com/images/2026/12/macOS-SSH启用后量子加密-300x215.jpg" class="attachment-best-widgetfull size-best-widgetfull wp-post-image" alt="向 PQC 迁移：一行配置，为 macOS 的 SSH 连接启用后量子加密 1" title="向 PQC 迁移：一行配置，为 macOS 的 SSH 连接启用后量子加密 4" decoding="async" loading="lazy">											</a>
+				</div>
+								<div class="post-data">
+					<div class="post-data-container">
+						<div class="post-title">
+							<a href="https://www.appinn.com/macos-ssh-post-quantum-cryptography/" title="向 PQC 迁移：一行配置，为 macOS 的 SSH 连接启用后量子加密">向 PQC 迁移：一行配置，为 macOS 的 SSH 连接启用后量子加密</a>
+						</div>
+												<div class="post-info">
+															<span class="thetime updated"><i class="fa fa-clock-o"></i> 12 月 4, 2026</span>
+																						<span class="thecomment"><i class="fa fa-comments"></i> 0</span>
+													</div> <!--end .post-info-->
+																	</div>
+				</div>
+			</li>					<li class="post-box vertical-small">								<div class="post-img">
+					<a href="https://www.appinn.com/windows-ssh-post-quantum-cryptography/" title="向 PQC 迁移：一行配置，为 Windows 的 SSH 连接启用后量子加密">
+													<img width="300" height="215" src="https://static3cdn.appinn.com/images/2026/12/Windows-SSH-后量子加密安装指南-300x215.jpg" class="attachment-best-widgetfull size-best-widgetfull wp-post-image" alt="向 PQC 迁移：一行配置，为 Windows 的 SSH 连接启用后量子加密 2" title="向 PQC 迁移：一行配置，为 Windows 的 SSH 连接启用后量子加密 5" decoding="async" loading="lazy">											</a>
+				</div>
+								<div class="post-data">
+					<div class="post-data-container">
+						<div class="post-title">
+							<a href="https://www.appinn.com/windows-ssh-post-quantum-cryptography/" title="向 PQC 迁移：一行配置，为 Windows 的 SSH 连接启用后量子加密">向 PQC 迁移：一行配置，为 Windows 的 SSH 连接启用后量子加密</a>
+						</div>
+												<div class="post-info">
+															<span class="thetime updated"><i class="fa fa-clock-o"></i> 12 月 4, 2026</span>
+																						<span class="thecomment"><i class="fa fa-comments"></i> 0</span>
+													</div> <!--end .post-info-->
+																	</div>
+				</div>
+			</li>					<li class="post-box vertical-small">								<div class="post-img">
+					<a href="https://www.appinn.com/eggs-261204/" title="本周赛博领鸡蛋（12.4~12.10）：《奇异古物》《藏身世界各地》">
+													<img width="300" height="215" src="https://static3cdn.appinn.com/images/2026/12/古籍上的奇异秘境-300x215.jpg" class="attachment-best-widgetfull size-best-widgetfull wp-post-image" alt="本周赛博领鸡蛋（12.4~12.10）：《奇异古物》《藏身世界各地》 3" title="本周赛博领鸡蛋（12.4~12.10）：《奇异古物》《藏身世界各地》 6" decoding="async" loading="lazy">											</a>
+				</div>
+								<div class="post-data">
+					<div class="post-data-container">
+						<div class="post-title">
+							<a href="https://www.appinn.com/eggs-261204/" title="本周赛博领鸡蛋（12.4~12.10）：《奇异古物》《藏身世界各地》">本周赛博领鸡蛋（12.4~12.10）：《奇异古物》《藏身世界各地》</a>
+						</div>
+												<div class="post-info">
+															<span class="thetime updated"><i class="fa fa-clock-o"></i> 12 月 4, 2026</span>
+																						<span class="thecomment"><i class="fa fa-comments"></i> 0</span>
+													</div> <!--end .post-info-->
+																	</div>
+				</div>
+			</li>					<li class="post-box vertical-small">								<div class="post-img">
+					<a href="https://www.appinn.com/wsm-macos-apps-on-windows/" title="WSM：让 Windows 直接运行 macOS 应用">
+													<img width="300" height="215" src="https://static3cdn.appinn.com/images/2026/12/Windows-上运行-Mac-应用-白小姐-300x215.jpg" class="attachment-best-widgetfull size-best-widgetfull wp-post-image" alt="WSM：让 Windows 直接运行 macOS 应用 4" title="WSM：让 Windows 直接运行 macOS 应用 7" decoding="async" loading="lazy">											</a>
+				</div>
+								<div class="post-data">
+					<div class="post-data-container">
+						<div class="post-title">
+							<a href="https://www.appinn.com/wsm-macos-apps-on-windows/" title="WSM：让 Windows 直接运行 macOS 应用">WSM：让 Windows 直接运行 macOS 应用</a>
+						</div>
+												<div class="post-info">
+															<span class="thetime updated"><i class="fa fa-clock-o"></i> 12 月 4, 2026</span>
+																						<span class="thecomment"><i class="fa fa-comments"></i> 1</span>
+													</div> <!--end .post-info-->
+																	</div>
+				</div>
+			</li>					<li class="post-box vertical-small">								<div class="post-img">
+					<a href="https://www.appinn.com/chrome-distrust-ecdsa-p256-certificates/" title="Chrome 开始淘汰旧时代的 HTTPS 加密证书">
+													<img width="300" height="215" src="https://static3cdn.appinn.com/images/2026/12/Chrome淘汰旧版HTTPS证书-300x215.jpg" class="attachment-best-widgetfull size-best-widgetfull wp-post-image" alt="Chrome 开始淘汰旧时代的 HTTPS 加密证书 5" title="Chrome 开始淘汰旧时代的 HTTPS 加密证书 8" decoding="async" loading="lazy">											</a>
+				</div>
+								<div class="post-data">
+					<div class="post-data-container">
+						<div class="post-title">
+							<a href="https://www.appinn.com/chrome-distrust-ecdsa-p256-certificates/" title="Chrome 开始淘汰旧时代的 HTTPS 加密证书">Chrome 开始淘汰旧时代的 HTTPS 加密证书</a>
+						</div>
+												<div class="post-info">
+															<span class="thetime updated"><i class="fa fa-clock-o"></i> 12 月 4, 2026</span>
+																						<span class="thecomment"><i class="fa fa-comments"></i> 3</span>
+													</div> <!--end .post-info-->
+																	</div>
+				</div>
+			</li>		</ul>
+</div><div id="block-24" class="widget widget_block"><div id="colorful_categories_widget-2" class="widget widget_colorful_categories_widget">
+<h3 class="widget-title">分类</h3>
+<ul class="colorful-categories bubble">
+<li class="android"><a href="https://www.appinn.com/category/android/" style="background-color: #4f4f4f;">Android</a></li>
+<li class="apple-watch"><a href="https://www.appinn.com/category/apple-watch/" style="background-color: #b2b2b2;">Apple Watch</a></li>
+<li class="ar"><a href="https://www.appinn.com/category/ar/" style="background-color: #b2b2b2;">AR</a></li>
+<li class="autohotkey"><a href="https://www.appinn.com/category/autohotkey/" style="background-color: #b2b2b2;">AutoHotKey</a></li>
+<li class="blog"><a href="https://www.appinn.com/category/blog/" style="background-color: #b2b2b2;">Blog</a></li>
+<li class="chrome"><a href="https://www.appinn.com/category/chrome/" style="background-color: #8c8c8c;">Chrome</a></li>
+<li class="firefox"><a href="https://www.appinn.com/category/firefox/" style="background-color: #b2b2b2;">Firefox</a></li>
+<li class="google"><a href="https://www.appinn.com/category/google/" style="background-color: #b2b2b2;">Google</a></li>
+<li class="ios current"><a href="https://www.appinn.com/category/ios/" style="background-color: #4f4f4f;">iOS</a></li>
+<li class="ipad"><a href="https://www.appinn.com/category/ios/ipad/" style="background-color: #b2b2b2;">iPad</a></li>
+<li class="iphone"><a href="https://www.appinn.com/category/ios/iphone/" style="background-color: #8c8c8c;">iPhone</a></li>
+<li class="linux"><a href="https://www.appinn.com/category/linux/" style="background-color: #4f4f4f;">linux</a></li>
+<li class="mac"><a href="https://www.appinn.com/category/mac/" style="background-color: #4f4f4f;">macOS</a></li>
+<li class="video"><a href="https://www.appinn.com/category/video/" style="background-color: #b2b2b2;">Video</a></li>
+<li class="vr"><a href="https://www.appinn.com/category/vr/" style="background-color: #b2b2b2;">VR</a></li>
+<li class="vs-code"><a href="https://www.appinn.com/category/vs-code/" style="background-color: #b2b2b2;">VS Code</a></li>
+<li class="windows"><a href="https://www.appinn.com/category/windows/" style="background-color: #4f4f4f;">Windows</a></li>
+<li class="it-news"><a href="https://www.appinn.com/category/it-news/" style="background-color: #b2b2b2;">业界消息</a></li>
+<li class="%e4%bf%ae%e7%85%a7%e7%89%87"><a href="https://www.appinn.com/category/%e4%bf%ae%e7%85%a7%e7%89%87/" style="background-color: #b2b2b2;">修照片</a></li>
+<li class="office"><a href="https://www.appinn.com/category/office/" style="background-color: #b2b2b2;">办公软件</a></li>
+<li class="group-get"><a href="https://www.appinn.com/category/group-get/" style="background-color: #b2b2b2;">团购</a></li>
+<li class="online-tools"><a href="https://www.appinn.com/category/online-tools/" style="background-color: #b2b2b2;">在线应用</a></li>
+<li class="pic"><a href="https://www.appinn.com/category/pic/" style="background-color: #b2b2b2;">媒体工具</a></li>
+<li class="safetools"><a href="https://www.appinn.com/category/safetools/" style="background-color: #b2b2b2;">安全工具</a></li>
+<li class="tools"><a href="https://www.appinn.com/category/tools/" style="background-color: #b2b2b2;">实用工具</a></li>
+<li class="softlist"><a href="https://www.appinn.com/category/softlist/" style="background-color: #b2b2b2;">我最喜爱</a></li>
+<li class="mobile"><a href="https://www.appinn.com/category/mobile/" style="background-color: #b2b2b2;">手机应用</a></li>
+<li class="%e6%8b%8d%e7%85%a7"><a href="https://www.appinn.com/category/pic/%e6%8b%8d%e7%85%a7/" style="background-color: #b2b2b2;">拍照</a></li>
+<li class="%e6%8b%8d%e8%a7%86%e9%a2%91"><a href="https://www.appinn.com/category/pic/%e6%8b%8d%e8%a7%86%e9%a2%91/" style="background-color: #b2b2b2;">拍视频</a></li>
+<li class="smart-hardware"><a href="https://www.appinn.com/category/smart-hardware/" style="background-color: #b2b2b2;">智能硬件</a></li>
+<li class="desktop"><a href="https://www.appinn.com/category/desktop/" style="background-color: #b2b2b2;">桌面工具</a></li>
+<li class="faxian"><a href="https://www.appinn.com/category/faxian/" style="background-color: #b2b2b2;">每日发现</a></li>
+<li class="games"><a href="https://www.appinn.com/category/games/" style="background-color: #b2b2b2;">游戏</a></li>
+<li class="pcskill"><a href="https://www.appinn.com/category/pcskill/" style="background-color: #b2b2b2;">电脑技巧</a></li>
+<li class="%e7%9c%8b%e8%a7%86%e9%a2%91"><a href="https://www.appinn.com/category/pic/%e7%9c%8b%e8%a7%86%e9%a2%91/" style="background-color: #b2b2b2;">看视频</a></li>
+<li class="%e7%a7%81%e8%97%8f"><a href="https://www.appinn.com/category/%e7%a7%81%e8%97%8f/" style="background-color: #b2b2b2;">私藏</a></li>
+<li class="manage"><a href="https://www.appinn.com/category/manage/" style="background-color: #b2b2b2;">管理工具</a></li>
+<li class="featured"><a href="https://www.appinn.com/category/featured/" style="background-color: #686868;">精选</a></li>
+<li class="system"><a href="https://www.appinn.com/category/system/" style="background-color: #b2b2b2;">系统工具</a></li>
+<li class="net"><a href="https://www.appinn.com/category/net/" style="background-color: #b2b2b2;">网络工具</a></li>
+<li class="systemthemes"><a href="https://www.appinn.com/category/systemthemes/" style="background-color: #b2b2b2;">美化主题</a></li>
+<li class="review"><a href="https://www.appinn.com/category/review/" style="background-color: #b2b2b2;">评测</a></li>
+<li class="interesting"><a href="https://www.appinn.com/category/interesting/" style="background-color: #b2b2b2;">趣味软件</a></li>
+<li class="question-and-answers"><a href="https://www.appinn.com/category/question-and-answers/" style="background-color: #8c8c8c;">问答</a></li>
+<li class="%e9%9f%b3%e4%b9%90"><a href="https://www.appinn.com/category/pic/%e9%9f%b3%e4%b9%90/" style="background-color: #b2b2b2;">音乐</a></li>
+</ul>
+</div></div><div id="block-152" class="widget widget_block widget_media_image">
+<figure class="wp-block-image size-full"><a href="https://www.appinn.com/pixpin/"><img loading="lazy" decoding="async" width="608" height="265" src="https://static3cdn.appinn.com/images/2024/10/pixpin.jpg" alt="" class="wp-image-49921"/></a></figure>
+</div></aside><!--#sidebar-->
+        </div><!--#page-->
+    </div><!--.main-container-->
+    <footer id="site-footer" role="contentinfo">
+                
+            <div class="container">
+                            <div class="footer-widgets top-footer-widgets widgets-num-3">
+                                    <div class="f-widget f-widget-1">
+                        <div id="block-136" class="widget widget_block">
+<h3 class="wp-block-heading">关于</h3>
+</div><div id="block-135" class="widget widget_block widget_text">
+<p class="wp-block-paragraph"><a href="http://www.appinn.com/about/">关于我们</a><br><a href="http://www.appinn.com/contact/">联系我们</a><br><a href="https://meta.appinn.net/">继续讨论</a></p>
+</div>                    </div>
+                                        <div class="f-widget f-widget-2">
+                        <div id="block-144" class="widget widget_block"><h3 class="widget-title">分享</h3>
+
+<div class="textwidget"><p><a href="https://meta.appinn.net/c/faxian/10">发布</a></p>
+<p>提交软件、应用、服务，也可以是数码产品</p>
+<p><a href="https://meta.appinn.net/c/wen-ti-qiu-zhu/7">提问</a></p>
+<p>找软件、找应用、提问题。</p>
+</div></div>                    </div>
+                                        <div class="f-widget f-widget-3">
+                        <div id="social-profile-icons-3" class="widget social-profile-icons"><h3 class="widget-title">关注我们</h3><div class="social-profile-icons"><ul class=""><li class="social-facebook"><a title="Facebook" href="https://www.facebook.com/appinncom" ><i class="fa fa-facebook"></i></a></li><li class="social-dribbble"><a title="Telegram" href="https://t.me/appinnfeed" ><i class="fa fa-dribbble"></i></a></li><li class="social-linkedin"><a title="微信公众号" href="https://www.appinn.com/" ><i class="fa fa-linkedin"></i></a></li><li class="social-soundcloud"><a title="微博" href="https://weibo.com/appinncom" ><i class="fa fa-soundcloud"></i></a></li><li class="social-twitter"><a title="Twitter" href="https://x.com/appinn" ><i class="fa fa-twitter"></i></a></li><li class="social-rss"><a title="RSS" href="https://feed.appinn.com" ><i class="fa fa-rss"></i></a></li></ul></div></div><div id="block-128" class="widget widget_block widget_text">
+<p class="wp-block-paragraph">从这里关注我们：<a href="https://m.cmx.im/@appinn">Mastodon</a> | <a href="https://bsky.app/profile/appinn.bsky.social">Bluesky</a>｜<a href="https://discord.gg/KydHHSvY" data-type="link" data-id="https://discord.gg/KydHHSvY">Discord</a></p>
+</div><div id="block-143" class="widget widget_block"><h3 class="widget-title">版权声明</h3>
+<p>小众软件版权所有。未授权媒体、微信公众号不得使用我方内容。个人自媒体可署名、保留原始链接的情况下转载。</p></div>                    </div>
+                                    </div><!--.top-footer-widgets-->
+                        </div>
+            
+        <div class="copyrights">
+            <div class="container">C
+                <!--start copyrights-->
+<div id="copyright-note">
+<span><a href="https://www.appinn.com/" title="分享免费、小巧、实用、有趣、绿色的软件">小众软件</a> Copyright &copy; 2027.</span>
+<div class="right"><a href="https://beian.miit.gov.cn/"rel="external" >蜀ICP备15001247号-6</a></div>
+</div>
+<!--end copyrights-->
+            </div><!--.container-->
+        </div><!--.copyrights-->
+    </footer><!--footer-->
+</div><!--.main-container-wrap-->
+        <!--start footer code-->
+        <!-- Global site tag (gtag.js) - Google Analytics -->
+<script async src="https://www.googletagmanager.com/gtag/js?id=G-X8ELBWT0K2"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+
+  gtag('config', 'G-X8ELBWT0K2');
+</script>    <!--end footer code-->
+    <script type="speculationrules">
+{"prefetch":[{"source":"document","where":{"and":[{"href_matches":"/*"},{"not":{"href_matches":["/wp-*.php","/wp-admin/*","/wp-content/uploads/*","/wp-content/*","/wp-content/plugins/*","/wp-content/themes/Best_optimized/*","/*\\?(.+)"]}},{"not":{"selector_matches":"a[rel~=\"nofollow\"]"}},{"not":{"selector_matches":".no-prefetch, .no-prefetch a"}}]},"eagerness":"conservative"}]}
+</script>
+<script data-minify="1" id="appinn-likes-js" src="https://edge.appinn.com/wp-content/cache/min/1/wp-content/plugins/appinn-likes/assets/likes.js?ver=1798171479" data-rocket-defer defer></script>
+<script id="rocket-browser-checker-js-after">
+"use strict";var _createClass=function(){function defineProperties(target,props){for(var i=0;i<props.length;i++){var descriptor=props[i];descriptor.enumerable=descriptor.enumerable||!1,descriptor.configurable=!0,"value"in descriptor&&(descriptor.writable=!0),Object.defineProperty(target,descriptor.key,descriptor)}}return function(Constructor,protoProps,staticProps){return protoProps&&defineProperties(Constructor.prototype,protoProps),staticProps&&defineProperties(Constructor,staticProps),Constructor}}();function _classCallCheck(instance,Constructor){if(!(instance instanceof Constructor))throw new TypeError("Cannot call a class as a function")}var RocketBrowserCompatibilityChecker=function(){function RocketBrowserCompatibilityChecker(options){_classCallCheck(this,RocketBrowserCompatibilityChecker),this.passiveSupported=!1,this._checkPassiveOption(this),this.options=!!this.passiveSupported&&options}return _createClass(RocketBrowserCompatibilityChecker,[{key:"_checkPassiveOption",value:function(self){try{var options={get passive(){return!(self.passiveSupported=!0)}};window.addEventListener("test",null,options),window.removeEventListener("test",null,options)}catch(err){self.passiveSupported=!1}}},{key:"initRequestIdleCallback",value:function(){!1 in window&&(window.requestIdleCallback=function(cb){var start=Date.now();return setTimeout(function(){cb({didTimeout:!1,timeRemaining:function(){return Math.max(0,50-(Date.now()-start))}})},1)}),!1 in window&&(window.cancelIdleCallback=function(id){return clearTimeout(id)})}},{key:"isDataSaverModeOn",value:function(){return"connection"in navigator&&!0===navigator.connection.saveData}},{key:"supportsLinkPrefetch",value:function(){var elem=document.createElement("link");return elem.relList&&elem.relList.supports&&elem.relList.supports("prefetch")&&window.IntersectionObserver&&"isIntersecting"in IntersectionObserverEntry.prototype}},{key:"isSlowConnection",value:function(){return"connection"in navigator&&"effectiveType"in navigator.connection&&("2g"===navigator.connection.effectiveType||"slow-2g"===navigator.connection.effectiveType)}}]),RocketBrowserCompatibilityChecker}();
+//# sourceURL=rocket-browser-checker-js-after
+</script>
+<script id="rocket-preload-links-js-extra">
+var RocketPreloadLinksConfig = {"excludeUris":"/(.*)sitemap(.*).xml/|/(?:.+/)?feed(?:/(?:.+/?)?)?$|/(?:.+/)?embed/|/(index.php/)?(.*)wp-json(/.*|$)|/refer/|/go/|/recommend/|/recommends/","usesTrailingSlash":"1","imageExt":"jpg|jpeg|gif|png|tiff|bmp|webp|avif|pdf|doc|docx|xls|xlsx|php","fileExt":"jpg|jpeg|gif|png|tiff|bmp|webp|avif|pdf|doc|docx|xls|xlsx|php|html|htm","siteUrl":"https://www.appinn.com","onHoverDelay":"100","rateThrottle":"3"};
+//# sourceURL=rocket-preload-links-js-extra
+</script>
+<script id="rocket-preload-links-js-after">
+(function() {
+"use strict";var r="function"==typeof Symbol&&"symbol"==typeof Symbol.iterator?function(e){return typeof e}:function(e){return e&&"function"==typeof Symbol&&e.constructor===Symbol&&e!==Symbol.prototype?"symbol":typeof e},e=function(){function i(e,t){for(var n=0;n<t.length;n++){var i=t[n];i.enumerable=i.enumerable||!1,i.configurable=!0,"value"in i&&(i.writable=!0),Object.defineProperty(e,i.key,i)}}return function(e,t,n){return t&&i(e.prototype,t),n&&i(e,n),e}}();function i(e,t){if(!(e instanceof t))throw new TypeError("Cannot call a class as a function")}var t=function(){function n(e,t){i(this,n),this.browser=e,this.config=t,this.options=this.browser.options,this.prefetched=new Set,this.eventTime=null,this.threshold=1111,this.numOnHover=0}return e(n,[{key:"init",value:function(){!this.browser.supportsLinkPrefetch()||this.browser.isDataSaverModeOn()||this.browser.isSlowConnection()||(this.regex={excludeUris:RegExp(this.config.excludeUris,"i"),images:RegExp(".("+this.config.imageExt+")$","i"),fileExt:RegExp(".("+this.config.fileExt+")$","i")},this._initListeners(this))}},{key:"_initListeners",value:function(e){-1<this.config.onHoverDelay&&document.addEventListener("mouseover",e.listener.bind(e),e.listenerOptions),document.addEventListener("mousedown",e.listener.bind(e),e.listenerOptions),document.addEventListener("touchstart",e.listener.bind(e),e.listenerOptions)}},{key:"listener",value:function(e){var t=e.target.closest("a"),n=this._prepareUrl(t);if(null!==n)switch(e.type){case"mousedown":case"touchstart":this._addPrefetchLink(n);break;case"mouseover":this._earlyPrefetch(t,n,"mouseout")}}},{key:"_earlyPrefetch",value:function(t,e,n){var i=this,r=setTimeout(function(){if(r=null,0===i.numOnHover)setTimeout(function(){return i.numOnHover=0},1e3);else if(i.numOnHover>i.config.rateThrottle)return;i.numOnHover++,i._addPrefetchLink(e)},this.config.onHoverDelay);t.addEventListener(n,function e(){t.removeEventListener(n,e,{passive:!0}),null!==r&&(clearTimeout(r),r=null)},{passive:!0})}},{key:"_addPrefetchLink",value:function(i){return this.prefetched.add(i.href),new Promise(function(e,t){var n=document.createElement("link");n.rel="prefetch",n.href=i.href,n.onload=e,n.onerror=t,document.head.appendChild(n)}).catch(function(){})}},{key:"_prepareUrl",value:function(e){if(null===e||"object"!==(void 0===e?"undefined":r(e))||!1 in e||-1===["http:","https:"].indexOf(e.protocol))return null;var t=e.href.substring(0,this.config.siteUrl.length),n=this._getPathname(e.href,t),i={original:e.href,protocol:e.protocol,origin:t,pathname:n,href:t+n};return this._isLinkOk(i)?i:null}},{key:"_getPathname",value:function(e,t){var n=t?e.substring(this.config.siteUrl.length):e;return n.startsWith("/")||(n="/"+n),this._shouldAddTrailingSlash(n)?n+"/":n}},{key:"_shouldAddTrailingSlash",value:function(e){return this.config.usesTrailingSlash&&!e.endsWith("/")&&!this.regex.fileExt.test(e)}},{key:"_isLinkOk",value:function(e){return null!==e&&"object"===(void 0===e?"undefined":r(e))&&(!this.prefetched.has(e.href)&&e.origin===this.config.siteUrl&&-1===e.href.indexOf("?")&&-1===e.href.indexOf("#")&&!this.regex.excludeUris.test(e.href)&&!this.regex.images.test(e.href))}}],[{key:"run",value:function(){"undefined"!=typeof RocketPreloadLinksConfig&&new n(new RocketBrowserCompatibilityChecker({capture:!0,passive:!0}),RocketPreloadLinksConfig).init()}}]),n}();t.run();
+}());
+
+//# sourceURL=rocket-preload-links-js-after
+</script>
+<script id="splide-js" src="https://edge.appinn.com/wp-content/themes/Best_optimized/js/splide.min.js" data-rocket-defer defer></script>
+<script data-minify="1" id="splide-script-js" src="https://edge.appinn.com/wp-content/cache/min/1/wp-content/themes/Best_optimized/js/splide-script.js?ver=1798169051" data-rocket-defer defer></script>
+<script data-minify="1" id="mobile-menu-js" src="https://edge.appinn.com/wp-content/cache/min/1/wp-content/themes/Best_optimized/js/mobile-menu.js?ver=1798169051" data-rocket-defer defer></script>
+<script data-minify="1" id="appinn-color-mode-js" src="https://edge.appinn.com/wp-content/cache/min/1/wp-content/themes/Best_optimized/js/theme-mode.js?ver=1798169051"></script>
+<script>window.lazyLoadOptions={elements_selector:"iframe[data-lazy-src]",data_src:"lazy-src",data_srcset:"lazy-srcset",data_sizes:"lazy-sizes",class_loading:"lazyloading",class_loaded:"lazyloaded",threshold:300,callback_loaded:function(element){if(element.tagName==="IFRAME"&&element.dataset.rocketLazyload=="fitvidscompatible"){if(element.classList.contains("lazyloaded")){if(typeof window.jQuery!="undefined"){if(jQuery.fn.fitVids){jQuery(element).parent().fitVids()}}}}}};window.addEventListener('LazyLoad::Initialized',function(e){var lazyLoadInstance=e.detail.instance;if(window.MutationObserver){var observer=new MutationObserver(function(mutations){var image_count=0;var iframe_count=0;var rocketlazy_count=0;mutations.forEach(function(mutation){for(var i=0;i<mutation.addedNodes.length;i++){if(typeof mutation.addedNodes[i].getElementsByTagName!=='function'){continue}
+if(typeof mutation.addedNodes[i].getElementsByClassName!=='function'){continue}
+images=mutation.addedNodes[i].getElementsByTagName('img');is_image=mutation.addedNodes[i].tagName=="IMG";iframes=mutation.addedNodes[i].getElementsByTagName('iframe');is_iframe=mutation.addedNodes[i].tagName=="IFRAME";rocket_lazy=mutation.addedNodes[i].getElementsByClassName('rocket-lazyload');image_count+=images.length;iframe_count+=iframes.length;rocketlazy_count+=rocket_lazy.length;if(is_image){image_count+=1}
+if(is_iframe){iframe_count+=1}}});if(image_count>0||iframe_count>0||rocketlazy_count>0){lazyLoadInstance.update()}});var b=document.getElementsByTagName("body")[0];var config={childList:!0,subtree:!0};observer.observe(b,config)}},!1)</script><script data-no-minify="1" async src="https://edge.appinn.com/wp-content/plugins/wp-rocket/assets/js/lazyload/17.8.3/lazyload.min.js"></script><script>function lazyLoadImg(id,l){var s='https://i.ytimg.com/vi/ID/hqdefault.jpg'.replace("ID",id),img=document.createElement("img");if(false&&!l&&false){img.setAttribute("loading","lazy");img.setAttribute("src",s);}else if(false&&!l&&!false){img.setAttribute("data-lazy-src",s);}else{img.setAttribute("src",s);}img.setAttribute("width","480");img.setAttribute("height","360");return img;}function lazyLoadThumb(id,alt,l){if(!/^[A-Za-z0-9_-]{11}$/.test(id)){return null;}var frag=document.createDocumentFragment(),img=lazyLoadImg(id,l);img.setAttribute("alt",alt);frag.appendChild(img);var btn=document.createElement("button");btn.setAttribute("class","play");btn.setAttribute("aria-label","Play YouTube video");frag.appendChild(btn);return frag;}function lazyLoadYoutubeIframe(){var src=this.parentNode.dataset.src,url;try{url=new URL(src,"https://www.youtube.com");}catch(err){return;}if("https:"!==url.protocol&&"http:"!==url.protocol){return;}if(["youtube.com","www.youtube.com","youtube-nocookie.com","www.youtube-nocookie.com"].indexOf(url.hostname)===-1){return;}if(url.username||url.password||url.port){return;}if(!/^\/embed\/[A-Za-z0-9_-]{11}\/?$/.test(url.pathname)){return;}url=new URL("https://"+url.hostname+url.pathname.replace(/\/$/,""));var query=this.parentNode.dataset.query||"";new URLSearchParams(query).forEach(function(v,k){url.searchParams.set(k,v);});url.searchParams.set("autoplay","1");var e=document.createElement("iframe");e.setAttribute("src",url.href);e.setAttribute("frameborder","0");e.setAttribute("allowfullscreen","1");e.setAttribute("allow","accelerometer; autoplay; encrypted-media; gyroscope; picture-in-picture");this.parentNode.parentNode.replaceChild(e,this.parentNode);}document.addEventListener("DOMContentLoaded",function(){var exclusions=["-804x350.jpg"];var e,t,frag,u,l,a=document.getElementsByClassName("rll-youtube-player");for(t=0;t<a.length;t++){u='https://i.ytimg.com/vi/ID/hqdefault.jpg'.replace("ID",a[t].dataset.id);l=exclusions.some(function(exclusion){return u.indexOf(exclusion)!==-1;});e=document.createElement("div");e.setAttribute("data-id",a[t].dataset.id);e.setAttribute("data-query",a[t].dataset.query);e.setAttribute("data-src",a[t].dataset.src);frag=lazyLoadThumb(a[t].dataset.id,a[t].dataset.alt,l);if(!frag){continue;}e.appendChild(frag);a[t].appendChild(e);e.querySelector(".play").onclick=lazyLoadYoutubeIframe;}});</script><script>var rocket_beacon_data = {"ajax_url":"https:\/\/www.appinn.com\/wp-admin\/admin-ajax.php","nonce":"f293ce8864","url":"https:\/\/www.appinn.com\/qbasically","is_mobile":false,"width_threshold":1600,"height_threshold":700,"delay":500,"debug":null,"status":{"preconnect_external_domain":true},"preconnect_external_domain_elements":["link","script","iframe"],"preconnect_external_domain_exclusions":["static.cloudflareinsights.com","rel=\"profile\"","rel=\"preconnect\"","rel=\"dns-prefetch\"","rel=\"icon\""]}</script><script data-name="wpr-wpr-beacon" src='https://www.appinn.com/wp-content/plugins/wp-rocket/assets/js/wpr-beacon.min.js' async></script></body>
+</html>
+
+<!-- Performance optimized by Redis Object Cache. Learn more: https://wprediscache.com -->
+
+<!-- This website is like a Rocket, isn't it? Performance optimized by WP Rocket. Learn more: https://wp-rocket.me - Debug: cached@1798802833 -->

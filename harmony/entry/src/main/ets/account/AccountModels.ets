@@ -2,6 +2,7 @@ import { cryptoFramework } from '@kit.CryptoArchitectureKit';
 import { buffer } from '@kit.ArkTS';
 import { Logger } from '../common/Logger';
 import { md5Hex } from '../common/Md5';
+import { t } from '../common/I18n';
 
 /** Account types. 1..6 mirror Android; Miniflux (7) is a HarmonyOS extension
  *  because Android only supports Miniflux through its GReader-compatible API. */
@@ -51,12 +52,21 @@ export function defaultAccountFields(): AccountSyncFields {
   return result;
 }
 
-/** JSON shape shared by FeverSecurityKey / GoogleReaderSecurityKey / FreshRSSSecurityKey. */
+/** JSON shape shared by all remote account types. The optional OAuth fields
+ *  are only populated for AccountType.INOREADER: Inoreader has no password
+ *  login, so it stores the user's own OAuth application id/secret, the
+ *  redirect URI registered with Inoreader, and the long-lived refresh token.
+ *  They are optional to keep older credential JSON (and tests/fixtures that
+ *  build the four base fields) valid. */
 export interface RemoteCredentials {
   serverUrl: string;
   username: string;
   password: string;
   clientCertificateAlias: string;
+  oauthClientId?: string;
+  oauthClientSecret?: string;
+  oauthRefreshToken?: string;
+  oauthRedirectUri?: string;
 }
 
 export function emptyCredentials(): RemoteCredentials {
@@ -72,13 +82,13 @@ export function accountTypeName(type: AccountType): string {
     case AccountType.FEEDLY: return 'Feedly';
     case AccountType.INOREADER: return 'Inoreader';
     case AccountType.MINIFLUX: return 'Miniflux';
-    default: return '未知';
+    default: return t('account_type_unknown');
   }
 }
 
 /** Short label used in page headers: "本地" instead of the product name. */
 export function accountTypeShortName(type: AccountType): string {
-  return type === AccountType.LOCAL ? '本地' : accountTypeName(type);
+  return type === AccountType.LOCAL ? t('account_type_local') : accountTypeName(type);
 }
 
 export function isValidAccountType(type: number): boolean {
@@ -86,7 +96,7 @@ export function isValidAccountType(type: number): boolean {
 }
 
 export function usesLocalService(type: AccountType): boolean {
-  return type === AccountType.LOCAL || type === AccountType.FEEDLY || type === AccountType.INOREADER;
+  return type === AccountType.LOCAL || type === AccountType.FEEDLY;
 }
 
 // ----------------------------- ID conventions -----------------------------
@@ -157,9 +167,10 @@ function fromBytes(bytes: Uint8Array): string {
   }
 }
 
-/** cryptoFramework APIs are @throws and their syscaps are not declared for every
- *  device type. Each call is wrapped in exception handling that logs and
- *  rethrows, so a missing capability surfaces as a handled error. */
+/** Legacy credential codec (DES-ECB, key derived from the Android-compatible
+ *  constant). Kept ONLY to decode rows written by older builds and migrate
+ *  them into CredentialVault (Asset Store Kit); new credentials are never
+ *  written with it on devices that provide the Asset syscap. */
 export class CredentialCodec {
   private static key(): cryptoFramework.SymKey {
     try {
@@ -199,6 +210,10 @@ export class CredentialCodec {
         username: parsed.username ?? '',
         password: parsed.password ?? '',
         clientCertificateAlias: parsed.clientCertificateAlias ?? '',
+        oauthClientId: parsed.oauthClientId ?? '',
+        oauthClientSecret: parsed.oauthClientSecret ?? '',
+        oauthRefreshToken: parsed.oauthRefreshToken ?? '',
+        oauthRedirectUri: parsed.oauthRedirectUri ?? '',
       };
     } catch (error) {
       Logger.error(`Decode credentials failed: ${(error as Error).message}`);

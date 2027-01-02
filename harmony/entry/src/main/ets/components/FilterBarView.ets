@@ -1,20 +1,21 @@
 import { HdsTabs, hdsMaterial, HdsTabsBackgroundStyle } from '@kit.UIDesignKit';
 import { FILTER_ALL, FILTER_STARRED, FILTER_UNREAD } from '../common/Constants';
+import { t } from '../common/I18n';
 import {
   themeSurfaceColor, themePrimaryColor, withAlpha, uiFontSize, uiFont,
 } from '../common/UiKit';
 
 interface FilterTab {
   key: string;
-  label: string;
+  labelKey: string;
   icon: Resource;
 }
 
 // Unread first so HdsTabs' default selected index (0) is the Android default filter.
 const FILTER_TABS: FilterTab[] = [
-  { key: FILTER_UNREAD, label: '未读', icon: $r('app.media.ic_filter_unread') },
-  { key: FILTER_STARRED, label: '星标', icon: $r('app.media.ic_filter_star') },
-  { key: FILTER_ALL, label: '全部', icon: $r('app.media.ic_filter_all') },
+  { key: FILTER_UNREAD, labelKey: 'filter_unread', icon: $r('app.media.ic_filter_unread') },
+  { key: FILTER_STARRED, labelKey: 'filter_starred', icon: $r('app.media.ic_filter_star') },
+  { key: FILTER_ALL, labelKey: 'filter_all', icon: $r('app.media.ic_filter_all') },
 ];
 
 /** HarmonyOS 7 native floating bottom tab bar (HdsTabs + barFloatingStyle). */
@@ -70,7 +71,7 @@ export struct FilterBarView {
   private tabBar(tab: FilterTab): BottomTabBarStyle {
     // Same rule as the navigation-bar icons: the highlight (selected) color
     // follows the theme palette; unselected stays at the system neutral gray.
-    return new BottomTabBarStyle(tab.icon, tab.label)
+    return new BottomTabBarStyle(tab.icon, t(tab.labelKey))
       .iconStyle({ selectedColor: this.accentColor() })
       .labelStyle({
         selectedColor: this.accentColor(),

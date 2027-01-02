@@ -9,6 +9,7 @@ import {
   themeSecondaryColor, themeSurfaceColor, themeTextColor,
 } from '../common/UiKit';
 import { ToastUtil } from '../common/ToastUtil';
+import { t } from '../common/I18n';
 import { DANGER_COLOR } from '../common/ThemePalette';
 
 /** Add-subscription screen: URL entry plus a few suggested feeds. */
@@ -51,10 +52,10 @@ export struct SubscribeView {
     this.errorMessage = '';
     try {
       await rssRepository.subscribe(url);
-      ToastUtil.show(this.getUIContext(), '订阅成功');
+      ToastUtil.show(this.getUIContext(), t('feed_subscribe_success'));
       goBack();
     } catch (error) {
-      this.errorMessage = `订阅失败：${(error as Error).message}`;
+      this.errorMessage = t('feed_subscribe_failed_prefix') + (error as Error).message;
     } finally {
       this.isSubmitting = false;
     }
@@ -70,7 +71,7 @@ export struct SubscribeView {
   navTitleContent(): void {
     HeaderTitleRow({
       leadingIcon: $r('app.media.ic_back'),
-      headerTitle: '添加订阅',
+      headerTitle: t('feed_subscribe_title'),
       padTop: 14,
       padBottom: 4,
       showActions: false,
@@ -96,7 +97,7 @@ export struct SubscribeView {
       Column() {
 
         Column() {
-          Text('RSS / Atom 地址').fontFamily(this.appFont())
+          Text(t('feed_subscribe_page_url_label')).fontFamily(this.appFont())
             .fontSize(this.fs(14))
             .fontColor(this.secondaryColor())
             .alignSelf(ItemAlign.Start)
@@ -123,7 +124,7 @@ export struct SubscribeView {
               .alignSelf(ItemAlign.Start)
           }
 
-          Button(this.isSubmitting ? '正在抓取…' : '订阅')
+          Button(this.isSubmitting ? t('feed_subscribe_loading') : t('feed_subscribe_action'))
             .fontFamily(this.appFont())
             .fontSize(this.fs(15))
             .width('100%')
@@ -134,7 +135,7 @@ export struct SubscribeView {
             .enabled(!this.isSubmitting)
             .onClick(() => this.submit(this.url))
 
-          Text('推荐订阅').fontFamily(this.appFont())
+          Text(t('feed_subscribe_recommended')).fontFamily(this.appFont())
             .fontSize(this.fs(14))
             .fontColor(this.secondaryColor())
             .margin({ top: 32, bottom: 8 })
@@ -143,7 +144,7 @@ export struct SubscribeView {
           ForEach(SUGGESTED_FEEDS, (suggestion: FeedSuggestion) => {
             Row() {
               Column() {
-                Text(suggestion.title).fontFamily(this.appFont())
+                Text(t(suggestion.titleKey)).fontFamily(this.appFont())
                   .fontSize(this.fs(15))
                   .fontColor(this.textColor())
                 Text(suggestion.url).fontFamily(this.appFont())

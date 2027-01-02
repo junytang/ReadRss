@@ -323,8 +323,8 @@ export default function databaseTest(): void {
       };
       await database.upsertFeeds([f1, f2], 'acc1');
       expect(sqls.length).assertEqual(1);
-      expect(sqls[0].indexOf('INSERT OR REPLACE INTO feed') >= 0).assertTrue();
-      expect(sqls[0].indexOf('(?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?)') >= 0).assertTrue();
+      expect(sqls[0].indexOf('INSERT INTO feed') >= 0).assertTrue();
+      expect(sqls[0].indexOf('(?, ?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?, ?)') >= 0).assertTrue();
       mock.clear(database);
     });
 
@@ -385,6 +385,46 @@ export default function databaseTest(): void {
       for (const args of argsets) {
         expect(args[args.length - 1]).assertEqual(5000);
       }
+      mock.clear(database);
+    });
+
+    it('deleteFeedKeepingStarred removes only unstarred articles and the feed row', 0, async () => {
+      const mock: MockKit = new MockKit();
+      const sqls: string[] = [];
+      const fakeStore: FakeStore = new FakeStore();
+      fakeStore.onExec = (sql: string): Promise<void> => { sqls.push(sql); return Promise.resolve(); };
+      const dbMock = mock.mockPrivateFunc(database, 'db');
+      when(dbMock)().afterReturn(fakeStore as object as relationalStore.RdbStore);
+
+      await database.deleteFeedKeepingStarred('f1');
+      expect(sqls.length).assertEqual(2);
+      expect(sqls[0].indexOf('DELETE FROM article WHERE feed_id = ? AND is_starred = 0') >= 0).assertTrue();
+      expect(sqls[1].indexOf('DELETE FROM feed WHERE id = ?') >= 0).assertTrue();
+      mock.clear(database);
+    });
+
+    it('updateLocalArticlesInPlace updates only parsed fields and keeps read/star/full content', 0, async () => {
+      const mock: MockKit = new MockKit();
+      const sqls: string[] = [];
+      const fakeStore: FakeStore = new FakeStore();
+      fakeStore.onExec = (sql: string): Promise<void> => { sqls.push(sql); return Promise.resolve(); };
+      const dbMock = mock.mockPrivateFunc(database, 'db');
+      when(dbMock)().afterReturn(fakeStore as object as relationalStore.RdbStore);
+      const article: Article = {
+        id: 'a1', feedId: 'f1', feedTitle: 'F', title: 'New title', author: 'A',
+        link: 'https://x/1', summary: 's', content: 'c', fullContent: '', imageUrl: '',
+        publishedAt: 123, isRead: false, isStarred: false,
+      };
+
+      await database.updateLocalArticlesInPlace([article], 'acc1');
+      expect(sqls.length).assertEqual(1);
+      const sql: string = sqls[0];
+      expect(sql.indexOf('UPDATE article SET feed_title = ?, title = ?, author = ?, link = ?, summary = ?') >= 0).assertTrue();
+      expect(sql.indexOf('AND (feed_title <> ? OR title <> ?') >= 0).assertTrue();
+      // User state and cached full text must never be part of the update.
+      expect(sql.indexOf('is_read') < 0).assertTrue();
+      expect(sql.indexOf('is_starred') < 0).assertTrue();
+      expect(sql.indexOf('full_content') < 0).assertTrue();
       mock.clear(database);
     });
 

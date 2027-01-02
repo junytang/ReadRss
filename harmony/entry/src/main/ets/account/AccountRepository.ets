@@ -3,18 +3,21 @@ import { settingsStore } from '../data/SettingsStore';
 import {
   Account,
   AccountType,
-  CredentialCodec,
   EMPTY_SECURITY_KEY,
   RemoteCredentials,
   allocateAccountId,
   dbId,
   emptyCredentials,
 } from './AccountModels';
+import { CredentialVault } from './CredentialVault';
+import { readStatusStore } from '../rss/ReadStatusStore';
 import { Feed, FeedGroup } from '../model/Models';
 import { Logger } from '../common/Logger';
 import { gReaderTokenStore } from '../rss/GReaderTokenStore';
+import { INOREADER_BASE_URL, inoreaderTokenIdentity } from '../rss/InoreaderOAuth';
 import { markAccountDeleted } from './AccountTombstones';
 import { clearFeedSyncStates } from '../rss/FeedSyncStatus';
+import { removeFeedSecrets } from '../rss/FeedAuth';
 
 export const DEFAULT_GROUP_SUFFIX: string = 'read_you_app_default_group';
 const INITIAL_FEED_URL: string = 'https://github.com/ReadYouApp/ReadYou/releases.atom';
@@ -155,7 +158,7 @@ class ReadYouAccountRepository {
       type: type,
       securityKey: type === AccountType.LOCAL
         ? EMPTY_SECURITY_KEY
-        : CredentialCodec.encodeCredentials(credentials),
+        : CredentialVault.put(id, credentials),
       updateAt: null,
       lastArticleId: null,
       // Product default: manual (no period background task).
@@ -183,8 +186,13 @@ class ReadYouAccountRepository {
   }
 
   async update(account: Account, credentials?: RemoteCredentials): Promise<void> {
-    if (credentials && account.type !== AccountType.LOCAL) {
-      account.securityKey = CredentialCodec.encodeCredentials(credentials);
+    if (account.type === AccountType.LOCAL) {
+      // Switching a remote account to the local type must not leave its old
+      // secret orphaned in the vault.
+      account.securityKey = EMPTY_SECURITY_KEY;
+      CredentialVault.remove(account.id);
+    } else if (credentials) {
+      account.securityKey = CredentialVault.put(account.id, credentials);
     }
     await database.updateAccount(account);
     this.invalidateAccount(account.id);
@@ -204,7 +212,21 @@ class ReadYouAccountRepository {
     // otherwise the token outlives the account and would be silently reused
     // by a later account pointing at the same server (review fix 4.4).
     const account: Account | undefined = await database.getAccount(id);
+    // Collect feed ids first: their vault-held per-feed secrets (HTTP password,
+    // custom headers) must be wiped together with the feeds.
+    let feedIds: string[] = [];
+    try {
+      feedIds = await database.listFeedIds(id);
+    } catch (error) {
+      Logger.warn(`Feed id scan for account removal failed: ${(error as Error).message}`);
+    }
     await database.deleteAccount(id);
+    for (const feedId of feedIds) {
+      removeFeedSecrets(feedId);
+    }
+    // Discard pending read/star marks belonging to the deleted account so a
+    // later flush cannot push them under another account's server connection.
+    readStatusStore.clearAccount(id);
     // Drop the deleted account's runtime fetch states too: a stale Failed mark
     // would otherwise outlive the account (and never be cleared, since ids are
     // no longer reused it would just leak).
@@ -212,6 +234,8 @@ class ReadYouAccountRepository {
     if (account !== undefined
       && (account.type === AccountType.GOOGLE_READER || account.type === AccountType.FRESH_RSS)) {
       try {
+        // Read the credentials BEFORE removing the vault entry: token cleanup
+        // needs the server URL and username.
         const credentials: RemoteCredentials = this.credentials(account);
         await gReaderTokenStore.clear(credentials.serverUrl, credentials.username);
       } catch (error) {
@@ -219,7 +243,22 @@ class ReadYouAccountRepository {
         // never block the account deletion itself.
         Logger.warn(`GReader token cleanup failed: ${(error as Error).message}`);
       }
+    } else if (account !== undefined && account.type === AccountType.INOREADER) {
+      try {
+        // OAuth access tokens are cached under the client-id-scoped identity;
+        // the refresh token itself lives in the vault and is removed below.
+        const credentials: RemoteCredentials = this.credentials(account);
+        await gReaderTokenStore.clear(
+          INOREADER_BASE_URL,
+          inoreaderTokenIdentity(credentials.oauthClientId ?? '', credentials.username)
+        );
+      } catch (error) {
+        Logger.warn(`Inoreader token cleanup failed: ${(error as Error).message}`);
+      }
     }
+    // Drop the secret from the OS vault as well: no orphaned credential can
+    // outlive the account row.
+    CredentialVault.remove(id);
     // Token cleanup above decoded credentials again; drop that transient
     // cache entry so a deleted account leaves no plaintext password in memory.
     this.invalidateAccount(id);
@@ -230,6 +269,35 @@ class ReadYouAccountRepository {
       await settingsStore.setActiveAccountId(remaining[0].id);
     }
     return true;
+  }
+
+  /** Persist a rotated Inoreader refresh token. Only the vault secret is
+   *  rewritten: updating the whole account row here could clobber sync
+   *  cursors or settings changed while the refresh was in flight. */
+  async updateOAuthRefreshToken(account: Account, refreshToken: string): Promise<void> {
+    if (account.type !== AccountType.INOREADER || refreshToken.length === 0) {
+      return;
+    }
+    const current: RemoteCredentials = this.credentials(account);
+    if ((current.oauthRefreshToken ?? '') === refreshToken) {
+      return;
+    }
+    const updated: RemoteCredentials = {
+      serverUrl: current.serverUrl,
+      username: current.username,
+      password: current.password,
+      clientCertificateAlias: current.clientCertificateAlias,
+      oauthClientId: current.oauthClientId ?? '',
+      oauthClientSecret: current.oauthClientSecret ?? '',
+      oauthRefreshToken: refreshToken,
+      oauthRedirectUri: current.oauthRedirectUri ?? '',
+    };
+    const marker: string = CredentialVault.put(account.id, updated);
+    if (marker !== account.securityKey) {
+      await database.updateAccountSecurityKey(account.id, marker);
+      account.securityKey = marker;
+    }
+    this.invalidateAccount(account.id);
   }
 
   switchTo(id: string): Promise<void> {
@@ -249,7 +317,7 @@ class ReadYouAccountRepository {
     if (cached !== undefined) {
       this.credentialCache.delete(key);
     }
-    const decoded: RemoteCredentials = CredentialCodec.decodeCredentials(account.securityKey);
+    const decoded: RemoteCredentials = CredentialVault.get(account.id, account.securityKey);
     while (this.credentialCache.size >= ReadYouAccountRepository.MAX_CREDENTIAL_CACHE) {
       const oldest: string | undefined = this.credentialCache.keys().next().value;
       if (oldest === undefined) {

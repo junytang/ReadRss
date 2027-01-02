@@ -59,6 +59,28 @@ export default function serviceTest(): void {
       mock.clear(svc);
     });
 
+    it('FreshRSS sends the cutoff in microseconds to mark-all-as-read', 0, async () => {
+      const mock: MockKit = new MockKit();
+      const svc: GoogleReaderSyncService = new GoogleReaderSyncService();
+      const a: Account = account();
+      a.type = AccountType.FRESH_RSS;
+      const fakeApi: GoogleReaderApi = new GoogleReaderApi('https://x', 'u', 'p');
+      const apiFn = mock.mockPrivateFunc(svc, 'api');
+      when(apiFn)(a).afterReturn(fakeApi);
+      const markFn = mock.mockPrivateFunc(fakeApi, 'markAllAsRead');
+      // FreshRSS compares ts against entry ids = seconds + 6-digit microseconds.
+      when(markFn)('user/-/state/com.google/reading-list', 6000000)
+        .afterReturn(Promise.resolve('OK'));
+      const dbFn = mock.mockFunc(database, database.setAllRead);
+      when(dbFn)(a.id, true, 6000).afterReturn(Promise.resolve());
+
+      await svc.markAllRead(a, '', '', true, 6000);
+      mock.verify('markAllAsRead', ['user/-/state/com.google/reading-list', 6000000]).once();
+      mock.clear(database);
+      mock.clear(fakeApi);
+      mock.clear(svc);
+    });
+
     it('Fever converts ms to seconds for markFeed and keeps the cutoff locally', 0, async () => {
       const mock: MockKit = new MockKit();
       const svc: FeverSyncService = new FeverSyncService();

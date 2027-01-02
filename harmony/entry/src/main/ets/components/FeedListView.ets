@@ -1,3 +1,4 @@
+import { t } from '../common/I18n';
 import { Feed, FeedGroup } from '../model/Models';
 import { openAccounts } from '../common/NavigationService';
 import { uiFontSize, uiFont, themeSurfaceColor, themeTextColor, themeSecondaryColor, themePrimaryColor, themeSelectedBgColor } from '../common/UiKit';
@@ -186,7 +187,9 @@ export struct FeedListView {
     for (const row of rows) {
       if (row.feed !== undefined) {
         const feed: Feed = row.feed;
-        row.key = `${row.key}:${this.badgeCount(feed)}:${feedSyncState(feed.id)}`;
+        const hasError: number = (feed.lastError ?? '').length > 0 ? 1 : 0;
+        row.key = `${row.key}:${this.badgeCount(feed)}:${feedSyncState(feed.id)}:${hasError}:`
+          + `${feed.paused === true ? 1 : 0}`;
       }
     }
     return rows;
@@ -211,7 +214,7 @@ export struct FeedListView {
         .fillColor(this.primaryColor())
         .margin({ right: 10 })
       Column() {
-        Text(this.accountName.length > 0 ? this.accountName : '订阅源')
+        Text(this.accountName.length > 0 ? this.accountName : t('feed_list_fallback_title'))
           .fontFamily(this.appFont())
           .fontSize(this.fs(18))
           .fontWeight(FontWeight.Medium)
@@ -243,6 +246,7 @@ export struct FeedListView {
       .justifyContent(FlexAlign.Center)
       .alignItems(VerticalAlign.Center)
       .margin({ right: 6 })
+      .accessibilityText(t('feed_subscribe_title'))
       .onClick(() => this.onAddFeed())
 
       Row() {
@@ -255,6 +259,7 @@ export struct FeedListView {
       .height(28)
       .justifyContent(FlexAlign.Center)
       .alignItems(VerticalAlign.Center)
+      .accessibilityText(t('feed_list_close_a11y'))
       .onClick(() => this.onClose())
     }
     .width('100%')
@@ -331,10 +336,9 @@ export struct FeedListView {
   @Builder
   editAction(feed: Feed): void {
     Row() {
-      Image($r('app.media.ic_edit'))
-        .width(22)
-        .height(22)
-        .fillColor(this.primaryColor())
+      SymbolGlyph($r('sys.symbol.square_and_pencil'))
+        .fontSize(20)
+        .fontColor([this.primaryColor()])
     }
     .width(40)
     .height(40)
@@ -343,11 +347,13 @@ export struct FeedListView {
     .margin({ left: 8, right: 8 })
     .backgroundColor(this.selectedBg())
     .borderRadius(26)
+    .accessibilityText(t('feed_list_edit_a11y', feed.title))
     .onClick(() => this.onEditFeed(feed))
   }
 
-  /** Trailing per-feed fetch indicator: spinner while fetching, red "!" when
-   *  the last fetch failed. Idle/Ok rows render nothing. */
+  /** Trailing per-feed fetch indicator: spinner while fetching, "paused"
+   *  label for suspended feeds, red "!" when the last fetch failed (the error
+   *  is persisted on the feed row, so the mark survives a restart). */
   @Builder
   feedSyncIndicator(feed: Feed): void {
     if (this.feedSyncStateTick >= 0 && feedSyncState(feed.id) === FeedSyncState.Loading) {
@@ -356,7 +362,13 @@ export struct FeedListView {
         .height(16)
         .color(this.secondaryColor())
         .margin({ left: 6 })
-    } else if (feedSyncState(feed.id) === FeedSyncState.Failed) {
+    } else if (feed.paused === true) {
+      Text(t('feed_paused_badge'))
+        .fontFamily(this.appFont())
+        .fontSize(this.fs(11))
+        .fontColor(this.secondaryColor())
+        .margin({ left: 6 })
+    } else if (feedSyncState(feed.id) === FeedSyncState.Failed || (feed.lastError ?? '').length > 0) {
       Text('!')
         .fontFamily(this.appFont())
         .fontSize(this.fs(11))
@@ -421,7 +433,7 @@ export struct FeedListView {
         }
         if (this.feeds.length === 0) {
           ListItem() {
-            Text(this.currentFilter === FILTER_ALL ? '还没有订阅源' : '该筛选下没有订阅源')
+            Text(this.currentFilter === FILTER_ALL ? t('list_empty_no_feeds') : t('feed_list_empty_filter'))
               .fontFamily(this.appFont())
               .fontSize(this.fs(13))
               .fontColor(this.secondaryColor())

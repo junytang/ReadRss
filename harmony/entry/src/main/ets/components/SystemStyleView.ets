@@ -14,6 +14,7 @@ import {
   THEME_MODE_AUTO, THEME_MODE_DARK,
 } from '../model/ThemeMode';
 import { THEME_PALETTES, ThemePalette } from '../common/ThemePalette';
+import { t } from '../common/I18n';
 
 /** Swatch geometry: paletteItem is 72vp wide and the Row uses 12vp spacing. */
 const THEME_ITEM_PITCH: number = 84;
@@ -156,7 +157,7 @@ export struct SystemStyleView {
           : (this.darkMode ? palette.dividerDark : palette.dividerLight),
       })
       .borderRadius(8)
-      Text(palette.name)
+      Text(t(palette.nameKey))
         .fontSize(this.fs(13)).fontFamily(this.appFont())
         .fontColor(this.themeIndex === index ? themePrimaryColor(this.themeIndex, this.darkMode)
           : this.secondaryColor())
@@ -168,13 +169,13 @@ export struct SystemStyleView {
   }
 
   private fontLabel(): string {
-    if (this.fontKey === 'serif') return '衬线字体';
-    if (this.fontKey === 'monospace') return '等宽字体';
+    if (this.fontKey === 'serif') return t('font_serif');
+    if (this.fontKey === 'monospace') return t('font_monospace');
     if (this.fontKey === 'custom') {
       const name: string = settingsStore.get().customFontName;
-      return name.length > 0 ? name : '自定义字体';
+      return name.length > 0 ? name : t('font_custom');
     }
-    return '系统默认';
+    return t('font_system_default');
   }
 
   private themeModeText(mode: number): string {
@@ -183,10 +184,10 @@ export struct SystemStyleView {
 
   private themeModeMenuItems(): CenterMenuItem[] {
     const items: CenterMenuItem[] = [];
-    items.push(new CenterMenuItem('跟随系统', undefined, undefined, () => {
+    items.push(new CenterMenuItem(t('theme_follow_system'), undefined, undefined, () => {
       this.applyThemeMode(THEME_MODE_AUTO);
     }));
-    items.push(new CenterMenuItem('深色模式', undefined, undefined, () => {
+    items.push(new CenterMenuItem(t('theme_dark_mode'), undefined, undefined, () => {
       this.applyThemeMode(THEME_MODE_DARK);
     }));
     return items;
@@ -259,7 +260,7 @@ export struct SystemStyleView {
   navTitleContent(): void {
     HeaderTitleRow({
       leadingIcon: $r('app.media.ic_back'),
-      headerTitle: '系统',
+      headerTitle: t('system_style_title'),
       padTop: 14,
       padBottom: 4,
       showActions: false,
@@ -287,14 +288,14 @@ export struct SystemStyleView {
 
         Scroll() {
           Column() {
-            Text('显示').fontSize(this.fs(14)).fontFamily(this.appFont()).fontColor(this.secondaryColor())
+            Text(t('system_display_section')).fontSize(this.fs(14)).fontFamily(this.appFont()).fontColor(this.secondaryColor())
               .width('100%').textAlign(TextAlign.Start).padding({ left: 16, bottom: 8 })
               .margin({ top: 16 })
             Column() {
               Row() {
                 Column() {
-                  Text('深色模式').fontSize(this.fs(15)).fontFamily(this.appFont()).fontColor(this.textColor())
-                  Text('跟随系统自动切换或始终使用深色模式').fontSize(this.fs(13)).fontFamily(this.appFont())
+                  Text(t('theme_dark_mode')).fontSize(this.fs(15)).fontFamily(this.appFont()).fontColor(this.textColor())
+                  Text(t('system_dark_mode_desc')).fontSize(this.fs(13)).fontFamily(this.appFont())
                     .fontColor(this.secondaryColor()).margin({ top: 3 })
                 }
                 .layoutWeight(1)
@@ -318,8 +319,8 @@ export struct SystemStyleView {
 
             // Theme palette selector — horizontally scrollable, applies live.
             Column() {
-              Text('主题配色').fontSize(this.fs(15)).fontFamily(this.appFont()).fontColor(this.textColor())
-              Text('选择应用整体配色').fontSize(this.fs(13)).fontFamily(this.appFont())
+              Text(t('system_theme_palette')).fontSize(this.fs(15)).fontFamily(this.appFont()).fontColor(this.textColor())
+              Text(t('system_theme_palette_desc')).fontSize(this.fs(13)).fontFamily(this.appFont())
                 .fontColor(this.secondaryColor()).margin({ top: 3 })
               Scroll(this.themeScroller) {
                 Row({ space: 12 }) {
@@ -348,12 +349,12 @@ export struct SystemStyleView {
             .borderRadius(10)
             .margin({ top: 12 })
 
-            Text('字体').fontSize(this.fs(14)).fontFamily(this.appFont()).fontColor(this.secondaryColor())
+            Text(t('font_title')).fontSize(this.fs(14)).fontFamily(this.appFont()).fontColor(this.secondaryColor())
               .width('100%').textAlign(TextAlign.Start).padding({ left: 16, bottom: 8 })
               .margin({ top: 24 })
             Column() {
               Row() {
-                Text('字号').fontSize(this.fs(15)).fontFamily(this.appFont()).fontColor(this.textColor()).width(72)
+                Text(t('system_font_scale')).fontSize(this.fs(15)).fontFamily(this.appFont()).fontColor(this.textColor()).width(72)
                 Slider({ value: this.fontScaleValue, min: 0.8, max: 1.4, step: 0.05, style: SliderStyle.OutSet })
                   .layoutWeight(1)
                   .margin({ left: 12, right: 12 })
@@ -370,7 +371,7 @@ export struct SystemStyleView {
 
               Row() {
                 Column() {
-                  Text('字体').fontSize(this.fs(15)).fontFamily(this.appFont()).fontColor(this.textColor())
+                  Text(t('font_title')).fontSize(this.fs(15)).fontFamily(this.appFont()).fontColor(this.textColor())
                   Text(this.fontLabel()).fontSize(this.fs(13)).fontFamily(this.appFont()).fontColor(this.secondaryColor()).margin({ top: 3 })
                 }
                 .layoutWeight(1)

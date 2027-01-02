@@ -1,4 +1,5 @@
 import { FontManager } from './FontManager';
+import { t } from './I18n';
 
 /**
  * Tiny shared UI helpers. The per-component `fs()` / `appFont()` wrappers,
@@ -20,7 +21,7 @@ export function uiFont(tickReady: number, systemFamily: string): string {
 
 /** Standard "operation failed" message for the subscribe/edit dialogs. */
 export function dialogFailMessage(prefix: string, error: Error): string {
-  const detail: string = error.message === 'Unsupported' ? '当前协议不支持' : error.message;
+  const detail: string = error.message === 'Unsupported' ? t('error_protocol_unsupported') : error.message;
   return `${prefix}${detail}`;
 }
 
